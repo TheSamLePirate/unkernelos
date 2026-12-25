@@ -94,6 +94,8 @@ export class FakeGithub {
       const out = await git("ls-tree", "-r", treeOf);
       return { tree: out.split("\n").filter(Boolean).map((l) => ({ type: l.split(/\s/)[1], sha: l.split(/\s/)[2] })) };
     }
+    const commitOf = /^\/git\/commits\/([0-9a-f]+)$/.exec(rest)?.[1];
+    if (commitOf) return { message: await git("log", "-1", "--format=%B", commitOf) };
     if (rest === "/git/commits") {
       await git("cat-file", "-e", `${body.tree}^{tree}`).catch(() => { throw new Error("422|Tree SHA does not exist"); });
       const who = (p: any) => {

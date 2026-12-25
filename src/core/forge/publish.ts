@@ -66,6 +66,8 @@ export interface PublishResult {
 }
 
 export const SITE_BRANCH = "gh-pages";
+/** Ends the message of every site commit, so another browser knows the site is Forge's. */
+const SITE_MARK = "Publié avec unkernelOS Forge";
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const MAX_FILE = 100 * 1024 * 1024;
 const TREE_BATCH_BYTES = 6 * 1024 * 1024;
@@ -418,6 +420,13 @@ done`,
     }
   }
 
+  /** Published by Forge from another browser. The first sites had no mark, only this message. */
+  private async isForgeSite(full: string): Promise<boolean> {
+    const head = await this.github.branch(full, SITE_BRANCH);
+    const message = head ? ((await this.github.commit(full, head))?.message ?? "") : "";
+    return message.includes(SITE_MARK) || message.trim() === "Mise en ligne";
+  }
+
   private async sendSite(opts: PublishOptions, repo: Repo, tree: string): Promise<string> {
     const full = repo.full_name;
     const head = await this.github.branch(full, SITE_BRANCH);
@@ -434,7 +443,7 @@ done`,
       if (!base) for (const sha of await this.github.blobs(full, head)) this.known.add(sha);
     }
     await this.sendTree(opts, full, tree, base, "site");
-    const { sha } = await this.github.createCommit(full, { message: opts.message, tree, parents: head ? [head] : [] });
+    const { sha } = await this.github.createCommit(full, { message: `${opts.message}\n\n${SITE_MARK}`, tree, parents: head ? [head] : [] });
     await this.github.setBranch(full, SITE_BRANCH, sha, true);
     await this.git(opts, `git config forge.siterepo "$REPO"; git config forge.sitehead "$SHA"; git config forge.sitetree "$TREE"`, { REPO: full, SHA: sha, TREE: tree });
     return sha;
@@ -511,7 +520,7 @@ git rev-parse --verify -q HEAD >/dev/null || { echo "Le projet est vide." >&2; e
     if (site && !fresh) {
       const pages = await this.github.pages(repo.full_name);
       const made = (await this.git(opts, `git config --get forge.siterepo || true`)).trim() === repo.full_name;
-      if (pages && !made && !opts.replaceSite) {
+      if (pages && !made && !opts.replaceSite && !(pages.source?.branch === SITE_BRANCH && (await this.isForgeSite(repo.full_name)))) {
         throw new PublishError("site-exists", "Ce dépôt a déjà un site, fait ailleurs. Publier ici le remplacerait.", pages.html_url);
       }
       // A custom domain lives in a file of the site: without it GitHub drops the domain.
