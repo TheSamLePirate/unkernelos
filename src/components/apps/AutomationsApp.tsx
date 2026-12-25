@@ -1,416 +1,251 @@
-import {
-  Blocks,
-  CheckCircle2,
-  ExternalLink,
-  Play,
-  Plus,
-  Sparkles,
-  Trash2,
-  XCircle,
-  Zap,
-} from "lucide-react";
+import { AppWindow, Play, Plus, Trash2, Zap } from "lucide-react";
 import React, { useState } from "react";
 import { dynamicAppsStore, useDynamicApps } from "../../core/dynamic-apps-store.ts";
-import { useWorkflows, workflowsStore } from "../../core/workflows-store.ts";
+import { useWorkflows, workflowsStore, type WorkflowDef, type WorkflowStep } from "../../core/workflows-store.ts";
 import { wmStore } from "../../wm/wm-store.ts";
+import { askConfirm } from "../horizon/ask.ts";
+import { ago } from "./forge/ForgeApp.tsx";
+import { Back, Empty, errorText, IconButton, Note, Tabs } from "./shared/tool.tsx";
 
-type Tab = "workflows" | "apps";
+type Trigger = WorkflowDef["trigger"];
+const UNITS = [{ s: 1, label: "secondes" }, { s: 60, label: "minutes" }, { s: 3600, label: "heures" }] as const;
+
+const every = (sec: number): string => {
+  const unit = UNITS.findLast((u) => sec % u.s === 0)!;
+  const n = sec / unit.s;
+  const one = unit.label.slice(0, -1);
+  return n === 1 ? `Toutes les ${unit.label}`.replace("Toutes les minutes", "Chaque minute").replace("Toutes les heures", "Chaque heure").replace("Toutes les secondes", `Chaque ${one}`) : `Toutes les ${n} ${unit.label}`;
+};
+const when = (w: WorkflowDef): string =>
+  w.trigger === "interval" ? every(Math.max(15, w.intervalSec ?? 60)) : w.trigger === "port-detected" ? "Quand un serveur démarre" : "À la demande";
+
+/** The actions the system offers, in words; the exact call stays in the tooltip. */
+const ACTIONS: Readonly<Record<string, string>> = {
+  "wm.tile": "Ranger les fenêtres",
+  "system.notify": "Envoyer une notification",
+  "system.syncDisk": "Enregistrer le disque",
+  "system.info": "Lire l’état du système",
+};
+const Step: React.FC<{ step: WorkflowStep }> = ({ step }) =>
+  step.kind === "shell" ? (
+    <pre className="tl-out">{step.command}</pre>
+  ) : (
+    <p title={`${step.method} ${JSON.stringify(step.params ?? {})}`}>{ACTIONS[step.method ?? ""] ?? <code>{step.method}</code>}</p>
+  );
 
 export const AutomationsApp: React.FC = () => {
   const workflows = useWorkflows();
-  const customApps = useDynamicApps();
-  const [tab, setTab] = useState<Tab>("workflows");
-  const [runningId, setRunningId] = useState<string | null>(null);
-  const [selectedWfId, setSelectedWfId] = useState<string>(() => workflows[0]?.id ?? "");
+  const apps = useDynamicApps();
+  const [tab, setTab] = useState<"workflows" | "apps">("workflows");
+  const [selected, setSelected] = useState(workflows[0]?.id ?? "");
+  const [pane, setPane] = useState<"list" | "detail">("list");
+  const [creating, setCreating] = useState(false);
+  const [running, setRunning] = useState("");
+  const wf = workflows.find((w) => w.id === selected) ?? workflows[0];
 
-  // New Workflow Form
-  const [wfOpen, setWfOpen] = useState(false);
-  const [wfName, setWfName] = useState("");
-  const [wfCmd, setWfCmd] = useState("");
-  const [wfTrigger, setWfTrigger] = useState<"manual" | "interval" | "port-detected">("manual");
-  const [wfIntervalSec, setWfIntervalSec] = useState(60);
-  const [wfNotify, setWfNotify] = useState(true);
-
-  // New Custom OS App Form
-  const [appOpen, setAppOpen] = useState(false);
-  const [appTitle, setAppTitle] = useState("");
-  const [appEmoji, setAppEmoji] = useState("🚀");
-  const [appGuestPath, setAppGuestPath] = useState("");
-  const [appHtml, setAppHtml] = useState("");
-
-  const selectedWf = workflows.find((w) => w.id === selectedWfId) ?? workflows[0] ?? null;
-
-  const handleRunWf = async (id: string) => {
-    setRunningId(id);
-    setSelectedWfId(id);
+  const run = async (id: string) => {
+    setRunning(id);
     try {
       await workflowsStore.run(id);
+    } catch (e) {
+      wmStore.pushToast("Automatisation interrompue", errorText(e), "error");
     } finally {
-      setRunningId(null);
+      setRunning("");
     }
   };
-
-  const handleCreateWf = () => {
-    if (!wfName.trim() || !wfCmd.trim()) return;
-    const wf = workflowsStore.create({
-      name: wfName.trim(),
-      description: `Trigger: ${wfTrigger}${wfTrigger === "interval" ? ` (${wfIntervalSec}s)` : ""} · ${wfCmd.trim().slice(0, 48)}`,
-      trigger: wfTrigger,
-      intervalSec: wfTrigger === "interval" ? Math.max(15, wfIntervalSec) : undefined,
-      enabled: true,
-      steps: [
-        { kind: "shell", command: wfCmd.trim() },
-        ...(wfNotify
-          ? [
-              {
-                kind: "os-api" as const,
-                method: "system.notify",
-                params: { title: wfName.trim(), message: "Workflow completed.", level: "success" },
-              },
-            ]
-          : []),
-      ],
-    });
-    setSelectedWfId(wf.id);
-    setWfName("");
-    setWfCmd("");
-    setWfOpen(false);
-  };
-
-  const handleInstallApp = () => {
-    if (!appTitle.trim()) return;
-    const def = dynamicAppsStore.install({
-      id: appTitle.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-      title: appTitle.trim(),
-      shortTitle: appTitle.trim().slice(0, 12),
-      description: appGuestPath.trim()
-        ? `Live WebOS app loaded from ${appGuestPath.trim()}`
-        : "Custom WebOS app installed via Self-Extending App SDK",
-      emoji: appEmoji || "✨",
-      accent: "from-violet-500 to-cyan-500",
-      guestPath: appGuestPath.trim() || undefined,
-      html: appGuestPath.trim()
-        ? undefined
-        : appHtml.trim() ||
-          `<html><body style="margin:0;background:#0a0c14;color:#fff;font-family:sans-serif;display:grid;place-items:center;height:100vh"><h1>${appTitle.trim()}</h1></body></html>`,
-      createdBy: "User / Studio",
-    });
-    setAppTitle("");
-    setAppGuestPath("");
-    setAppHtml("");
-    setAppOpen(false);
-    wmStore.openDynamicApp(def);
+  const remove = async (w: WorkflowDef) => {
+    if (!(await askConfirm({ title: `Supprimer « ${w.name} » ?`, action: "Supprimer", danger: true }))) return;
+    workflowsStore.remove(w.id);
+    setPane("list");
   };
 
   return (
-    <div className="flex flex-col w-full h-full bg-[#090b12]/96">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-black/50 border-b border-white/10 shrink-0">
-        <div className="flex items-center gap-1 bg-white/5 p-0.5 rounded-lg border border-white/10 text-xs">
-          <button
-            type="button"
-            onClick={() => setTab("workflows")}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition ${
-              tab === "workflows"
-                ? "bg-amber-500/25 text-amber-100 border border-amber-400/35"
-                : "text-zinc-400 hover:text-white"
-            }`}
-          >
-            <Zap className="w-3.5 h-3.5" />
-            Workflows ({workflows.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("apps")}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition ${
-              tab === "apps"
-                ? "bg-violet-500/25 text-violet-100 border border-violet-400/35"
-                : "text-zinc-400 hover:text-white"
-            }`}
-          >
-            <Blocks className="w-3.5 h-3.5" />
-            Agent-Built Apps ({customApps.length})
-          </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => (tab === "workflows" ? setWfOpen((v) => !v) : setAppOpen((v) => !v))}
-          className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-gradient-to-r from-violet-600 to-cyan-500 text-white hover:brightness-110 transition"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          {tab === "workflows" ? "New Workflow" : "Install Custom App"}
-        </button>
+    <div className="tl hz-app">
+      <div className="tl-bar">
+        <Tabs
+          label="Vue" className="tl-grow" value={tab} onChange={(t) => { setTab(t); setCreating(false); setPane("list"); }}
+          tabs={[{ id: "workflows", label: "Automatisations", count: workflows.length }, { id: "apps", label: "Mini-apps", count: apps.length }]}
+        />
+        <button type="button" className="hz-btn" onClick={() => { setCreating(true); setPane("detail"); }}><Plus size={15} />Nouvelle</button>
       </div>
 
-      {/* Tab 1: Workflows */}
-      {tab === "workflows" && (
-        <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
-          <aside className="w-full md:w-72 max-h-60 md:max-h-none shrink-0 bg-black/30 border-b md:border-b-0 md:border-r border-white/10 p-3 space-y-2 overflow-y-auto">
-            {wfOpen && (
-              <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/12 space-y-2">
-                <input
-                  value={wfName}
-                  onChange={(e) => setWfName(e.target.value)}
-                  placeholder="Workflow name (e.g. Build & Test)"
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-black/50 border border-white/10 text-xs text-white outline-none"
-                />
-                <input
-                  value={wfCmd}
-                  onChange={(e) => setWfCmd(e.target.value)}
-                  placeholder="Linux command (e.g. bun test)"
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-black/50 border border-white/10 text-xs font-mono text-white outline-none"
-                />
-                <div className="flex items-center gap-1.5">
-                  <select
-                    value={wfTrigger}
-                    onChange={(e) => setWfTrigger(e.target.value as "manual" | "interval" | "port-detected")}
-                    className="flex-1 px-2 py-1 rounded-lg bg-black/50 border border-white/10 text-[11px] text-zinc-200 outline-none"
-                  >
-                    <option value="manual" className="bg-[#12141f]">Trigger: Manual</option>
-                    <option value="interval" className="bg-[#12141f]">Trigger: Every N sec</option>
-                    <option value="port-detected" className="bg-[#12141f]">Trigger: On New Port</option>
-                  </select>
-                  {wfTrigger === "interval" && (
-                    <input
-                      type="number"
-                      min={15}
-                      value={wfIntervalSec}
-                      onChange={(e) => setWfIntervalSec(Number(e.target.value) || 60)}
-                      className="w-16 px-2 py-1 rounded-lg bg-black/50 border border-white/10 text-[11px] font-mono text-white outline-none"
-                    />
+      {tab === "workflows" ? (
+        <div className="tl-panes" data-pane={pane}>
+          <div className="tl-pane">
+            <ul className="tl-scroll tl-list">
+              {workflows.map((w) => (
+                <li key={w.id}>
+                  <button type="button" className="tl-item" aria-current={!creating && w.id === wf?.id} onClick={() => { setSelected(w.id); setCreating(false); setPane("detail"); }}>
+                    <strong>{w.name}</strong>
+                    {w.lastOk !== undefined && <span className="tl-dot !col-auto" data-on={w.lastOk || undefined} data-bad={!w.lastOk || undefined} title={w.lastOk ? "Dernier essai réussi" : "Dernier essai en échec"} />}
+                    <span>{w.enabled || w.trigger === "manual" ? when(w) : "En pause"}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="tl-pane">
+            <div className="tl-scroll">
+              {creating ? (
+                <NewWorkflow onBack={() => { setCreating(false); setPane("list"); }} onDone={(id) => { setSelected(id); setCreating(false); }} />
+              ) : wf ? (
+                <div className="tl-page">
+                  <header className="tl-section">
+                    <div className="tl-row">
+                      <Back label="Toutes les automatisations" onClick={() => setPane("list")} />
+                      <h2 className="tl-grow">{wf.name}</h2>
+                      <IconButton label="Supprimer l’automatisation" icon={Trash2} onClick={() => void remove(wf)} />
+                      <button type="button" className="hz-btn hz-btn-primary" disabled={Boolean(running)} onClick={() => void run(wf.id)}><Play size={15} />{running === wf.id ? "En cours…" : "Lancer"}</button>
+                    </div>
+                    <p className="tl-muted">{wf.description}</p>
+                    {wf.trigger !== "manual" && (
+                      <label className="tl-check justify-self-start">
+                        <input type="checkbox" checked={wf.enabled} onChange={() => workflowsStore.toggleEnabled(wf.id)} />
+                        Lancer toute seule : {when(wf).toLowerCase()}, tant qu’unkernelOS est ouvert
+                      </label>
+                    )}
+                  </header>
+                  <section className="tl-section">
+                    <h3>Étapes</h3>
+                    <ol className="tl-form !list-decimal !pl-5">
+                      {wf.steps.map((st, i) => <li key={i} className="marker:text-(--hz-dim)"><Step step={st} /></li>)}
+                    </ol>
+                  </section>
+                  {wf.lastOutput && (
+                    <section className="tl-section">
+                      <h3>Dernier résultat <span className={`font-normal ${wf.lastOk ? "tl-ok" : "tl-bad"}`}>{wf.lastOk ? "réussi" : "en échec"}{wf.lastRunAt ? `, ${ago(wf.lastRunAt)}` : ""}</span></h3>
+                      <pre className="tl-out">{wf.lastOutput}</pre>
+                    </section>
                   )}
                 </div>
-                <label className="flex items-center gap-2 text-[11px] text-zinc-300">
-                  <input
-                    type="checkbox"
-                    checked={wfNotify}
-                    onChange={(e) => setWfNotify(e.target.checked)}
-                    className="accent-violet-500"
-                  />
-                  Notify OS when finished
-                </label>
-                <button
-                  type="button"
-                  onClick={handleCreateWf}
-                  className="w-full py-1.5 rounded-lg text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white"
-                >
-                  Save Workflow
-                </button>
-              </div>
-            )}
-
-            {workflows.map((wf) => {
-              const active = wf.id === selectedWf?.id;
-              return (
-                <div
-                  key={wf.id}
-                  onClick={() => setSelectedWfId(wf.id)}
-                  className={`group p-3 rounded-2xl border cursor-pointer transition space-y-1.5 ${
-                    active
-                      ? "bg-amber-500/15 border-amber-400/35"
-                      : "bg-white/[0.02] border-white/8 hover:bg-white/[0.06]"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-white truncate">{wf.name}</span>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        disabled={runningId === wf.id}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleRunWf(wf.id);
-                        }}
-                        className="p-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300"
-                        title="Run Workflow Now"
-                      >
-                        <Play className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          workflowsStore.remove(wf.id);
-                        }}
-                        className="p-1 rounded-lg opacity-0 group-hover:opacity-100 hover:bg-rose-500/25 text-zinc-400 hover:text-rose-300"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </div>
-                  </div>
-                  <p className="text-[11px] text-zinc-400 line-clamp-2">{wf.description}</p>
-                  <div className="flex items-center justify-between text-[10px] font-mono text-zinc-500">
-                    <span>{wf.steps.length} steps</span>
-                    {wf.lastOk !== undefined && (
-                      <span className={wf.lastOk ? "text-emerald-400" : "text-rose-400"}>
-                        {wf.lastOk ? "PASS" : "FAIL"}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </aside>
-
-          <div className="flex-1 min-w-0 flex flex-col p-4 overflow-y-auto space-y-4">
-            {selectedWf ? (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-sm font-semibold text-white">{selectedWf.name}</h2>
-                    <p className="text-xs text-zinc-400">{selectedWf.description}</p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={runningId === selectedWf.id}
-                    onClick={() => void handleRunWf(selectedWf.id)}
-                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-emerald-500 to-teal-500 text-white hover:brightness-110 disabled:opacity-50"
-                  >
-                    <Play className="w-3.5 h-3.5" />
-                    {runningId === selectedWf.id ? "Running..." : "Run Workflow"}
-                  </button>
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                    Pipeline Steps
-                  </div>
-                  {selectedWf.steps.map((st, idx) => (
-                    <div
-                      key={idx}
-                      className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 text-xs font-mono text-zinc-200"
-                    >
-                      <span className="text-amber-400 mr-2">#{idx + 1}</span>
-                      {st.kind === "shell" ? `$ ${st.command}` : `osctl call ${st.method} ${JSON.stringify(st.params ?? {})}`}
-                    </div>
-                  ))}
-                </div>
-
-                {selectedWf.lastOutput && (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-300">
-                      {selectedWf.lastOk ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                      ) : (
-                        <XCircle className="w-3.5 h-3.5 text-rose-400" />
-                      )}
-                      Last Execution Output
-                    </div>
-                    <pre className="p-3 rounded-2xl bg-black/65 border border-white/10 text-[11px] font-mono text-cyan-200 overflow-x-auto whitespace-pre-wrap select-text">
-                      {selectedWf.lastOutput}
-                    </pre>
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="m-auto text-xs text-zinc-500">Select or create a workflow.</div>
-            )}
+              ) : (
+                <Empty icon={Zap} title="Aucune automatisation" actions={<button type="button" className="hz-btn hz-btn-primary" onClick={() => setCreating(true)}>Créer une automatisation</button>}>
+                  Une automatisation lance des commandes à votre place : à la demande, à intervalle régulier, ou quand un serveur démarre.
+                </Empty>
+              )}
+            </div>
           </div>
         </div>
-      )}
-
-      {/* Tab 2: Self-Extending Agent-Built Apps */}
-      {tab === "apps" && (
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          <div className="p-3.5 rounded-2xl bg-violet-500/10 border border-violet-400/25 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="space-y-0.5">
-              <div className="font-semibold text-white flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-violet-300" />
-                Self-Extending OS App SDK
-              </div>
-              <p className="text-[11px] text-zinc-300">
-                Claude Code &amp; Pi can install brand-new native WebOS apps at runtime via{" "}
-                <code className="text-cyan-300">osctl call app.install &#39;{`{"id":"my-app","title":"My App","guestPath":"/home/user/workspace/app.html"}`}&#39;</code>.
-                They appear immediately in Launchpad with full <code>window.unkernelOS.call()</code> access!
+      ) : (
+        <div className="tl-scroll">
+          <div className="tl-page">
+            {creating ? <NewApp onDone={() => setCreating(false)} /> : (
+              <p className="tl-muted" title="osctl call app.install">
+                Une mini-app est une page HTML qui s’ouvre comme une app du bureau. Vos agents peuvent en ajouter eux-mêmes. Pour une vraie application, utilisez Forge.
               </p>
-            </div>
-          </div>
-
-          {appOpen && (
-            <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/12 space-y-2.5">
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                <input
-                  value={appEmoji}
-                  onChange={(e) => setAppEmoji(e.target.value)}
-                  placeholder="🚀"
-                  className="px-2.5 py-1.5 rounded-lg bg-black/50 border border-white/10 text-xs text-center text-white outline-none"
-                />
-                <input
-                  value={appTitle}
-                  onChange={(e) => setAppTitle(e.target.value)}
-                  placeholder="App Title (e.g. Stock Radar)"
-                  className="sm:col-span-3 px-2.5 py-1.5 rounded-lg bg-black/50 border border-white/10 text-xs text-white outline-none"
-                />
-              </div>
-              <input
-                value={appGuestPath}
-                onChange={(e) => setAppGuestPath(e.target.value)}
-                placeholder="Optional Linux HTML path (e.g. /home/user/workspace/my-app/index.html)"
-                className="w-full px-2.5 py-1.5 rounded-lg bg-black/50 border border-white/10 text-xs font-mono text-zinc-200 outline-none"
-              />
-              {!appGuestPath.trim() && (
-                <textarea
-                  value={appHtml}
-                  onChange={(e) => setAppHtml(e.target.value)}
-                  rows={4}
-                  placeholder="Or paste inline HTML/JS/CSS..."
-                  className="w-full p-2.5 rounded-lg bg-black/50 border border-white/10 text-xs font-mono text-zinc-200 outline-none"
-                />
-              )}
-              <button
-                type="button"
-                onClick={handleInstallApp}
-                className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white"
-              >
-                Install &amp; Launch App
-              </button>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {customApps.map((app) => (
-              <div
-                key={app.id}
-                className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col justify-between gap-3"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div
-                      className={`w-10 h-10 rounded-xl bg-gradient-to-br ${app.accent} flex items-center justify-center text-lg shadow shrink-0`}
-                    >
-                      {app.emoji}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-white truncate">{app.title}</div>
-                      <div className="text-[10px] font-mono text-zinc-500 truncate">{app.id}</div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => dynamicAppsStore.uninstall(app.id)}
-                    className="p-1 rounded-lg hover:bg-rose-500/20 text-zinc-500 hover:text-rose-300"
-                    title="Uninstall"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <p className="text-[11px] text-zinc-400 leading-snug">{app.description}</p>
-
-                <button
-                  type="button"
-                  onClick={() => wmStore.openDynamicApp(app)}
-                  className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-xl text-xs font-medium bg-white/10 hover:bg-violet-500/30 border border-white/12 text-white transition"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  Launch in OS Window
-                </button>
-              </div>
-            ))}
+            )}
+            {apps.length === 0 && !creating ? (
+              <Empty icon={AppWindow} title="Aucune mini-app">Choisissez « Nouvelle » pour en ajouter une.</Empty>
+            ) : (
+              <ul className="tl-list tl-lines">
+                {apps.map((a) => (
+                  <li key={a.id}>
+                    <button type="button" className="tl-item" onClick={() => wmStore.openDynamicApp(a)}><strong>{a.title}</strong><small>Ouvrir</small><span>{a.description}</span></button>
+                    <IconButton
+                      label={`Supprimer ${a.title}`} icon={Trash2}
+                      onClick={() => void askConfirm({ title: `Supprimer « ${a.title} » ?`, text: a.guestPath ? "Le fichier d’origine reste en place." : undefined, action: "Supprimer", danger: true }).then((ok) => { if (ok) dynamicAppsStore.uninstall(a.id); })}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
       )}
     </div>
+  );
+};
+
+const NewWorkflow: React.FC<{ onBack: () => void; onDone: (id: string) => void }> = ({ onBack, onDone }) => {
+  const [name, setName] = useState("");
+  const [commands, setCommands] = useState("");
+  const [trigger, setTrigger] = useState<Trigger>("manual");
+  const [amount, setAmount] = useState(5);
+  const [unit, setUnit] = useState(60);
+  const [notify, setNotify] = useState(true);
+  const lines = commands.split("\n").map((l) => l.trim()).filter(Boolean);
+  const create = (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = name.trim();
+    const wf = workflowsStore.create({
+      name: title,
+      description: lines.length > 1 ? `${lines.length} commandes` : lines[0]!.slice(0, 80),
+      trigger,
+      intervalSec: trigger === "interval" ? Math.max(15, Math.round(amount * unit)) : undefined,
+      enabled: true,
+      steps: [
+        ...lines.map((command) => ({ kind: "shell" as const, command })),
+        ...(notify ? [{ kind: "os-api" as const, method: "system.notify", params: { title, message: "Automatisation terminée.", level: "success" } }] : []),
+      ],
+    });
+    onDone(wf.id);
+  };
+  return (
+    <form className="tl-page" onSubmit={create}>
+      <div className="tl-row"><Back label="Toutes les automatisations" onClick={onBack} /><h2>Nouvelle automatisation</h2></div>
+      <div className="tl-form">
+        <label className="tl-label">Nom<input className="tl-field" required autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Construire et tester" /></label>
+        <label className="tl-label">Commandes Linux, une par ligne<textarea className="tl-field tl-mono" required rows={4} spellCheck={false} autoCapitalize="off" value={commands} onChange={(e) => setCommands(e.target.value)} placeholder={"bun run build\nbun test"} /></label>
+        <div className="tl-form-2">
+          <label className="tl-label">Quand la lancer
+            <select className="tl-field" value={trigger} onChange={(e) => setTrigger(e.target.value as Trigger)}>
+              <option value="manual">À la demande</option>
+              <option value="interval">À intervalle régulier</option>
+              <option value="port-detected">Quand un serveur démarre</option>
+            </select>
+          </label>
+          {trigger === "interval" && (
+            <div className="tl-label">Toutes les
+              <span className="tl-row">
+                <input className="tl-field" type="number" min={unit === 1 ? 15 : 1} aria-label="Durée" value={amount} onChange={(e) => setAmount(Number(e.target.value) || 1)} />
+                <select className="tl-field" aria-label="Unité" value={unit} onChange={(e) => setUnit(Number(e.target.value))}>{UNITS.map((u) => <option key={u.s} value={u.s}>{u.label}</option>)}</select>
+              </span>
+            </div>
+          )}
+        </div>
+        {trigger !== "manual" && <Note>Elle se lance seulement pendant qu’unkernelOS est ouvert dans ce navigateur.</Note>}
+        <label className="tl-check"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />Me prévenir à la fin</label>
+      </div>
+      <div className="tl-actions">
+        <button className="hz-btn hz-btn-primary" disabled={!name.trim() || !lines.length}>Créer</button>
+        <button type="button" className="hz-btn" onClick={onBack}>Annuler</button>
+      </div>
+    </form>
+  );
+};
+
+const NewApp: React.FC<{ onDone: () => void }> = ({ onDone }) => {
+  const [title, setTitle] = useState("");
+  const [path, setPath] = useState("");
+  const [html, setHtml] = useState("");
+  const install = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = title.trim();
+    const file = path.trim();
+    const def = dynamicAppsStore.install({
+      id: name.normalize("NFD").toLowerCase().replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""),
+      title: name,
+      shortTitle: name.slice(0, 12),
+      description: file ? `Page chargée depuis ${file}` : "Mini-app personnelle",
+      emoji: "",
+      accent: "",
+      guestPath: file || undefined,
+      html: file ? undefined : html,
+      createdBy: "Vous",
+    });
+    onDone();
+    wmStore.openDynamicApp(def);
+  };
+  return (
+    <form className="tl-form" onSubmit={install}>
+      <h2>Nouvelle mini-app</h2>
+      <label className="tl-label">Nom<input className="tl-field" required autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Minuteur" /></label>
+      <label className="tl-label">Fichier HTML dans la machine Linux<input className="tl-field tl-mono" spellCheck={false} autoCapitalize="off" value={path} onChange={(e) => setPath(e.target.value)} placeholder="/home/user/workspace/minuteur/index.html" /></label>
+      {!path.trim() && <label className="tl-label">Ou collez le code HTML<textarea className="tl-field tl-mono" rows={6} spellCheck={false} value={html} onChange={(e) => setHtml(e.target.value)} /></label>}
+      <div className="tl-actions">
+        <button className="hz-btn hz-btn-primary" disabled={!title.trim() || !(path.trim() || html.trim())}>Ajouter et ouvrir</button>
+        <button type="button" className="hz-btn" onClick={onDone}>Annuler</button>
+      </div>
+    </form>
   );
 };

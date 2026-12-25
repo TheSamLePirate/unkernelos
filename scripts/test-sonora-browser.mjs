@@ -1,4 +1,5 @@
 /** Real-app Chromium smoke. Start `bun run dev` and a separate headless Chrome with --remote-debugging-port=9333. No production debug hooks or dependencies. */
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 const port = Number(process.env.HORIZON_CDP_PORT || 9333),
   base = process.env.HORIZON_BASE_URL || "http://localhost:3080";
@@ -132,7 +133,7 @@ try {
       await delay(100);
       if (
         await evaluate(
-          `document.querySelectorAll('.sonora-track').length>=${file === "signal-one.mp3" ? 1 : 2}`,
+          `document.querySelectorAll('[data-music-player] .tl-list .tl-item').length>=${file === "signal-one.mp3" ? 1 : 2}`,
         )
       )
         break;
@@ -141,7 +142,7 @@ try {
   assert(
     "Les vrais MP3 sont importés et leurs tags ID3 sont lus",
     await evaluate(
-      `document.querySelectorAll('.sonora-track').length===2&&document.querySelector('.sonora-track-info h1').textContent==='Signal Study No. 1'`,
+      `document.querySelectorAll('[data-music-player] .tl-list .tl-item').length===2&&document.querySelector('.mu-now h2').textContent==='Signal Study No. 1'`,
     ),
   );
   const click = async (selector) => {
@@ -156,7 +157,7 @@ try {
         clickCount: 1,
       });
   };
-  await click(".sonora-play");
+  await click(".mu-play");
   await delay(1000);
   assert(
     "Lecture MP3 réelle : le temps audio avance",
@@ -210,7 +211,7 @@ try {
   let denied=false;try{await call('horizon.session.action',{windowId:id,action:'play',expectedRevision:'stale',requestId:'stale-qa'},{source:'mcp'})}catch{denied=true}check('Les révisions périmées restent refusées',denied);
   await contexts.initialize();const win=wm.getSnapshot().windows.find(w=>w.id===id);contexts.add({contextId:win.contextId,kind:'text',text:'Contexte musical Sonora QA',source:{windowId:id,appId:'music',title:'Sonora QA',confidence:'explicit'}});check('Le tiroir de l’app est lisible par défaut',(await read()).items.some(x=>x.text==='Contexte musical Sonora QA'));
   registry.setSharing(id,false);denied=false;try{await read()}catch{denied=true}check('La session privée coupe l’accès par défaut',denied);registry.setSharing(id,true);
-  wm.focusWindow(id);await new Promise(r=>setTimeout(r,550));const state=await read(),search=state.state.ui.controls.find(c=>c.label==='Rechercher une piste');await act('ui.input',{id:search.id,value:'Signal Study No. 2'});await new Promise(r=>setTimeout(r,150));check('Les contrôles d’interface sont aussi accessibles par l’agent',document.querySelectorAll('.sonora-track').length===1);await act('ui.input',{id:search.id,value:''});
+  wm.focusWindow(id);await new Promise(r=>setTimeout(r,550));const state=await read(),search=state.state.ui.controls.find(c=>c.label==='Chercher un titre');await act('ui.input',{id:search.id,value:'Signal Study No. 2'});await new Promise(r=>setTimeout(r,150));check('Les contrôles d’interface sont aussi accessibles par l’agent',document.querySelectorAll('[data-music-player] .tl-list .tl-item').length===1);await act('ui.input',{id:search.id,value:''});
   const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('unkernelos-sonora');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});const persisted=await new Promise(resolve=>{const req=db.transaction('tracks').objectStore('tracks').count();req.onsuccess=()=>resolve(req.result)});db.close();check('Les fichiers et la collection sont conservés dans IndexedDB',persisted===2);
   return out;
  })()`);
@@ -233,11 +234,20 @@ try {
     const result=await window.sonoraTest.act('import',{path:'/tmp/sonora-agent.mp3'});const state=await window.sonoraTest.read();const valid=state.state.tracks.some(t=>t.guestPath==='/tmp/sonora-agent.mp3');await window.sonoraTest.act('remove',{id:result.result.id});return valid;
   })()`);
   assert("Un agent importe un vrai MP3 depuis le système Linux", linuxImport);
-  // The same source emitted by all three language examples is installed through the real OS API.
+  // Each language's example writes its page here, then it is installed through the real OS API.
+  const built = (language) => `${process.cwd()}/.cache/sonora-qa/example-${language}.html`;
+  const run = (command, ...args) => {
+    const r = spawnSync(command, args, { encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`${command} ${args.join(" ")}: ${r.error?.message ?? r.stderr}`);
+  };
+  run("bun", "run", "examples/horizon-app/build.ts", built("bun"));
+  run("node", "examples/horizon-app/build.mjs", built("node"));
+  run("rustc", "examples/horizon-app/build.rs", "-o", ".cache/sonora-qa/example-rust");
+  run(".cache/sonora-qa/example-rust", built("rust"));
   for (const [language, path] of [
-    ["Bun", "/tmp/sonora-example-bun.html"],
-    ["Node", "/tmp/sonora-example-node.html"],
-    ["Rust", "/tmp/sonora-example-rust.html"],
+    ["Bun", built("bun")],
+    ["Node", built("node")],
+    ["Rust", built("rust")],
   ]) {
     const html = fs.readFileSync(path, "utf8");
     const result =
@@ -264,7 +274,7 @@ try {
     ),
   );
   const reload = await evaluate(
-    `(async()=>{const {wm,call,registry,sdkId}=window.sonoraTest;const previous=registry.peek(sdkId).revision;document.querySelector('[data-horizon-window="'+sdkId+'"] button[title="Reload App"]').click();for(let i=0;i<70;i++){await new Promise(r=>setTimeout(r,100));const a=registry.peek(sdkId);if(a?.actions?.increment&&a.revision!==previous&&a.state.value===0)break}let rejected=false;try{await call('horizon.session.action',{windowId:sdkId,action:'increment',expectedRevision:previous,requestId:crypto.randomUUID()},{source:'mcp'})}catch{rejected=true}return rejected&&registry.peek(sdkId).state.value===0})()`,
+    `(async()=>{const {wm,call,registry,sdkId}=window.sonoraTest;const previous=registry.peek(sdkId).revision;document.querySelector('[data-horizon-window="'+sdkId+'"] button[aria-label="Recharger"]').click();for(let i=0;i<70;i++){await new Promise(r=>setTimeout(r,100));const a=registry.peek(sdkId);if(a?.actions?.increment&&a.revision!==previous&&a.state.value===0)break}let rejected=false;try{await call('horizon.session.action',{windowId:sdkId,action:'increment',expectedRevision:previous,requestId:crypto.randomUUID()},{source:'mcp'})}catch{rejected=true}return rejected&&registry.peek(sdkId).state.value===0})()`,
   );
   assert(
     "Un rechargement SDK invalide les anciennes révisions et commandes",
@@ -294,7 +304,7 @@ try {
   assert(
     "Sonora reste utilisable sur petit écran",
     await evaluate(
-      'document.documentElement.scrollWidth===innerWidth&&document.querySelector(".sonora-play").getBoundingClientRect().width>=40',
+      'document.documentElement.scrollWidth===innerWidth&&document.querySelector(".mu-play").getBoundingClientRect().width>=40',
     ),
   );
   const classic = await evaluate(

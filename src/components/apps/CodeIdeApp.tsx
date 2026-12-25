@@ -9,11 +9,9 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
-  Code2,
-  FileCode2,
+  Ellipsis,
   FilePlus,
   FileSearch,
-  Folder,
   FolderGit2,
   FolderOpen,
   FolderPlus,
@@ -26,7 +24,6 @@ import {
   Replace,
   Save,
   Search,
-  Terminal,
   TerminalSquare,
   Trash2,
   WrapText,
@@ -50,6 +47,9 @@ import {
 import { DEFAULT_UNKERNEL_CONFIG } from "../../core/schema.ts";
 import { useIsMobile } from "../../core/use-viewport.ts";
 import { useWm, wmStore } from "../../wm/wm-store.ts";
+import { ActionMenu, below } from "../horizon/ActionMenu.tsx";
+import { askConfirm, askText } from "../horizon/ask.ts";
+import { Tool } from "../horizon/Tool.tsx";
 import {
   KittyTerminalPane,
   type KittyTerminalHandle,
@@ -348,20 +348,26 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
   const [rootDir, setRootDir] = useState(
     wm.activeWorkspaceDir || "/home/user/workspace",
   );
-  const [sidebarOpen, setSidebarOpen] = useState(!isMobile);
+  // With no file open the list is the screen; opening one closes it on a phone.
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarMode, setSidebarMode] = useState<"tree" | "search">("tree");
   const [dirMap, setDirMap] = useState<Record<string, readonly FsEntry[]>>({});
   const [expandedDirs, setExpandedDirs] = useState<Record<string, boolean>>({});
   const [tabs, setTabs] = useState<OpenTab[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
-  const [showTerminal, setShowTerminal] = useState(true);
+  const [showTerminal, setShowTerminal] = useState(!isMobile);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
   const [searching, setSearching] = useState(false);
   const [cursorInfo, setCursorInfo] = useState({ line: 1, col: 1 });
   const [saving, setSaving] = useState(false);
   const [wordWrap, setWordWrap] = useState(false);
-  const [editorFontSize, setEditorFontSize] = useState(12.5);
+  const [editorFontSize, setEditorFontSize] = useState(isMobile ? 14 : 13);
+  const [menu, setMenu] = useState<{
+    x: number;
+    y: number;
+    entry?: FsEntry;
+  } | null>(null);
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState("");
   const [replaceText, setReplaceText] = useState("");
@@ -485,8 +491,8 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
     setSaving(false);
     setTabs((prev) => prev.map((t) => ({ ...t, savedContent: t.content })));
     wmStore.pushToast(
-      "Saved All",
-      `${dirtyTabs.length} file(s) saved`,
+      "Tout est enregistré",
+      `${dirtyTabs.length} fichier${dirtyTabs.length > 1 ? "s" : ""}`,
       "success",
     );
   };
@@ -597,7 +603,7 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
       setActivePath(filePath);
       if (isMobile) setSidebarOpen(false);
     } else {
-      wmStore.pushToast("Open Failed", res.left.message, "error");
+      wmStore.pushToast("Ouverture impossible", res.left.message, "error");
     }
   };
 
@@ -630,9 +636,9 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
             : t,
         ),
       );
-      wmStore.pushToast("Saved", activeTab.path, "success");
+      wmStore.pushToast("Enregistré", activeTab.name, "success");
     } else {
-      wmStore.pushToast("Save Error", res.left.message, "error");
+      wmStore.pushToast("Enregistrement impossible", res.left.message, "error");
     }
     return res._tag === "Right";
   }, [activeTab]);
@@ -647,9 +653,22 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
     });
   };
 
+  const leaveTab = async (t: OpenTab) => {
+    if (
+      t.content === t.savedContent ||
+      (await askConfirm({
+        title: `Fermer ${t.name} sans enregistrer ?`,
+        text: "Vos modifications seront perdues.",
+        action: "Fermer",
+        danger: true,
+      }))
+    )
+      closeTab(t.path);
+  };
+
   const createNewFile = async (baseDir = rootDir) => {
-    const rel = window.prompt(`New file path inside ${baseDir}:`, "app.ts");
-    if (!rel?.trim()) return;
+    const rel = await askText({ title: "Nouveau fichier", text: `Dans ${baseDir}`, action: "Créer" });
+    if (!rel) return;
     const fullPath = `${baseDir}/${rel.trim()}`.replace(/\/+/g, "/");
     const parent = fullPath.split("/").slice(0, -1).join("/") || "/";
     await appRuntime.runPromise(
@@ -667,11 +686,8 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
   };
 
   const createNewFolder = async (baseDir = rootDir) => {
-    const rel = window.prompt(
-      `New folder name inside ${baseDir}:`,
-      "components",
-    );
-    if (!rel?.trim()) return;
+    const rel = await askText({ title: "Nouveau dossier", text: `Dans ${baseDir}`, action: "Créer" });
+    if (!rel) return;
     const fullPath = `${baseDir}/${rel.trim()}`.replace(/\/+/g, "/");
     await appRuntime.runPromise(
       Effect.either(Effect.flatMap(GuestFsService, (fs) => fs.mkdir(fullPath))),
@@ -681,7 +697,7 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
   };
 
   const renameEntry = async (entry: FsEntry) => {
-    const nextName = window.prompt(`Rename ${entry.name} to:`, entry.name);
+    const nextName = await askText({ title: `Renommer ${entry.name}`, value: entry.name, action: "Renommer" });
     if (!nextName?.trim() || nextName.trim() === entry.name) return;
     const parent = entry.path.split("/").slice(0, -1).join("/") || "/";
     const toPath = `${parent}/${nextName.trim()}`.replace(/\/+/g, "/");
@@ -701,12 +717,18 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
       if (activePath === entry.path) setActivePath(toPath);
       await loadDirectory(parent);
     } else {
-      wmStore.pushToast("Rename Failed", res.left.message, "error");
+      wmStore.pushToast("Nom impossible", res.left.message, "error");
     }
   };
 
   const deleteEntry = async (entry: FsEntry) => {
-    if (!window.confirm(`Delete ${entry.name}?`)) return;
+    const sure = await askConfirm({
+      title: `Supprimer ${entry.name} ?`,
+      text: "Il n’y a pas de corbeille.",
+      action: "Supprimer",
+      danger: true,
+    });
+    if (!sure) return;
     const parent = entry.path.split("/").slice(0, -1).join("/") || "/";
     const res = await appRuntime.runPromise(
       Effect.either(
@@ -717,7 +739,7 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
       closeTab(entry.path);
       await loadDirectory(parent);
     } else {
-      wmStore.pushToast("Delete Failed", res.left.message, "error");
+      wmStore.pushToast("Suppression impossible", res.left.message, "error");
     }
   };
 
@@ -741,8 +763,8 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
       cmd = `sh ${sq(activeTab.path)}`;
     } else {
       wmStore.pushToast(
-        "Run Hint",
-        `Open terminal to run ${activeTab.name}`,
+        "Ce fichier ne se lance pas seul",
+        "Ouvrez un terminal pour choisir la commande.",
         "info",
       );
       return;
@@ -829,82 +851,33 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
       const isSelected = activePath === entry.path;
       return (
         <div key={entry.path}>
-          <div
-            style={{ paddingLeft: `${8 + depth * 12}px` }}
-            onClick={() =>
-              entry.isDir
-                ? toggleDir(entry.path)
-                : void openFile(entry.path, entry.name)
-            }
-            className={`group w-full flex items-center justify-between gap-1 pr-1.5 py-1 text-left text-xs rounded-md cursor-pointer transition ${
-              isSelected
-                ? "bg-violet-500/25 text-white"
-                : "text-zinc-300 hover:bg-white/6 hover:text-white"
-            }`}
-          >
-            <div className="flex items-center gap-1.5 min-w-0">
+          <div className={`group relative rounded-md ${isSelected ? "bg-white/12" : "hover:bg-white/6"}`}>
+            <button
+              type="button"
+              aria-expanded={entry.isDir ? expanded : undefined}
+              style={{ paddingLeft: 8 + depth * 14 }}
+              onClick={() => (entry.isDir ? toggleDir(entry.path) : void openFile(entry.path, entry.name))}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setMenu({ x: e.clientX, y: e.clientY, entry });
+              }}
+              className="flex min-h-7 w-full items-center gap-2 pr-9 text-left text-[13px] text-zinc-200 pointer-coarse:min-h-11 pointer-coarse:text-[15px]"
+            >
               {entry.isDir ? (
-                <>
-                  {expanded ? (
-                    <ChevronDown className="w-3 h-3 text-zinc-500 shrink-0" />
-                  ) : (
-                    <ChevronRight className="w-3 h-3 text-zinc-500 shrink-0" />
-                  )}
-                  {expanded ? (
-                    <FolderOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  ) : (
-                    <Folder className="w-3.5 h-3.5 text-amber-400/80 shrink-0" />
-                  )}
-                </>
+                expanded ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-400" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
               ) : (
-                <>
-                  <span className="w-3 shrink-0" />
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${fileDotColor(entry.name)}`}
-                  />
-                </>
+                <span className={`mx-1 h-1.5 w-1.5 shrink-0 rounded-full ${fileDotColor(entry.name)}`} />
               )}
-              <span className="truncate font-mono text-[11px]">
-                {entry.name}
-              </span>
-            </div>
-            <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
-              {entry.isDir && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void createNewFile(entry.path);
-                  }}
-                  title="New file here"
-                  className="p-0.5 rounded hover:bg-white/15 text-zinc-400 hover:text-cyan-300"
-                >
-                  <FilePlus className="w-3 h-3" />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void renameEntry(entry);
-                }}
-                title="Rename"
-                className="p-0.5 rounded hover:bg-white/15 text-zinc-400 hover:text-white"
-              >
-                <Pencil className="w-3 h-3" />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void deleteEntry(entry);
-                }}
-                title="Delete"
-                className="p-0.5 rounded hover:bg-rose-500/25 text-zinc-400 hover:text-rose-300"
-              >
-                <Trash2 className="w-3 h-3" />
-              </button>
-            </div>
+              <span className="truncate">{entry.name}</span>
+            </button>
+            <button
+              type="button"
+              aria-label={`Actions pour ${entry.name}`}
+              onClick={(e) => setMenu({ ...below(e), entry })}
+              className="absolute inset-y-0 right-0 flex w-8 items-center justify-center text-zinc-400 opacity-0 hover:text-white focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:w-11 pointer-coarse:opacity-100"
+            >
+              <Ellipsis className="h-4 w-4" />
+            </button>
           </div>
           {entry.isDir && expanded && renderTree(entry.path, depth + 1)}
         </div>
@@ -913,204 +886,92 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
   };
 
   return (
-    <div className="flex flex-col w-full h-full bg-[#090b12]/96 select-none">
-      {/* Top IDE Toolbar */}
-      <div className="flex items-center justify-between gap-2 px-2.5 sm:px-3 py-1.5 bg-black/45 border-b border-white/10 shrink-0">
-        <div className="flex items-center gap-1.5 min-w-0 flex-1">
-          <button
-            type="button"
-            onClick={() => setSidebarOpen((v) => !v)}
-            className={`p-1 rounded-md border transition shrink-0 ${
-              sidebarOpen
-                ? "bg-violet-500/20 border-violet-400/35 text-violet-200"
-                : "bg-white/5 border-white/10 text-zinc-400 hover:text-white"
-            }`}
-            title="Toggle File Sidebar"
-          >
-            <PanelLeft className="w-3.5 h-3.5" />
-          </button>
-          <Code2 className="hidden sm:block w-4 h-4 text-sky-400 shrink-0" />
-          <input
-            value={rootDir}
-            onChange={(e) => setRootDir(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && commitRootDir(rootDir)}
-            className="w-36 sm:w-60 max-w-full px-2 py-0.5 rounded-md bg-black/50 border border-white/10 text-[11px] font-mono text-zinc-200 outline-none focus:border-sky-400/50"
-            title="Working Directory (press Enter to switch workspace)"
-          />
-          <button
-            type="button"
-            onClick={() => void loadDirectory(rootDir)}
-            className="p-1 rounded-md hover:bg-white/10 text-zinc-400 hover:text-white shrink-0"
-            title="Refresh Tree"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => void createNewFile(rootDir)}
-            className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/8 hover:bg-white/14 text-[11px] text-zinc-200 transition shrink-0"
-            title="New File"
-          >
-            <FilePlus className="w-3 h-3 text-cyan-400" />
-            <span className="hidden lg:inline">File</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void createNewFolder(rootDir)}
-            className="hidden sm:flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white/6 hover:bg-white/14 text-[11px] text-zinc-300 transition shrink-0"
-            title="New Folder"
-          >
-            <FolderPlus className="w-3 h-3 text-amber-400" />
-          </button>
-          <button
-            type="button"
-            onClick={() => void openQuickPicker()}
-            className="hidden md:flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/6 hover:bg-white/14 border border-white/10 text-[11px] text-zinc-300 transition shrink-0"
-            title="Quick Open File (⌘P)"
-          >
-            <FileSearch className="w-3 h-3 text-violet-400" />
-            <span className="font-mono text-[10px]">⌘P</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-1 shrink-0">
-          {activeTab && (
-            <>
-              <button
-                type="button"
-                onClick={() => setFindOpen((v) => !v)}
-                className={`p-1 rounded-lg border transition ${
-                  findOpen
-                    ? "bg-violet-500/25 border-violet-400/40 text-white"
-                    : "bg-white/5 border-white/10 text-zinc-400 hover:text-white"
-                }`}
-                title="Find & Replace (⌘F)"
-              >
-                <Replace className="w-3.5 h-3.5" />
+    <div className="@container flex flex-col w-full h-full bg-[#0c171d] select-none">
+      <div className="flex h-11 pointer-coarse:h-14 shrink-0 items-center gap-1 border-b border-white/10 px-2">
+        <Tool label="Fichiers du projet" on={sidebarOpen} press={() => setSidebarOpen(!sidebarOpen)}><PanelLeft /></Tool>
+        <strong className="min-w-0 truncate px-1 text-[13px] font-semibold" title={rootDir}>
+          {rootDir.split("/").pop() || "/"}
+        </strong>
+        <span className="flex-1" />
+        {activeTab && (
+          <>
+            {activeTab.content !== activeTab.savedContent && (
+              <button type="button" disabled={saving} title="⌘S" onClick={() => void saveActiveTab()} className="hz-btn hz-btn-primary">
+                <Save size={16} />
+                <span className="@max-sm:sr-only">Enregistrer</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setWordWrap((v) => !v)}
-                className={`hidden sm:inline-flex p-1 rounded-lg border transition ${
-                  wordWrap
-                    ? "bg-cyan-500/20 border-cyan-400/35 text-cyan-200"
-                    : "bg-white/5 border-white/10 text-zinc-400 hover:text-white"
-                }`}
-                title="Toggle Word Wrap"
-              >
-                <WrapText className="w-3.5 h-3.5" />
-              </button>
-              <div className="hidden xl:flex items-center bg-white/5 rounded-lg border border-white/10">
-                <button
-                  type="button"
-                  onClick={() => setEditorFontSize((s) => Math.max(10, s - 1))}
-                  className="p-1 text-zinc-400 hover:text-white"
-                  title="Decrease editor font size"
-                >
-                  <Minus className="w-3 h-3" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditorFontSize((s) => Math.min(18, s + 1))}
-                  className="p-1 text-zinc-400 hover:text-white"
-                  title="Increase editor font size"
-                >
-                  <Plus className="w-3 h-3" />
-                </button>
-              </div>
-              <button
-                type="button"
-                onClick={runActiveFile}
-                className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 text-emerald-200 transition"
-                title="Run active file in integrated terminal"
-              >
-                <Play className="w-3 h-3" />
-                <span className="hidden sm:inline">Run</span>
-              </button>
-              <button
-                type="button"
-                disabled={
-                  saving || activeTab.content === activeTab.savedContent
-                }
-                onClick={() => void saveActiveTab()}
-                className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-violet-600/85 hover:bg-violet-500 text-white disabled:opacity-40 transition"
-                title="Save (⌘S) · Save All (⌘⇧S)"
-              >
-                <Save className="w-3 h-3" />
-                <span className="hidden sm:inline">
-                  {saving ? "..." : "Save"}
-                </span>
-              </button>
-            </>
-          )}
-          <div className="hidden lg:flex items-center gap-0.5 pl-1 ml-0.5 border-l border-white/10">
-            <button
-              type="button"
-              onClick={() => wmStore.openTerminalInDir(rootDir)}
-              className="p-1 rounded-md text-zinc-400 hover:text-cyan-300 hover:bg-white/10"
-              title="Open Kitty Terminal in this folder"
-            >
-              <Terminal className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => wmStore.openDirInGit(rootDir)}
-              className="p-1 rounded-md text-zinc-400 hover:text-orange-300 hover:bg-white/10"
-              title="Open Git for this workspace"
-            >
-              <FolderGit2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => wmStore.openDirInStudio(rootDir)}
-              className="p-1 rounded-md text-zinc-400 hover:text-violet-300 hover:bg-white/10"
-              title="Open Agent Studio in this workspace"
-            >
-              <Bot className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowTerminal((v) => !v)}
-            className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border transition ${
-              showTerminal
-                ? "bg-cyan-500/20 border-cyan-400/40 text-cyan-200"
-                : "bg-white/6 border-white/10 text-zinc-400 hover:text-white"
-            }`}
-            title="Toggle Integrated Terminal"
-          >
-            <TerminalSquare className="w-3.5 h-3.5" />
-          </button>
-        </div>
+            )}
+            <Tool label="Lancer ce fichier" press={runActiveFile}><Play /></Tool>
+          </>
+        )}
+        <Tool label="Terminal" on={showTerminal} press={() => setShowTerminal(!showTerminal)}><TerminalSquare /></Tool>
+        <Tool label="Plus d’actions" press={(e) => setMenu(below(e))}><Ellipsis /></Tool>
       </div>
+
+      {menu && (
+        <ActionMenu
+          label={menu.entry?.name ?? "Éditeur"}
+          at={menu}
+          close={() => setMenu(null)}
+          actions={
+            menu.entry
+              ? [
+                  menu.entry.isDir && { icon: FilePlus, label: "Nouveau fichier ici", run: () => void createNewFile(menu.entry!.path) },
+                  menu.entry.isDir && { icon: FolderPlus, label: "Nouveau dossier ici", run: () => void createNewFolder(menu.entry!.path) },
+                  { icon: Pencil, label: "Renommer", run: () => void renameEntry(menu.entry!) },
+                  { icon: Trash2, label: "Supprimer", danger: true, run: () => void deleteEntry(menu.entry!) },
+                ]
+              : [
+                  { icon: FileSearch, label: "Aller à un fichier", keys: "⌘P", run: () => void openQuickPicker() },
+                  activeTab && { icon: Replace, label: "Chercher et remplacer", keys: "⌘F", run: () => setFindOpen(true) },
+                  { icon: FilePlus, label: "Nouveau fichier", run: () => void createNewFile(rootDir) },
+                  { icon: FolderPlus, label: "Nouveau dossier", run: () => void createNewFolder(rootDir) },
+                  {
+                    icon: FolderOpen,
+                    label: "Changer de dossier",
+                    run: () =>
+                      void askText({ title: "Dossier à ouvrir", value: rootDir, action: "Ouvrir" }).then((dir) => {
+                        if (dir) commitRootDir(dir);
+                      }),
+                  },
+                  { icon: RefreshCw, label: "Actualiser les fichiers", run: () => void loadDirectory(rootDir) },
+                  { icon: WrapText, label: "Retour à la ligne", on: wordWrap, run: () => setWordWrap(!wordWrap) },
+                  { icon: Plus, label: "Texte plus grand", run: () => setEditorFontSize((n) => Math.min(22, n + 1)) },
+                  { icon: Minus, label: "Texte plus petit", run: () => setEditorFontSize((n) => Math.max(11, n - 1)) },
+                  { icon: Bot, label: "Confier à un agent", run: () => wmStore.openDirInStudio(rootDir) },
+                  { icon: FolderGit2, label: "Ouvrir dans Git", run: () => wmStore.openDirInGit(rootDir) },
+                ]
+          }
+        />
+      )}
 
       {/* Main Split: Sidebar | Editor + Terminal */}
       <div className="relative flex-1 min-h-0 flex overflow-hidden">
         {/* Left Sidebar (Collapsible Drawer on Mobile) */}
         {sidebarOpen && (
-          <aside className="absolute md:relative inset-y-0 left-0 z-20 w-56 shrink-0 bg-[#0b0e17]/98 md:bg-black/35 border-r border-white/10 flex flex-col min-h-0 shadow-2xl md:shadow-none">
-            <div className="grid grid-cols-2 p-1 gap-1 border-b border-white/8 text-[11px]">
+          <aside className={`absolute inset-y-0 left-0 z-20 flex min-h-0 shrink-0 flex-col border-r border-white/10 bg-[#0f1b21] @2xl:relative @2xl:w-56 ${activeTab ? "w-72" : "w-full"}`}>
+            <div className="grid grid-cols-2 p-1.5 gap-1 text-[13px]">
               <button
                 type="button"
                 onClick={() => setSidebarMode("tree")}
-                className={`py-1 rounded-lg font-medium transition ${
+                className={`min-h-7 pointer-coarse:min-h-11 rounded-lg font-medium transition ${
                   sidebarMode === "tree"
                     ? "bg-white/12 text-white"
                     : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
-                Explorer
+                Fichiers
               </button>
               <button
                 type="button"
                 onClick={() => setSidebarMode("search")}
-                className={`py-1 rounded-lg font-medium transition ${
+                className={`min-h-7 pointer-coarse:min-h-11 rounded-lg font-medium transition ${
                   sidebarMode === "search"
                     ? "bg-white/12 text-white"
                     : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
-                Search (rg)
+                Chercher
               </button>
             </div>
 
@@ -1127,21 +988,23 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
                     onKeyDown={(e) =>
                       e.key === "Enter" && void runProjectSearch()
                     }
-                    placeholder="Search in project..."
-                    className="flex-1 px-2 py-1 rounded-lg bg-black/50 border border-white/12 text-[11px] font-mono text-zinc-100 outline-none"
+                    placeholder="Un mot dans le projet"
+                    aria-label="Chercher dans le projet"
+                    className="h-8 pointer-coarse:h-11 min-w-0 flex-1 rounded-lg bg-white/8 px-3 text-[13px] text-zinc-100"
                   />
                   <button
                     type="button"
+                    aria-label="Chercher"
                     onClick={() => void runProjectSearch()}
-                    className="p-1.5 rounded-lg bg-violet-600/80 hover:bg-violet-500 text-white"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/12 text-white hover:bg-white/20 pointer-coarse:h-11 pointer-coarse:w-11"
                   >
                     <Search className="w-3.5 h-3.5" />
                   </button>
                 </div>
                 <div className="flex-1 overflow-y-auto space-y-1">
                   {searching && (
-                    <p className="text-[11px] text-zinc-500 px-1">
-                      Searching...
+                    <p className="text-[13px] text-zinc-400 px-1">
+                      Recherche…
                     </p>
                   )}
                   {searchHits.map((h, i) => (
@@ -1149,15 +1012,15 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
                       key={`${h.file}:${h.line}:${i}`}
                       type="button"
                       onClick={() => void openFile(h.file)}
-                      className="w-full text-left p-1.5 rounded-lg bg-white/[0.03] hover:bg-white/10 transition"
+                      className="w-full rounded-lg p-2 text-left hover:bg-white/10"
                     >
-                      <div className="flex items-center justify-between text-[10px] font-mono text-cyan-300">
+                      <div className="flex items-center justify-between text-xs text-zinc-200">
                         <span className="truncate">
                           {h.file.replace(rootDir, "").replace(/^\//, "")}
                         </span>
-                        <span className="text-zinc-500 ml-1">:{h.line}</span>
+                        <span className="text-zinc-400 ml-1">ligne {h.line}</span>
                       </div>
-                      <div className="text-[10px] font-mono text-zinc-400 truncate mt-0.5">
+                      <div className="mt-0.5 truncate font-mono text-xs text-zinc-400">
                         {h.text}
                       </div>
                     </button>
@@ -1170,50 +1033,31 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
 
         {/* Right: Tabs + Code Editor + Integrated Terminal */}
         <div className="flex-1 min-w-0 flex flex-col min-h-0">
-          {/* Open File Tabs */}
-          <div className="flex items-center gap-0.5 h-8 px-1.5 bg-black/40 border-b border-white/8 overflow-x-auto no-scrollbar shrink-0">
-            {tabs.map((t) => {
-              const dirty = t.content !== t.savedContent;
-              const active = t.path === activePath;
-              return (
+          {tabs.length > 0 && (
+            <div className="no-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto border-b border-white/10 px-1.5 py-1">
+              {tabs.map((t) => (
                 <div
                   key={t.path}
-                  onClick={() => setActivePath(t.path)}
-                  className={`group flex items-center gap-1.5 px-2.5 h-6 rounded-md text-[11px] font-mono cursor-pointer transition shrink-0 ${
-                    active
-                      ? "bg-white/12 text-white border border-white/15"
-                      : "text-zinc-400 hover:bg-white/6 hover:text-zinc-200"
+                  className={`flex h-7 shrink-0 items-center rounded-md text-[13px] pointer-coarse:h-11 ${
+                    t.path === activePath ? "bg-white/12 text-white" : "text-zinc-400 hover:bg-white/6 hover:text-zinc-200"
                   }`}
                 >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${fileDotColor(t.name)}`}
-                  />
-                  <span>{t.name}</span>
-                  {dirty && <span className="text-amber-400">●</span>}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      closeTab(t.path);
-                    }}
-                    className="opacity-50 group-hover:opacity-100 hover:text-rose-400"
-                  >
-                    <X className="w-3 h-3" />
+                  <button type="button" title={t.path} aria-current={t.path === activePath || undefined} onClick={() => setActivePath(t.path)} className="h-full pl-3">
+                    {t.name}
+                    {t.content !== t.savedContent && <span title="Pas encore enregistré" className="pl-1 text-(--hz-warn)">●</span>}
+                  </button>
+                  <button type="button" aria-label={`Fermer ${t.name}`} onClick={() => void leaveTab(t)} className="flex h-full w-7 items-center justify-center hover:text-white pointer-coarse:w-10">
+                    <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
-              );
-            })}
-            {tabs.length === 0 && (
-              <span className="text-[11px] text-zinc-500 px-2">
-                Select a file from Explorer to start coding
-              </span>
-            )}
-          </div>
+              ))}
+            </div>
+          )}
 
           {/* In-File Find & Replace Bar */}
           {findOpen && activeTab && (
             <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 bg-black/60 border-b border-white/10 text-xs shrink-0">
-              <Search className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+              <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
               <input
                 autoFocus
                 value={findQuery}
@@ -1226,54 +1070,59 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
                     jumpToMatch(e.shiftKey ? findIdx - 1 : findIdx + 1);
                   if (e.key === "Escape") setFindOpen(false);
                 }}
-                placeholder="Find..."
-                className="w-36 px-2 py-0.5 rounded bg-black/60 border border-white/12 text-[11px] font-mono text-white outline-none"
+                placeholder="Chercher"
+                aria-label="Chercher"
+                className="h-8 pointer-coarse:h-11 min-w-0 flex-1 basis-32 rounded-lg bg-white/8 px-3 font-mono text-[13px] text-white"
               />
-              <span className="text-[10px] font-mono text-zinc-400 min-w-[44px]">
+              <span className="min-w-[36px] text-xs tabular-nums text-zinc-400">
                 {findMatches.length > 0
                   ? `${(findIdx % findMatches.length) + 1}/${findMatches.length}`
-                  : "0/0"}
+                  : "0"}
               </span>
               <button
                 type="button"
+                aria-label="Précédent"
                 onClick={() => jumpToMatch(findIdx - 1)}
-                className="p-0.5 rounded hover:bg-white/10 text-zinc-300"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 hover:bg-white/10 pointer-coarse:h-11 pointer-coarse:w-11"
               >
                 <ChevronUp className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
+                aria-label="Suivant"
                 onClick={() => jumpToMatch(findIdx + 1)}
-                className="p-0.5 rounded hover:bg-white/10 text-zinc-300"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 hover:bg-white/10 pointer-coarse:h-11 pointer-coarse:w-11"
               >
                 <ChevronDown className="w-3.5 h-3.5" />
               </button>
               <input
                 value={replaceText}
                 onChange={(e) => setReplaceText(e.target.value)}
-                placeholder="Replace..."
-                className="w-32 px-2 py-0.5 rounded bg-black/60 border border-white/12 text-[11px] font-mono text-white outline-none"
+                placeholder="Remplacer par"
+                aria-label="Remplacer par"
+                className="h-8 pointer-coarse:h-11 min-w-0 flex-1 basis-32 rounded-lg bg-white/8 px-3 font-mono text-[13px] text-white"
               />
               <button
                 type="button"
                 onClick={replaceOne}
                 disabled={!findMatches.length}
-                className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/18 text-[11px] text-zinc-200 disabled:opacity-40"
+                className="hz-btn"
               >
-                Replace
+                Remplacer
               </button>
               <button
                 type="button"
                 onClick={replaceAll}
                 disabled={!findMatches.length}
-                className="px-2 py-0.5 rounded bg-violet-600/80 hover:bg-violet-500 text-[11px] text-white disabled:opacity-40"
+                className="hz-btn"
               >
-                All
+                Tout
               </button>
               <button
                 type="button"
+                aria-label="Fermer la recherche"
                 onClick={() => setFindOpen(false)}
-                className="ml-auto p-0.5 rounded hover:bg-white/10 text-zinc-400 hover:text-white"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 hover:bg-white/10 pointer-coarse:h-11 pointer-coarse:w-11"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1281,14 +1130,14 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
           )}
 
           {/* Code Editor Surface */}
-          <div className="flex-1 min-h-0 relative flex overflow-hidden bg-[#0c0e17]">
+          <div className="flex-1 min-h-0 relative flex overflow-hidden bg-[#0b1419]">
             {activeTab ? (
               <>
                 {/* Line Numbers Gutter */}
                 <div
                   ref={gutterRef}
                   style={{ fontSize: `${editorFontSize}px` }}
-                  className="w-12 shrink-0 py-3 pr-2.5 text-right font-mono leading-[1.6] text-zinc-600 bg-black/25 border-r border-white/6 overflow-hidden select-none"
+                  className="w-11 shrink-0 overflow-hidden py-3 pr-2.5 text-right font-mono leading-[1.6] text-zinc-500 select-none @max-md:w-9 @max-md:pr-1.5"
                 >
                   {Array.from({ length: Math.max(1, lineCount) }, (_, i) => (
                     <div key={i}>{i + 1}</div>
@@ -1340,12 +1189,13 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
                         });
                       }
                     }}
+                    aria-label={`Code de ${activeTab.name}`}
                     spellCheck={false}
                     autoCapitalize="off"
                     autoComplete="off"
                     autoCorrect="off"
                     style={{ fontSize: `${editorFontSize}px` }}
-                    className={`relative w-full h-full m-0 p-3 bg-transparent text-transparent caret-cyan-400 font-mono leading-[1.6] overflow-auto outline-none resize-none select-text ${
+                    className={`relative w-full h-full m-0 p-3 bg-transparent text-transparent caret-(--hz-accent) font-mono leading-[1.6] overflow-auto outline-none resize-none select-text ${
                       wordWrap
                         ? "whitespace-pre-wrap break-words"
                         : "whitespace-pre"
@@ -1354,20 +1204,15 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
                 </div>
               </>
             ) : (
-              <div className="flex-1 flex flex-col items-center justify-center text-center gap-3 p-6">
-                <div className="w-12 h-12 rounded-2xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center">
-                  <FileCode2 className="w-6 h-6 text-sky-400" />
-                </div>
-                <div className="space-y-1 max-w-xs">
-                  <div className="text-sm font-medium text-zinc-200">
-                    unkernelOS Code IDE
-                  </div>
-                  <p className="text-xs text-zinc-400">
-                    Edit files directly on your persistent Linux filesystem with
-                    syntax highlighting, project-wide{" "}
-                    <code className="text-cyan-300">rg</code> search, and
-                    integrated WebGPU terminal.
-                  </p>
+              <div className="grid flex-1 place-content-center justify-items-center gap-4 p-6 text-center">
+                <p className="text-sm text-zinc-300">Choisissez un fichier dans la liste, ou créez-en un.</p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <button type="button" className="hz-btn hz-btn-primary" onClick={() => void createNewFile(rootDir)}>
+                    <FilePlus size={16} /> Nouveau fichier
+                  </button>
+                  <button type="button" className="hz-btn" onClick={() => void openQuickPicker()}>
+                    <FileSearch size={16} /> Aller à un fichier
+                  </button>
                 </div>
               </div>
             )}
@@ -1375,17 +1220,7 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
 
           {/* Integrated Bottom Terminal */}
           {showTerminal && (
-            <div className="h-44 shrink-0 border-t border-white/12 flex flex-col">
-              <div className="flex items-center justify-between px-2.5 py-1 bg-black/45 border-b border-white/8 text-[10px] font-mono text-zinc-400">
-                <span>INTEGRATED TERMINAL · {rootDir}</span>
-                <button
-                  type="button"
-                  onClick={() => setShowTerminal(false)}
-                  className="hover:text-white"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </div>
+            <div className="flex h-[42%] min-h-40 shrink-0 flex-col border-t border-white/12">
               <div className="flex-1 min-h-0">
                 <KittyTerminalPane
                   themeId={cfg.kittyTheme}
@@ -1401,25 +1236,14 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
             </div>
           )}
 
-          {/* Status Bar */}
-          <div className="flex items-center justify-between px-3 py-1 bg-black/55 border-t border-white/8 text-[10px] font-mono text-zinc-400 shrink-0">
-            <div className="flex items-center gap-3 truncate">
-              <span>{activeTab ? activeTab.path : rootDir}</span>
+          {activeTab && (
+            <div className="flex shrink-0 justify-between gap-3 border-t border-white/10 px-3 py-1 text-xs text-zinc-400 [[data-keyboard]_&]:hidden">
+              <span className="truncate">{activeTab.path.replace(rootDir + "/", "")}</span>
+              <span className="shrink-0 tabular-nums">
+                Ligne {cursorInfo.line}, colonne {cursorInfo.col}
+              </span>
             </div>
-            <div className="flex items-center gap-3 shrink-0">
-              {activeTab && (
-                <>
-                  <span>
-                    Ln {cursorInfo.line}, Col {cursorInfo.col}
-                  </span>
-                  <span className="uppercase text-cyan-300">
-                    {detectLanguage(activeTab.path)}
-                  </span>
-                  <span>UTF-8</span>
-                </>
-              )}
-            </div>
-          </div>
+          )}
         </div>
       </div>
 
@@ -1427,14 +1251,14 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
       {quickOpen && (
         <div
           onClick={() => setQuickOpen(false)}
-          className="absolute inset-0 z-40 bg-black/55 backdrop-blur-sm flex items-start justify-center pt-14 px-4"
+          className="absolute inset-0 z-40 bg-black/55 flex items-start justify-center pt-14 px-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl glass-surface-focused overflow-hidden shadow-2xl animate-window-in"
+            className="w-full max-w-md rounded-2xl border border-white/15 bg-[#17252c] overflow-hidden shadow-2xl"
           >
             <div className="flex items-center gap-2 px-3 py-2.5 border-b border-white/10">
-              <FileSearch className="w-4 h-4 text-violet-400" />
+              <FileSearch className="w-4 h-4 text-zinc-400" />
               <input
                 autoFocus
                 value={quickQuery}
@@ -1451,8 +1275,9 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
                     }
                   }
                 }}
-                placeholder="Quick open file in workspace..."
-                className="flex-1 bg-transparent text-xs font-mono text-white outline-none"
+                placeholder="Nom du fichier"
+                aria-label="Nom du fichier"
+                className="h-8 flex-1 bg-transparent text-[15px] text-white outline-none"
               />
             </div>
             <div className="max-h-64 overflow-y-auto p-1.5 space-y-0.5">
@@ -1471,7 +1296,7 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
                       setQuickOpen(false);
                       void openFile(`${rootDir}/${rel}`.replace(/\/+/g, "/"));
                     }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-left text-xs font-mono text-zinc-200 transition"
+                    className="w-full flex items-center gap-2 min-h-9 pointer-coarse:min-h-11 px-2.5 rounded-lg hover:bg-white/10 text-left text-[13px] text-zinc-200"
                   >
                     <span
                       className={`w-2 h-2 rounded-full shrink-0 ${fileDotColor(rel)}`}
@@ -1481,7 +1306,7 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
                 ))}
               {allProjectFiles.length === 0 && (
                 <div className="p-4 text-center text-xs text-zinc-500">
-                  No files found in {rootDir}
+                  Aucun fichier dans ce dossier
                 </div>
               )}
             </div>

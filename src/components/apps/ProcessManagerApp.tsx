@@ -1,389 +1,234 @@
+/** What runs in the machine: programs, ports and addresses, disks and variables. */
 import { Effect } from "effect";
-import {
-  Activity,
-  Cpu,
-  Eye,
-  EyeOff,
-  Globe,
-  HardDrive,
-  Network,
-  Pause,
-  Play,
-  RefreshCw,
-  Search,
-  Skull,
-  Terminal,
-} from "lucide-react";
-import React, { useCallback, useEffect, useState } from "react";
-import { appRuntime, useSubscriptionRef, VmService } from "../../core/runtime.ts";
+import { Globe, Pause, Play } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { cpuPercents, parseSample, SAMPLE_SCRIPT, type MachineSample, type ProcessSample } from "../../core/linux-apps/processes.ts";
+import { appRuntime, useVmState, VmService } from "../../core/runtime.ts";
 import { wmStore } from "../../wm/wm-store.ts";
+import { Button, formatBytes, Progress, Row, SearchField, Section, Segmented } from "./settings/kit.tsx";
 
-interface ProcRow {
-  readonly user: string;
-  readonly pid: number;
-  readonly cpu: string;
-  readonly mem: string;
-  readonly cmd: string;
+type Tab = "programs" | "network" | "system";
+type SortKey = "name" | "cpu" | "mem";
+const REFRESH_MS = 2500;
+
+const run = (script: string) => appRuntime.runPromise(Effect.either(Effect.flatMap(VmService, (v) => v.execShell(script))));
+
+/** Refreshes while the page is visible; null until the machine answered. */
+function useMachine(live: boolean) {
+  const phase = useVmState().phase;
+  const [state, setState] = useState<{ sample: MachineSample; cpu: ReadonlyMap<number, number> } | null>(null);
+  const last = useRef<MachineSample | null>(null);
+  const busy = useRef(false);
+  const refresh = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
+    const res = await run(SAMPLE_SCRIPT);
+    busy.current = false;
+    if (res._tag === "Left") return;
+    const sample = parseSample(res.right.stdout);
+    setState({ sample, cpu: cpuPercents(last.current, sample) });
+    last.current = sample;
+  }, []);
+  useEffect(() => {
+    if (phase !== "running" || !live) return;
+    void refresh();
+    // The first processor figures need two samples: do not wait a whole turn.
+    const soon = setTimeout(() => void refresh(), 900);
+    const id = setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, REFRESH_MS);
+    return () => {
+      clearTimeout(soon);
+      clearInterval(id);
+    };
+  }, [phase, live, refresh]);
+  return { phase, refresh, sample: state?.sample ?? null, cpu: state?.cpu ?? new Map<number, number>() };
 }
 
-export const ProcessManagerApp: React.FC = () => {
-  const vm = useSubscriptionRef(
-    Effect.map(VmService, (v) => v.stateRef),
-    {
-      phase: "idle" as const,
-      bootStage: "",
-      bootProgress: 0,
-      error: null,
-      support: null,
-      crossOriginIsolated: false,
-      webgpuAvailable: false,
-      distro: "debian",
-      cpus: 1,
-      memoryMiB: 2048,
-      transport: "inline",
-      stats: null,
-      glStatus: null,
-      displayMode: null,
-      inputState: { keyboard: false, mouse: false, tablet: false },
-      detectedPorts: [],
-      kernelLogs: [],
-      hasSnapshot: false,
-      audioMuted: false,
-      wispActiveUrl: "",
-    }
-  );
+const percent = (n: number | undefined) => (n === undefined ? "…" : n < 0.05 ? "0 %" : `${n < 10 ? n.toFixed(1).replace(".", ",") : Math.round(n)} %`);
 
-  const [tab, setTab] = useState<"procs" | "ports" | "env">("procs");
-  const [procs, setProcs] = useState<ProcRow[]>([]);
-  const [dfOutput, setDfOutput] = useState("");
-  const [envLines, setEnvLines] = useState<string[]>([]);
-  const [uname, setUname] = useState("");
-  const [filter, setFilter] = useState("");
-  const [autoRefresh, setAutoRefresh] = useState(true);
-  const [showSecrets, setShowSecrets] = useState(false);
-  const [busy, setBusy] = useState(false);
+const Programs: React.FC<{ machine: ReturnType<typeof useMachine> }> = ({ machine: { sample, cpu, refresh } }) => {
+  const [scope, setScope] = useState<"mine" | "all">("mine");
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<SortKey>("cpu");
+  /** Asked to stop and still there: the next press forces it. */
+  const [asked, setAsked] = useState<ReadonlySet<number>>(new Set());
 
-  const fetchSnapshot = useCallback(async () => {
-    if (vm.phase !== "running") return;
-    setBusy(true);
-    const res = await appRuntime.runPromise(
-      Effect.either(
-        Effect.flatMap(VmService, (v) =>
-          v.execShell(
-            `echo "===UNAME==="; uname -a 2>/dev/null || true; echo "===PS==="; (ps aux 2>/dev/null || ps 2>/dev/null) | head -n 120; echo "===DF==="; df -h 2>/dev/null || true; echo "===ENV==="; [ -f "$HOME/.unkernelos_env" ] && . "$HOME/.unkernelos_env"; env | sort`
-          )
-        )
-      )
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = (sample?.processes ?? []).filter(
+      (p) => (q ? `${p.pid} ${p.args}`.toLowerCase().includes(q) : scope === "all" || p.user === "user") && (scope === "all" || !p.kernel),
     );
-    setBusy(false);
+    const by: Record<SortKey, (a: ProcessSample, b: ProcessSample) => number> = {
+      name: (a, b) => a.name.localeCompare(b.name),
+      cpu: (a, b) => Math.round((cpu.get(b.pid) ?? 0) - (cpu.get(a.pid) ?? 0)) || b.rssBytes - a.rssBytes,
+      mem: (a, b) => b.rssBytes - a.rssBytes,
+    };
+    return list.sort(by[sort]);
+  }, [sample, cpu, query, scope, sort]);
 
-    if (res._tag === "Right") {
-      const out = res.right.stdout;
-      const getSection = (name: string, next?: string) => {
-        const start = out.indexOf(`===${name}===`);
-        if (start === -1) return "";
-        const bodyStart = start + name.length + 7;
-        const end = next ? out.indexOf(`===${next}===`, bodyStart) : out.length;
-        return out.slice(bodyStart, end === -1 ? out.length : end).trim();
-      };
-
-      setUname(getSection("UNAME", "PS"));
-      setDfOutput(getSection("DF", "ENV"));
-      setEnvLines(getSection("ENV").split("\n").filter(Boolean));
-
-      const psLines = getSection("PS", "DF").split("\n").slice(1);
-      const parsed: ProcRow[] = [];
-      for (const line of psLines) {
-        const cols = line.trim().split(/\s+/);
-        if (cols.length >= 11 && /^\d+$/.test(cols[1]!)) {
-          parsed.push({
-            user: cols[0]!,
-            pid: Number(cols[1]),
-            cpu: cols[2]!,
-            mem: cols[3]!,
-            cmd: cols.slice(10).join(" "),
-          });
-        } else if (cols.length >= 4 && /^\d+$/.test(cols[0]!)) {
-          parsed.push({
-            user: cols[1]!,
-            pid: Number(cols[0]),
-            cpu: "-",
-            mem: "-",
-            cmd: cols.slice(3).join(" "),
-          });
-        }
-      }
-      setProcs(parsed);
-    }
-  }, [vm.phase]);
-
-  useEffect(() => {
-    void fetchSnapshot();
-  }, [fetchSnapshot]);
-
-  useEffect(() => {
-    if (!autoRefresh || vm.phase !== "running") return;
-    const id = setInterval(() => void fetchSnapshot(), 3500);
-    return () => clearInterval(id);
-  }, [autoRefresh, vm.phase, fetchSnapshot]);
-
-  const killPid = async (pid: number, sig: "TERM" | "KILL") => {
-    const res = await appRuntime.runPromise(
-      Effect.either(Effect.flatMap(VmService, (v) => v.execShell(`kill -${sig} ${pid}`)))
-    );
-    if (res._tag === "Right" && res.right.exitCode === 0) {
-      wmStore.pushToast("Signal Sent", `Sent SIG${sig} to PID ${pid}`, "info");
-      void fetchSnapshot();
-    } else {
-      wmStore.pushToast("Kill Failed", `Could not kill PID ${pid}`, "error");
-    }
+  const stop = async (p: ProcessSample) => {
+    const force = asked.has(p.pid);
+    const signal = `kill -${force ? "KILL" : "TERM"} ${p.pid}`;
+    const res = await run(p.user === "user" ? signal : `sudo -n ${signal}`);
+    if (res._tag === "Left" || res.right.exitCode !== 0) wmStore.pushToast(p.name, "Ce programme n’a pas pu être arrêté.", "error");
+    else setAsked((s) => new Set(s).add(p.pid));
+    await refresh();
   };
 
-  const filteredProcs = procs.filter(
-    (p) =>
-      !filter.trim() ||
-      p.cmd.toLowerCase().includes(filter.toLowerCase()) ||
-      String(p.pid).includes(filter)
-  );
-
   return (
-    <div className="flex flex-col w-full h-full bg-[#090b12]/96 overflow-hidden">
-      {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-black/45 border-b border-white/10 shrink-0">
-        <div className="flex items-center gap-1.5">
+    <>
+      <div className="uk-toolbar">
+        <div className="uk-grow">
+          <SearchField value={query} onChange={setQuery} label="Nom ou numéro" />
+        </div>
+        <Segmented
+          label="Programmes affichés"
+          value={scope}
+          onChange={setScope}
+          options={[
+            { value: "mine", label: "Les vôtres" },
+            { value: "all", label: "Tous" },
+          ]}
+        />
+      </div>
+      <div className="uk-scroll">
+        <div className="pm-head">
           {(
             [
-              ["procs", "Processes", Cpu],
-              ["ports", "Ports & Network", Network],
-              ["env", "Disk & Env", HardDrive],
+              ["name", "Programme"],
+              ["cpu", "CPU"],
+              ["mem", "Mémoire"],
             ] as const
-          ).map(([id, label, Icon]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium transition ${
-                tab === id
-                  ? "bg-violet-500/25 border border-violet-400/40 text-white"
-                  : "text-zinc-400 hover:bg-white/8 hover:text-zinc-200"
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
+          ).map(([key, label]) => (
+            <button key={key} type="button" className="uk-truncate" aria-pressed={sort === key} title={`Trier : ${label}`} onClick={() => setSort(key)}>
               {label}
-              {id === "procs" && <span className="text-[10px] font-mono opacity-70">({procs.length})</span>}
-              {id === "ports" && (
-                <span className="text-[10px] font-mono text-emerald-300">({vm.detectedPorts.length})</span>
-              )}
             </button>
           ))}
+          <span />
         </div>
-
-        <div className="flex items-center gap-2">
-          {tab === "procs" && (
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/50 border border-white/10">
-              <Search className="w-3 h-3 text-zinc-500" />
-              <input
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-                placeholder="Filter PID or cmd..."
-                className="bg-transparent text-xs text-zinc-200 outline-none w-36"
-              />
+        {rows.map((p) => (
+          <div key={p.pid} className="pm-row">
+            <div style={{ minWidth: 0 }}>
+              <div className="uk-truncate">
+                {p.name} <span className="uk-dim uk-small uk-num">{p.pid}</span>
+              </div>
+              <div className="uk-dim uk-small uk-mono uk-truncate" title={p.args}>
+                {p.args}
+              </div>
             </div>
-          )}
-          <button
-            type="button"
-            onClick={() => setAutoRefresh((v) => !v)}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] border transition ${
-              autoRefresh
-                ? "bg-emerald-500/15 border-emerald-400/35 text-emerald-300"
-                : "bg-white/6 border-white/10 text-zinc-400"
-            }`}
-          >
-            {autoRefresh ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-            Live
-          </button>
-          <button
-            type="button"
-            onClick={() => void fetchSnapshot()}
-            className="p-1.5 rounded-lg bg-white/8 hover:bg-white/15 text-zinc-300"
-            title="Refresh Now"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} />
-          </button>
-        </div>
+            <span className="uk-num">{percent(cpu.get(p.pid))}</span>
+            <span className="uk-num uk-muted">{p.kernel ? "" : formatBytes(p.rssBytes)}</span>
+            {p.pid > 1 && !p.kernel ? (
+              <Button kind={asked.has(p.pid) ? "danger" : "quiet"} aria-label={`${asked.has(p.pid) ? "Forcer l’arrêt de" : "Arrêter"} ${p.name} (${p.pid})`} onClick={() => void stop(p)}>
+                {asked.has(p.pid) ? "Forcer" : "Arrêter"}
+              </Button>
+            ) : (
+              <span />
+            )}
+          </div>
+        ))}
+        {rows.length === 0 ? <p className="uk-empty">{sample ? "Aucun programme ne correspond." : "Lecture…"}</p> : null}
       </div>
+    </>
+  );
+};
 
-      {/* Kernel Banner */}
-      {uname && (
-        <div className="px-3 py-1 bg-white/[0.02] border-b border-white/8 text-[10px] font-mono text-zinc-400 truncate shrink-0">
-          {uname}
-        </div>
+const NetworkTab: React.FC = () => {
+  const vm = useVmState();
+  return (
+    <div className="uk-scroll uk-pad">
+      <Section title="Serveurs en marche" intro="Les programmes de la machine qui attendent des connexions.">
+        {vm.detectedPorts.length === 0 ? <Row label="Aucun serveur" hint="Lancez-en un, par exemple « npm run dev » : il apparaîtra ici." /> : null}
+        {vm.detectedPorts.map((p) => (
+          <Row key={p.port} label={<span className="uk-mono">127.0.0.1:{p.port}</span>}>
+            <Button icon={Globe} onClick={() => wmStore.openPreview(p.port, "/")}>
+              Ouvrir
+            </Button>
+          </Row>
+        ))}
+      </Section>
+      <Section title="Échanges avec Internet">
+        <Row label="Relais" hint={vm.wispActiveUrl || "Machine hors ligne."}>
+          <Button onClick={() => wmStore.openApp("settings", { tab: "network" })}>Réglages réseau</Button>
+        </Row>
+        <Row label="Reçu">
+          <span className="uk-num">{formatBytes(vm.stats?.net?.rx ?? 0)}</span>
+        </Row>
+        <Row label="Envoyé">
+          <span className="uk-num">{formatBytes(vm.stats?.net?.tx ?? 0)}</span>
+        </Row>
+      </Section>
+    </div>
+  );
+};
+
+const uptime = (s: number) => (s < 60 ? `${Math.round(s)} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`);
+
+const SystemTab: React.FC<{ sample: MachineSample | null }> = ({ sample }) => (
+  <div className="uk-scroll uk-pad">
+    <Section title="Machine">
+      <Row label="Noyau">
+        <span className="uk-mono">{sample?.kernelVersion || "…"}</span>
+      </Row>
+      <Row label="En marche depuis">
+        <span className="uk-num">{sample ? uptime(sample.uptime) : "…"}</span>
+      </Row>
+    </Section>
+    <Section title="Disques">
+      {(sample?.disks ?? []).map((d) => (
+        <Row key={d.mount} label={<span className="uk-mono">{d.mount}</span>} stack>
+          <div style={{ width: "100%" }}>
+            <Progress label={`Occupation de ${d.mount}`} percent={(d.used / d.total) * 100} />
+            <div className="uk-small uk-muted uk-num" style={{ marginTop: 4 }}>
+              {formatBytes(d.used)} utilisés sur {formatBytes(d.total)}
+            </div>
+          </div>
+        </Row>
+      ))}
+    </Section>
+    <Section title="Variables d’environnement" intro="Les clés et les jetons ne s’affichent jamais. Ils se changent dans Réglages, Comptes.">
+      {(sample?.env ?? []).map((e) => (
+        <Row key={e.name} label={<span className="uk-mono">{e.name}</span>} stack>
+          <span className="uk-mono uk-small uk-muted" style={{ overflowWrap: "anywhere", userSelect: "text" }}>
+            {e.secret ? "•••••••• (masquée)" : e.value || "vide"}
+          </span>
+        </Row>
+      ))}
+    </Section>
+  </div>
+);
+
+export const ProcessManagerApp: React.FC = () => {
+  const [tab, setTab] = useState<Tab>("programs");
+  const [live, setLive] = useState(true);
+  const machine = useMachine(live);
+
+  return (
+    <div className="uk">
+      <div className="uk-toolbar">
+        <Segmented
+          label="Vue"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: "programs", label: "Programmes" },
+            { value: "network", label: "Réseau" },
+            { value: "system", label: "Système" },
+          ]}
+        />
+        <span className="uk-grow" style={{ flexBasis: 0 }} />
+        <Button kind="quiet" icon={live ? Pause : Play} aria-pressed={!live} aria-label={live ? "Figer l’affichage" : "Reprendre l’affichage"} title={live ? "Figer l’affichage" : "Reprendre l’affichage"} onClick={() => setLive((v) => !v)} />
+      </div>
+      {machine.phase !== "running" ? (
+        <p className="uk-empty">La machine Linux n’est pas démarrée.</p>
+      ) : tab === "programs" ? (
+        <Programs machine={machine} />
+      ) : tab === "network" ? (
+        <NetworkTab />
+      ) : (
+        <SystemTab sample={machine.sample} />
       )}
-
-      {/* Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-3">
-        {tab === "procs" && (
-          <table className="w-full text-left border-collapse font-mono text-xs">
-            <thead>
-              <tr className="text-[10px] uppercase text-zinc-500 border-b border-white/10">
-                <th className="py-1.5 px-2 w-16">PID</th>
-                <th className="py-1.5 px-2 w-20">User</th>
-                <th className="py-1.5 px-2 w-16">CPU%</th>
-                <th className="py-1.5 px-2 w-16">MEM%</th>
-                <th className="py-1.5 px-2">Command</th>
-                <th className="py-1.5 px-2 w-24 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredProcs.map((p) => (
-                <tr
-                  key={p.pid}
-                  className="border-b border-white/[0.04] hover:bg-white/[0.04] transition"
-                >
-                  <td className="py-1.5 px-2 text-cyan-300">{p.pid}</td>
-                  <td className="py-1.5 px-2 text-zinc-400">{p.user}</td>
-                  <td className="py-1.5 px-2 text-amber-300">{p.cpu}</td>
-                  <td className="py-1.5 px-2 text-violet-300">{p.mem}</td>
-                  <td className="py-1.5 px-2 text-zinc-200 max-w-md truncate" title={p.cmd}>
-                    {p.cmd}
-                  </td>
-                  <td className="py-1.5 px-2 text-right">
-                    {p.pid > 1 && (
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => void killPid(p.pid, "TERM")}
-                          className="px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/30 text-[10px] text-amber-200"
-                          title="Send SIGTERM"
-                        >
-                          TERM
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void killPid(p.pid, "KILL")}
-                          className="p-1 rounded bg-rose-500/15 hover:bg-rose-500/30 text-rose-300"
-                          title="Force Kill (SIGKILL)"
-                        >
-                          <Skull className="w-3 h-3" />
-                        </button>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-
-        {tab === "ports" && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10">
-                <div className="text-[11px] text-zinc-400 flex items-center gap-1.5">
-                  <Activity className="w-3.5 h-3.5 text-emerald-400" />
-                  Wisp Network Relay
-                </div>
-                <div className="mt-1 text-xs font-mono text-white truncate">
-                  {vm.wispActiveUrl || "Offline"}
-                </div>
-              </div>
-              <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10">
-                <div className="text-[11px] text-zinc-400">Bytes Received (RX)</div>
-                <div className="mt-1 text-sm font-mono text-cyan-300">
-                  {((vm.stats?.net?.rx ?? 0) / 1024).toFixed(1)} KB
-                </div>
-              </div>
-              <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10">
-                <div className="text-[11px] text-zinc-400">Bytes Sent (TX)</div>
-                <div className="mt-1 text-sm font-mono text-violet-300">
-                  {((vm.stats?.net?.tx ?? 0) / 1024).toFixed(1)} KB
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <div className="text-xs font-semibold text-zinc-300">Listening Guest Ports (vsock forwarded)</div>
-              {vm.detectedPorts.length === 0 ? (
-                <p className="text-xs text-zinc-500 italic">
-                  No TCP services currently listening inside the VM. Start a dev server on port 3000 to see it appear live.
-                </p>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {vm.detectedPorts.map((p) => (
-                    <div
-                      key={p.port}
-                      className="flex items-center justify-between p-3 rounded-2xl bg-emerald-500/10 border border-emerald-400/25"
-                    >
-                      <div className="font-mono text-xs text-emerald-200">
-                        http://127.0.0.1:{p.port}
-                      </div>
-                      <div className="flex gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => wmStore.openPreview(p.port, "/")}
-                          className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 text-[11px] text-white"
-                        >
-                          <Globe className="w-3 h-3" />
-                          Preview
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => wmStore.openApp("api-client")}
-                          className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-[11px] text-zinc-200"
-                        >
-                          <Terminal className="w-3 h-3" />
-                          API
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {tab === "env" && (
-          <div className="space-y-4">
-            <div className="space-y-1.5">
-              <div className="text-xs font-semibold text-zinc-300">Mounted Filesystems (`df -h`)</div>
-              <pre className="p-3 rounded-2xl bg-black/55 border border-white/10 font-mono text-[11px] text-cyan-200 overflow-x-auto select-text">
-                {dfOutput || "Loading..."}
-              </pre>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <div className="text-xs font-semibold text-zinc-300">Guest Environment Variables</div>
-                <button
-                  type="button"
-                  onClick={() => setShowSecrets((v) => !v)}
-                  className="flex items-center gap-1 text-[11px] text-zinc-400 hover:text-white"
-                >
-                  {showSecrets ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  {showSecrets ? "Mask Secrets" : "Reveal Secrets"}
-                </button>
-              </div>
-              <div className="rounded-2xl bg-black/55 border border-white/10 p-3 font-mono text-[11px] space-y-1 select-text">
-                {envLines.map((line, i) => {
-                  const idx = line.indexOf("=");
-                  const k = idx >= 0 ? line.slice(0, idx) : line;
-                  const v = idx >= 0 ? line.slice(idx + 1) : "";
-                  const isSecret = /KEY|TOKEN|SECRET|PASS/i.test(k);
-                  return (
-                    <div key={`${k}-${i}`} className="flex gap-2 border-b border-white/[0.04] pb-0.5">
-                      <span className="text-violet-300 shrink-0">{k}=</span>
-                      <span className="text-zinc-300 break-all">
-                        {isSecret && !showSecrets ? "••••••••••••••••" : v}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
     </div>
   );
 };

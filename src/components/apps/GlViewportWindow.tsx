@@ -1,6 +1,6 @@
 import { screenToElement } from "../../core/spatial-pointer.ts";
 import { Effect } from "effect";
-import { Crosshair, Gamepad2, Sparkles } from "lucide-react";
+import { Box, MonitorCog, Mouse } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
 import { domButtonToLinux, domCodeToLinux } from "unkernel";
 import {
@@ -14,12 +14,10 @@ import {
   type FbScalingMode,
 } from "../../core/schema.ts";
 import { WebGpuFb0Renderer } from "../../gpu/webgpu-fb0.ts";
+import { wmStore } from "../../wm/wm-store.ts";
+import { Empty, IconButton, Popover, Segmented } from "./shared/tool.tsx";
 
-/**
- * Floating Desktop-integrated Guest 3D VirGL / KMS Window.
- * Renders hardware-accelerated OpenGL ES / EGL KMS scanout (e.g. kmscube, Mesa 3D)
- * directly on the WebOS Desktop with WebGPU presentation, Pointer Lock & evdev input.
- */
+/** What Linux draws in 3D without a window of its own (kmscube, a game in full screen), with the mouse and the keyboard. */
 export const GlViewportWindow: React.FC<{ windowFocused?: boolean }> = ({
   windowFocused = true,
 }) => {
@@ -181,84 +179,59 @@ export const GlViewportWindow: React.FC<{ windowFocused?: boolean }> = ({
     );
   };
 
+  const moveTo = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const vm = appRuntime.runSync(Effect.map(VmService, (v) => v.getHandle()));
+    const c = e.currentTarget;
+    if (!vm?.evdev) return;
+    if (document.pointerLockElement === c) {
+      if (e.movementX || e.movementY) vm.evdev.move(e.movementX, e.movementY);
+      return;
+    }
+    const local = screenToElement(c, e.clientX, e.clientY);
+    vm.evdev.moveTo(
+      Math.max(0, Math.min(1, local.x / Math.max(1, c.clientWidth))),
+      Math.max(0, Math.min(1, local.y / Math.max(1, c.clientHeight))),
+    );
+  };
+  const lockMouse = () => {
+    const c = canvasRef.current;
+    if (!c) return;
+    if (document.pointerLockElement === c) document.exitPointerLock();
+    else void Promise.resolve(c.requestPointerLock?.()).catch(() => {});
+  };
+
   return (
-    <div className="relative flex flex-col w-full h-full bg-black overflow-hidden">
-      <div className="flex items-center justify-between px-2.5 py-1 bg-black/70 border-b border-white/10 text-[10px] font-mono shrink-0">
-        <div className="flex items-center gap-2 text-zinc-300">
-          <Sparkles className="w-3 h-3 text-emerald-400" />
-          <span>
-            {res
-              ? `${res.kind === "3d-gl" ? "VirGL 3D" : "FB0"} · ${res.w}×${res.h}`
-              : "Waiting for GL/KMS frame..."}
-          </span>
-          <span className="text-zinc-500">({backend})</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          {(["crisp", "smooth", "crt"] as FbScalingMode[]).map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => setScaling(m)}
-              className={`px-1.5 py-0.5 rounded uppercase transition ${
-                cfg.fbScaling === m
-                  ? "bg-violet-500/35 text-white"
-                  : "text-zinc-500 hover:text-zinc-200"
-              }`}
-            >
-              {m}
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() => {
-              const c = canvasRef.current;
-              if (!c) return;
-              if (document.pointerLockElement === c) document.exitPointerLock();
-              else c.requestPointerLock?.();
-            }}
-            className={`flex items-center gap-1 px-2 py-0.5 rounded border transition ${
-              pointerLocked
-                ? "bg-emerald-500/25 border-emerald-400/40 text-emerald-200"
-                : "bg-white/6 border-white/12 text-zinc-300 hover:text-white"
-            }`}
-          >
-            <Crosshair className="w-2.5 h-2.5" />
-            {pointerLocked ? "Locked" : "3D Mouse"}
-          </button>
-          <span
-            className={`flex items-center gap-1 px-1.5 py-0.5 rounded ${
-              captured ? "bg-cyan-500/20 text-cyan-200" : "text-zinc-500"
-            }`}
-          >
-            <Gamepad2 className="w-2.5 h-2.5" />
-            {captured ? "Input ON (⇧Esc)" : "Click to capture"}
-          </span>
-        </div>
+    <div className="tl hz-app">
+      <div className="tl-bar">
+        <p className="tl-grow tl-cut tl-muted pl-1" aria-live="polite">
+          {captured ? "Le clavier va à Linux. Maj + Échap pour le reprendre." : res ? "Cliquez dans l’image pour y jouer." : "En attente d’une image"}
+        </p>
+        <IconButton label={pointerLocked ? "Rendre la souris" : "Garder la souris dans l’image"} icon={Mouse} on={pointerLocked} disabled={!res} onClick={lockMouse} />
+        <Popover label="Affichage" icon={MonitorCog}>
+          <div className="tl-form">
+            <Segmented
+              label="Rendu de l’image"
+              value={cfg.fbScaling}
+              onChange={setScaling}
+              options={[{ value: "crisp", label: "Net" }, { value: "smooth", label: "Lisse" }, { value: "crt", label: "Vieil écran" }]}
+            />
+            <p className="tl-small">
+              {res ? `${res.w} × ${res.h}, ${res.kind === "3d-gl" ? "rendu 3D (VirGL)" : "écran simple (fb0)"}, ` : ""}affiché avec {backend === "webgpu" ? "WebGPU" : "Canvas 2D"}
+            </p>
+          </div>
+        </Popover>
       </div>
 
-      <div className="flex-1 min-h-0 flex items-center justify-center bg-black">
+      <div className="relative flex min-h-0 flex-1 bg-black">
         <canvas
           ref={canvasRef}
-          onMouseMove={(e) => {
-            const vm = appRuntime.runSync(
-              Effect.map(VmService, (v) => v.getHandle()),
-            );
-            const c = canvasRef.current;
-            if (!vm?.evdev || !c) return;
-            if (document.pointerLockElement === c) {
-              if (e.movementX || e.movementY)
-                vm.evdev.move(e.movementX, e.movementY);
-              return;
-            }
-            const r = c.getBoundingClientRect();
-            const local = screenToElement(c, e.clientX, e.clientY);
-            vm.evdev.moveTo(
-              Math.max(0, Math.min(1, local.x / Math.max(1, c.clientWidth))),
-              Math.max(0, Math.min(1, local.y / Math.max(1, c.clientHeight))),
-            );
-          }}
-          onMouseDown={(e) => {
+          tabIndex={0}
+          aria-label="Image de Linux"
+          onPointerMove={moveTo}
+          onPointerDown={(e) => {
             e.preventDefault();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            moveTo(e);
             setCaptured(true);
             const vm = appRuntime.runSync(
               Effect.map(VmService, (v) => v.getHandle()),
@@ -266,7 +239,7 @@ export const GlViewportWindow: React.FC<{ windowFocused?: boolean }> = ({
             const btn = domButtonToLinux(e.button);
             if (vm?.evdev && btn) vm.evdev.button(btn, true);
           }}
-          onMouseUp={(e) => {
+          onPointerUp={(e) => {
             e.preventDefault();
             const vm = appRuntime.runSync(
               Effect.map(VmService, (v) => v.getHandle()),
@@ -281,8 +254,15 @@ export const GlViewportWindow: React.FC<{ windowFocused?: boolean }> = ({
             if (vm?.evdev && e.deltaY) vm.evdev.wheel(e.deltaY < 0 ? 1 : -1);
           }}
           onContextMenu={(e) => e.preventDefault()}
-          className="w-full h-full object-contain cursor-crosshair"
+          className={`h-full w-full cursor-crosshair touch-none object-contain ${res ? "" : "invisible"}`}
         />
+        {!res && (
+          <div className="absolute inset-0 flex bg-(--hz-app)">
+            <Empty icon={Box} title="Rien à montrer pour l’instant" actions={<button type="button" className="hz-btn hz-btn-primary" onClick={() => wmStore.openApp("terminal")}>Ouvrir un terminal</button>}>
+              Un programme 3D lancé sans fenêtre apparaît ici, par exemple <code>kmscube</code>. Les autres s’ouvrent dans leur propre fenêtre.
+            </Empty>
+          </div>
+        )}
       </div>
     </div>
   );

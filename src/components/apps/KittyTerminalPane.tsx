@@ -9,10 +9,15 @@ import { createPortal } from "react-dom";
 import { Terminal as HeadlessTerminal } from "@xterm/headless";
 import { Effect } from "effect";
 import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   ClipboardPaste,
+  Copy,
+  Ellipsis,
   ExternalLink,
-  Keyboard,
-  Sparkles,
+  TextSelect,
   X,
 } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
@@ -20,6 +25,7 @@ import type { Pty } from "unkernel";
 import {
   appRuntime,
   GithubAuthService,
+  useVm,
   VmService,
 } from "../../core/runtime.ts";
 import type { KittyThemeId } from "../../core/schema.ts";
@@ -187,6 +193,30 @@ const DEVICE_CODE_RE = /\b([A-Z0-9]{4}-[A-Z0-9]{4})\b/;
 const ANSI_STRIP_RE =
   /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
 
+const MORE_KEYS = "unkernelos:terminal:more-keys";
+
+/** A key of the bar above the phone's keyboard. The finger must not take the focus. */
+const BarKey: React.FC<{
+  label: string;
+  on?: boolean;
+  press: () => void;
+  children: React.ReactNode;
+}> = ({ label, on, press, children }) => (
+  <button
+    type="button"
+    aria-label={label}
+    aria-pressed={on}
+    onPointerDown={(e) => e.preventDefault()}
+    onMouseDown={(e) => e.preventDefault()}
+    onClick={press}
+    className={`flex h-11 min-w-0 items-center justify-center rounded-lg text-[15px] active:bg-white/30 ${
+      on ? "bg-(--hz-accent) font-semibold text-(--hz-on-accent)" : "bg-white/10 text-[#edf1f0]"
+    }`}
+  >
+    {children}
+  </button>
+);
+
 export const KittyTerminalPane: React.FC<KittyTerminalPaneProps> = ({
   surfaceActive = true,
   surfaceId = "pane",
@@ -208,7 +238,9 @@ export const KittyTerminalPane: React.FC<KittyTerminalPaneProps> = ({
   const termRef = useRef<HeadlessTerminal | null>(null);
   const ptyRef = useRef<Pty | null>(null);
 
-  const [backend, setBackend] = useState<"webgpu" | "canvas2d">("canvas2d");
+  // A restarted or resumed machine has new sessions: open the terminal again.
+  const bootId = useVm((s) => s.bootId);
+
   const [status, setStatus] = useState<"connecting" | "connected" | "exited">(
     "connecting",
   );
@@ -271,7 +303,7 @@ export const KittyTerminalPane: React.FC<KittyTerminalPaneProps> = ({
     } catch {
       wmStore.pushToast(
         "Copie refusée",
-        "Le navigateur a refusé l’accès au presse-papiers.",
+        "Autorisez l’accès au presse-papiers dans le navigateur.",
         "warn",
       );
     }
@@ -287,6 +319,13 @@ export const KittyTerminalPane: React.FC<KittyTerminalPaneProps> = ({
   } | null>(null);
   const [hasDomFocus, setHasDomFocus] = useState(false);
   const [ctrlArmed, setCtrlArmed] = useState(false);
+  const [moreKeys, setMoreKeys] = useState(() => {
+    try {
+      return localStorage.getItem(MORE_KEYS) === "1";
+    } catch {
+      return false;
+    }
+  });
   const { isMobile, isTouch } = useViewport();
   const showTouchBar = forceTouchBar || isMobile || isTouch;
   const recentDeviceCodeRef = useRef<string | null>(null);
@@ -317,9 +356,8 @@ export const KittyTerminalPane: React.FC<KittyTerminalPaneProps> = ({
   };
 
   useEffect(() => {
-    if (focused) {
-      focusInput();
-    }
+    // On a touch screen this would open the keyboard before anyone asks for it.
+    if (focused && !isTouch) focusInput();
   }, [focused]);
 
   const theme = KITTY_THEMES[themeId] ?? KITTY_THEMES["tokyo-night"];
@@ -384,11 +422,11 @@ export const KittyTerminalPane: React.FC<KittyTerminalPaneProps> = ({
           setExternalLink({ url, code });
           window.open(url, "_blank", "noopener,noreferrer");
           wmStore.pushToast(
-            code ? `Open GitHub (${code} copied)` : "Open URL in Browser",
+            code ? `Code ${code} copié` : "Lien ouvert dans un onglet",
             url,
             "info",
             {
-              label: code ? `Copy ${code} & Open` : "Open Link",
+              label: code ? "Copier le code et ouvrir" : "Ouvrir le lien",
               url,
               copyText: code,
             },
@@ -477,12 +515,11 @@ export const KittyTerminalPane: React.FC<KittyTerminalPaneProps> = ({
     onReady?.(apiHandle);
 
     const init = async () => {
-      const used = await renderer.init(preferWebGpu);
+      await renderer.init(preferWebGpu);
       if (disposed) {
         renderer.dispose();
         return;
       }
-      setBackend(used);
 
       const { cols, rows } = renderer.computeGrid(
         container.clientWidth,
@@ -497,7 +534,7 @@ export const KittyTerminalPane: React.FC<KittyTerminalPaneProps> = ({
         Effect.either(
           Effect.gen(function* () {
             const vm = yield* VmService;
-            return yield* vm.spawnPty(undefined, undefined, {
+            return yield* vm.openShell({
               cols,
               rows,
               cwd,
@@ -512,24 +549,24 @@ export const KittyTerminalPane: React.FC<KittyTerminalPaneProps> = ({
       );
 
       if (disposed) {
-        if (spawnRes._tag === "Right") spawnRes.right.close();
+        if (spawnRes._tag === "Right") spawnRes.right.pty.close();
         return;
       }
 
       if (spawnRes._tag === "Left") {
         setStatus("exited");
         term.write(
-          `\r\n\x1b[31m[unkernelOS] Waiting for Linux kernel to finish booting...\x1b[0m\r\n`,
+          `\r\n\x1b[31mLinux démarre. Le terminal s’ouvrira juste après.\x1b[0m\r\n`,
         );
         renderer.markDirty();
         return;
       }
 
-      const pty = spawnRes.right;
+      const { pty, resumed } = spawnRes.right;
       ptyRef.current = pty;
       setStatus("connected");
 
-      if (initialCommand) {
+      if (initialCommand && !resumed) {
         setTimeout(() => {
           if (!disposed) {
             pty.write(`${initialCommand}\n`).catch(() => {});
@@ -593,7 +630,7 @@ export const KittyTerminalPane: React.FC<KittyTerminalPaneProps> = ({
         reader.cancel().catch(() => {});
         if (!disposed) {
           setStatus("exited");
-          term.write("\r\n\x1b[90m[Process exited]\x1b[0m\r\n", () =>
+          term.write("\r\n\x1b[90m[Session terminée]\x1b[0m\r\n", () =>
             renderer.markDirty(),
           );
         }
@@ -635,7 +672,7 @@ export const KittyTerminalPane: React.FC<KittyTerminalPaneProps> = ({
       term.dispose();
       termRef.current = null;
     };
-  }, [preferWebGpu]);
+  }, [preferWebGpu, bootId]);
 
   const composingRef = useRef(false);
 
@@ -922,6 +959,25 @@ export const KittyTerminalPane: React.FC<KittyTerminalPaneProps> = ({
       });
   };
 
+  const pasteFromClipboard = () => {
+    navigator.clipboard
+      .readText()
+      .then(writePaste)
+      .catch(() =>
+        wmStore.pushToast(
+          "Collage refusé",
+          "Autorisez l’accès au presse-papiers dans le navigateur.",
+          "warn",
+        ),
+      );
+  };
+
+  const sendArrow = (letter: "A" | "B" | "C" | "D") =>
+    sendVirtualKey(
+      (termRef.current?.modes.applicationCursorKeysMode ? "\x1bO" : "\x1b[") +
+        letter,
+    );
+
   const sendVirtualKey = (seq: string) => {
     onFocus?.();
     termRef.current?.scrollToBottom();
@@ -963,27 +1019,6 @@ export const KittyTerminalPane: React.FC<KittyTerminalPaneProps> = ({
       style={{ backgroundColor: theme.bg }}
       className="flex flex-col w-full h-full overflow-hidden"
     >
-      {showTouchBar && (
-        <div className="flex items-center gap-2 px-2 py-1 text-[10px] border-b border-white/10">
-          <button
-            type="button"
-            aria-pressed={touchSelecting}
-            onClick={() => setTouchSelecting((v) => !v)}
-            className="px-2 py-1 rounded bg-white/10"
-          >
-            {touchSelecting
-              ? "Sélection tactile active"
-              : "Sélectionner du texte"}
-          </button>
-          <button
-            type="button"
-            onClick={() => void copySelection()}
-            className="px-2 py-1 rounded bg-white/10"
-          >
-            Copier la sélection
-          </button>
-        </div>
-      )}
       {terminalMenu &&
         createPortal(
           <div
@@ -1009,16 +1044,7 @@ export const KittyTerminalPane: React.FC<KittyTerminalPaneProps> = ({
               <button
                 role="menuitem"
                 onClick={() => {
-                  navigator.clipboard
-                    .readText()
-                    .then(writePaste)
-                    .catch(() =>
-                      wmStore.pushToast(
-                        "Collage refusé",
-                        "Utilisez le raccourci de collage du navigateur.",
-                        "warn",
-                      ),
-                    );
+                  pasteFromClipboard();
                   setTerminalMenu(null);
                 }}
               >
@@ -1031,10 +1057,7 @@ export const KittyTerminalPane: React.FC<KittyTerminalPaneProps> = ({
                   setTouchSelecting((v) => !v);
                 }}
               >
-                Sélection tactile
-              </button>
-              <button role="menuitem" onClick={() => setTerminalMenu(null)}>
-                Fermer
+                {touchSelecting ? "Arrêter la sélection" : "Sélectionner au doigt"}
               </button>
             </div>
           </div>,
@@ -1070,9 +1093,9 @@ export const KittyTerminalPane: React.FC<KittyTerminalPaneProps> = ({
         onWheel={handleWheel}
         className={`relative flex-1 min-h-0 w-full overflow-hidden cursor-text outline-none transition-shadow ${
           hasDomFocus
-            ? "ring-1 ring-inset ring-violet-400/35"
+            ? ""
             : focused
-              ? "ring-1 ring-inset ring-white/10"
+              ? ""
               : "opacity-90"
         }`}
       >
@@ -1093,14 +1116,13 @@ export const KittyTerminalPane: React.FC<KittyTerminalPaneProps> = ({
           onCompositionStart={handleCompositionStart}
           onCompositionEnd={handleCompositionEnd}
           onPaste={handlePaste}
-          aria-label="Terminal Input"
+          aria-label="Saisie du terminal"
           className="absolute opacity-0 w-1 h-1 top-0 left-0 resize-none overflow-hidden"
         />
 
-        {/* WebGPU / Kitty HUD badge */}
-        <div className="pointer-events-none absolute bottom-2 right-2.5 flex items-center gap-1.5 text-[10px] font-mono">
+        <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 flex flex-wrap items-center justify-end gap-2 text-xs">
           {externalLink && (
-            <div className="pointer-events-auto flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-full bg-violet-600/90 border border-violet-300/40 text-white shadow-lg shadow-violet-950/50 backdrop-blur-md">
+            <div className="pointer-events-auto flex items-center rounded-lg bg-(--hz-accent) font-medium text-(--hz-on-accent)">
               <button
                 type="button"
                 onClick={(e) => {
@@ -1116,12 +1138,12 @@ export const KittyTerminalPane: React.FC<KittyTerminalPaneProps> = ({
                     "noopener,noreferrer",
                   );
                 }}
-                className="flex items-center gap-1 hover:underline cursor-pointer"
+                className="flex min-h-9 items-center gap-2 pl-3 pr-1"
               >
-                <ExternalLink className="w-2.5 h-2.5" />
+                <ExternalLink className="w-4 h-4" />
                 {externalLink.code
-                  ? `Copy ${externalLink.code} & Open GitHub`
-                  : `Open ${externalLink.url.replace(/^https?:\/\//, "").slice(0, 28)}`}
+                  ? `Copier ${externalLink.code} et ouvrir GitHub`
+                  : `Ouvrir ${new URL(externalLink.url).host}`}
               </button>
               <button
                 type="button"
@@ -1129,10 +1151,10 @@ export const KittyTerminalPane: React.FC<KittyTerminalPaneProps> = ({
                   e.stopPropagation();
                   setExternalLink(null);
                 }}
-                className="p-0.5 rounded-full hover:bg-white/20 cursor-pointer"
-                title="Dismiss"
+                className="flex h-9 w-9 items-center justify-center"
+                aria-label="Ignorer ce lien"
               >
-                <X className="w-2.5 h-2.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
           )}
@@ -1143,121 +1165,78 @@ export const KittyTerminalPane: React.FC<KittyTerminalPaneProps> = ({
                 e.stopPropagation();
                 wmStore.openPreview(detectedUrl.port, detectedUrl.path);
               }}
-              className="pointer-events-auto flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/30 transition cursor-pointer"
+              title={`localhost:${detectedUrl.port}${detectedUrl.path}`}
+              className="pointer-events-auto flex min-h-9 items-center gap-2 rounded-lg bg-(--hz-accent) px-3 font-medium text-(--hz-on-accent)"
             >
-              <ExternalLink className="w-2.5 h-2.5" />
-              Preview :{detectedUrl.port}
+              <ExternalLink className="w-4 h-4" />
+              Voir l’app
             </button>
           )}
-          <span
-            className={`flex items-center gap-1 px-2 py-0.5 rounded-full border backdrop-blur-md ${
-              backend === "webgpu"
-                ? "bg-violet-500/15 border-violet-400/30 text-violet-300"
-                : "bg-zinc-800/70 border-zinc-700/60 text-zinc-400"
-            }`}
-          >
-            <Sparkles className="w-2.5 h-2.5" />
-            {backend === "webgpu" ? "WebGPU" : "2D"}
-          </span>
           {status !== "connected" && (
-            <span className="px-2 py-0.5 rounded-full bg-zinc-900/80 border border-white/10 text-zinc-400">
-              {status}
+            <span role="status" className="rounded-lg bg-black/70 px-3 py-2 text-[#edf1f0]">
+              {status === "connecting" ? "Connexion à Linux…" : "Session terminée"}
             </span>
           )}
         </div>
       </div>
 
-      {/* AAA Touch & Mobile Virtual Terminal Accessory Keybar */}
       {showTouchBar && (
-        <div
-          onMouseDown={(e) => e.preventDefault()}
-          className="flex items-center gap-1 px-1.5 py-1.5 bg-black/70 border-t border-white/10 overflow-x-auto no-scrollbar shrink-0 select-none"
-        >
-          {(
-            [
-              ["ESC", "\x1b"],
-              ["TAB", "\t"],
-            ] as const
-          ).map(([label, seq]) => (
-            <button
-              key={label}
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => sendVirtualKey(seq)}
-              className="px-2.5 py-1.5 rounded-lg bg-white/10 active:bg-violet-500/40 text-[11px] font-mono font-semibold text-zinc-100 shrink-0"
-            >
-              {label}
-            </button>
-          ))}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
+        <div className="grid shrink-0 select-none grid-cols-8 gap-1 border-t border-white/10 bg-[#0c171d] p-1.5">
+          <BarKey label="Échap" press={() => sendVirtualKey("\x1b")}>Esc</BarKey>
+          <BarKey label="Tabulation, complète la commande" press={() => sendVirtualKey("\t")}>Tab</BarKey>
+          <BarKey
+            label="Contrôle, pour la prochaine touche"
+            on={ctrlArmed}
+            press={() => {
               setCtrlArmed((v) => !v);
               inputRef.current?.focus({ preventScroll: true });
             }}
-            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-semibold shrink-0 border transition ${
-              ctrlArmed
-                ? "bg-violet-500/40 border-violet-300/60 text-white"
-                : "bg-white/10 border-transparent text-zinc-100"
-            }`}
           >
-            CTRL
-          </button>
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => sendVirtualKey("\x03")}
-            className="px-2 py-1.5 rounded-lg bg-rose-500/20 active:bg-rose-500/40 text-[11px] font-mono font-semibold text-rose-200 shrink-0"
-          >
-            ^C
-          </button>
-          {(
-            [
-              ["↑", "\x1b[A"],
-              ["↓", "\x1b[B"],
-              ["←", "\x1b[D"],
-              ["→", "\x1b[C"],
-              ["|", "|"],
-              ["/", "/"],
-              ["~", "~"],
-              ["-", "-"],
-              ["_", "_"],
-            ] as const
-          ).map(([label, seq]) => (
-            <button
-              key={label}
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => sendVirtualKey(seq)}
-              className="min-w-[32px] px-2 py-1.5 rounded-lg bg-white/8 active:bg-white/25 text-xs font-mono text-zinc-200 shrink-0"
-            >
-              {label}
-            </button>
-          ))}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              navigator.clipboard
-                .readText()
-                .then((t) => writePaste(t))
-                .catch(() => {});
+            Ctrl
+          </BarKey>
+          <BarKey label="Gauche" press={() => sendArrow("D")}><ArrowLeft size={18} /></BarKey>
+          <BarKey label="Haut, commande précédente" press={() => sendArrow("A")}><ArrowUp size={18} /></BarKey>
+          <BarKey label="Bas, commande suivante" press={() => sendArrow("B")}><ArrowDown size={18} /></BarKey>
+          <BarKey label="Droite" press={() => sendArrow("C")}><ArrowRight size={18} /></BarKey>
+          <BarKey
+            label="Autres touches"
+            on={moreKeys}
+            press={() => {
+              setMoreKeys(!moreKeys);
+              try {
+                localStorage.setItem(MORE_KEYS, moreKeys ? "0" : "1");
+              } catch {
+                /* kept for this page only */
+              }
             }}
-            className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-white/10 active:bg-white/25 text-[11px] font-mono text-zinc-200 shrink-0"
-            title="Paste Clipboard"
           >
-            <ClipboardPaste className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => inputRef.current?.focus({ preventScroll: true })}
-            className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-cyan-500/20 active:bg-cyan-500/35 text-[11px] font-mono text-cyan-200 shrink-0"
-            title="Show Soft Keyboard"
-          >
-            <Keyboard className="w-3.5 h-3.5" />
-          </button>
+            <Ellipsis size={18} />
+          </BarKey>
+          {moreKeys && (
+            <>
+              <BarKey label="Arrêter la commande (Ctrl C)" press={() => sendVirtualKey("\x03")}>^C</BarKey>
+              {["/", "-", "|", "~"].map((c) => (
+                <BarKey key={c} label={c} press={() => sendVirtualKey(c)}>{c}</BarKey>
+              ))}
+              <BarKey label="Coller" press={pasteFromClipboard}><ClipboardPaste size={18} /></BarKey>
+              <BarKey
+                label={touchSelecting ? "Arrêter la sélection" : "Sélectionner au doigt"}
+                on={touchSelecting}
+                press={() => setTouchSelecting(!touchSelecting)}
+              >
+                <TextSelect size={18} />
+              </BarKey>
+              <BarKey
+                label="Copier la sélection"
+                press={() => {
+                  void copySelection();
+                  setTouchSelecting(false);
+                }}
+              >
+                <Copy size={18} />
+              </BarKey>
+            </>
+          )}
         </div>
       )}
     </div>

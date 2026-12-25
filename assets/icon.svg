@@ -1,4 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#db2777"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">U</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="s" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#12303b"/>
+      <stop offset="1" stop-color="#3b6f74"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#s)"/>
+  <circle cx="256" cy="232" r="92" fill="#e2cda1"/>
+  <path d="M0 318c70-56 132-52 196-10 62 40 104 44 160 8 58-37 104-34 156 2v194H0z" fill="#1d4650"/>
+  <path d="M0 396c92-46 170-34 248 0 92 40 176 28 264-24v140H0z" fill="#0c1f27"/>
 </svg>

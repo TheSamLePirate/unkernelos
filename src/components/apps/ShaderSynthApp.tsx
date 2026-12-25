@@ -2,17 +2,9 @@ import {
   useAppSurface,
   useSurfaceRevision,
 } from "../../core/app-surface-registry.tsx";
-import {
-  AudioWaveform,
-  MonitorPlay,
-  Play,
-  Sliders,
-  Sparkles,
-  Square,
-  Volume2,
-} from "lucide-react";
+import { Maximize2, Minimize2, Pause, Play, Square } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
-import { wmStore } from "../../wm/wm-store.ts";
+import { IconButton, Note, PaneSwitch, Segmented, Tabs } from "./shared/tool.tsx";
 
 interface ShaderPreset {
   readonly id: string;
@@ -23,7 +15,7 @@ interface ShaderPreset {
 const SHADER_PRESETS: readonly ShaderPreset[] = [
   {
     id: "nebula",
-    name: "Plasma Nebula",
+    name: "Nébuleuse",
     wgslBody: `fn shade(uv: vec2<f32>, t: f32, mouse: vec2<f32>) -> vec3<f32> {
   var p = (uv - 0.5) * 3.0;
   p += (mouse - 0.5) * 0.8;
@@ -42,7 +34,7 @@ const SHADER_PRESETS: readonly ShaderPreset[] = [
   },
   {
     id: "rings",
-    name: "Neon Tunnel",
+    name: "Tunnel",
     wgslBody: `fn shade(uv: vec2<f32>, t: f32, mouse: vec2<f32>) -> vec3<f32> {
   let p = (uv - mouse) * 2.4;
   let r = length(p);
@@ -59,7 +51,7 @@ const SHADER_PRESETS: readonly ShaderPreset[] = [
   },
   {
     id: "mandel",
-    name: "Mandelbrot Zoom",
+    name: "Fractale",
     wgslBody: `fn shade(uv: vec2<f32>, t: f32, mouse: vec2<f32>) -> vec3<f32> {
   let zoom = pow(1.4, 1.0 + 3.0 * (0.5 + 0.5 * sin(t * 0.35)));
   let center = vec2<f32>(-0.745, 0.186) + (mouse - 0.5) * 0.08;
@@ -78,7 +70,7 @@ const SHADER_PRESETS: readonly ShaderPreset[] = [
   },
   {
     id: "crystal",
-    name: "Liquid Crystal",
+    name: "Cristal liquide",
     wgslBody: `fn shade(uv: vec2<f32>, t: f32, mouse: vec2<f32>) -> vec3<f32> {
   let p = uv * 6.0;
   let w1 = sin(p.x + sin(p.y + t));
@@ -113,6 +105,16 @@ ${body}
 }`;
 }
 
+/** Lines of wrapWgsl before the code of the person. */
+const PRELUDE_LINES = wrapWgsl("\u0000").split("\u0000")[0]!.split("\n").length - 1;
+
+const WAVES = [
+  { value: "sine", label: "Douce" },
+  { value: "triangle", label: "Ronde" },
+  { value: "sawtooth", label: "Vive" },
+  { value: "square", label: "Rétro" },
+] as const;
+
 const SYNTH_KEYS: readonly {
   note: string;
   freq: number;
@@ -136,6 +138,8 @@ const SYNTH_KEYS: readonly {
 
 export const ShaderSynthApp: React.FC = () => {
   const [mode, setMode] = useState<"shader" | "synth">("shader");
+  const [pane, setPane] = useState<"list" | "detail">("detail");
+  const [large, setLarge] = useState(false);
 
   // Shader state
   const [presetId, setPresetId] = useState(SHADER_PRESETS[0]!.id);
@@ -190,10 +194,10 @@ export const ShaderSynthApp: React.FC = () => {
         },
       },
       preset: {
-        label: "Changer de scénario shader",
+        label: "Changer d’effet",
         run: (args) => {
           const p = SHADER_PRESETS.find((p) => p.id === args.id);
-          if (!p) throw new Error("Scénario inconnu");
+          if (!p) throw new Error("Effet inconnu");
           setPresetId(p.id);
           setCode(p.wgslBody);
           return { preset: p.id };
@@ -213,7 +217,9 @@ export const ShaderSynthApp: React.FC = () => {
   const [activeNote, setActiveNote] = useState<string | null>(null);
   const [arpPlaying, setArpPlaying] = useState(false);
 
+  const rootRef = useRef<HTMLDivElement>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  useEffect(() => () => void audioCtxRef.current?.close(), []);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const scopeCanvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -228,7 +234,7 @@ export const ShaderSynthApp: React.FC = () => {
 
     const run = async () => {
       if (!navigator.gpu) {
-        setShaderErr("WebGPU not available in this browser.");
+        setShaderErr("Ce navigateur ne sait pas dessiner avec la carte graphique (WebGPU).");
         return;
       }
       try {
@@ -249,7 +255,7 @@ export const ShaderSynthApp: React.FC = () => {
         const errs = info.messages.filter((m) => m.type === "error");
         if (errs.length > 0) {
           setShaderErr(
-            errs.map((e) => `L${e.lineNum}: ${e.message}`).join("\n"),
+            errs.map((e) => `Ligne ${Math.max(1, e.lineNum - PRELUDE_LINES)} : ${e.message}`).join("\n"),
           );
           return;
         }
@@ -414,7 +420,10 @@ export const ShaderSynthApp: React.FC = () => {
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      // Another app may be listening to the same keys.
+      const from = e.target as Node;
+      if (from !== document.body && !rootRef.current?.contains(from)) return;
       const found = SYNTH_KEYS.find((k) => k.key === e.key.toLowerCase());
       if (found) triggerNote(found.freq, found.note);
     };
@@ -433,10 +442,11 @@ export const ShaderSynthApp: React.FC = () => {
       if (!ctx2d) return;
       const w = (canvas.width = canvas.clientWidth * 2 || 600);
       const h = (canvas.height = canvas.clientHeight * 2 || 200);
-      ctx2d.fillStyle = "#080a12";
+      const ink = getComputedStyle(canvas);
+      ctx2d.fillStyle = ink.getPropertyValue("--hz-app-well") || "#0b1419";
       ctx2d.fillRect(0, 0, w, h);
 
-      ctx2d.strokeStyle = "rgba(255,255,255,0.06)";
+      ctx2d.strokeStyle = ink.getPropertyValue("--hz-line") || "#ffffff1f";
       ctx2d.beginPath();
       ctx2d.moveTo(0, h / 2);
       ctx2d.lineTo(w, h / 2);
@@ -446,11 +456,7 @@ export const ShaderSynthApp: React.FC = () => {
       if (analyser) {
         const buf = new Uint8Array(analyser.frequencyBinCount);
         analyser.getByteTimeDomainData(buf);
-        const grad = ctx2d.createLinearGradient(0, 0, w, 0);
-        grad.addColorStop(0, "#8b5cf6");
-        grad.addColorStop(0.5, "#22d3ee");
-        grad.addColorStop(1, "#f43f5e");
-        ctx2d.strokeStyle = grad;
+        ctx2d.strokeStyle = ink.color;
         ctx2d.lineWidth = 3;
         ctx2d.beginPath();
         const slice = w / buf.length;
@@ -469,248 +475,67 @@ export const ShaderSynthApp: React.FC = () => {
   }, [mode]);
 
   return (
-    <div className="flex flex-col w-full h-full bg-[#090b12]/96 overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setPaused((p) => !p)}
-        aria-pressed={paused}
-        className="absolute right-3 bottom-3 z-20 px-3 py-1.5 rounded-lg border border-white/15 bg-slate-900/90 text-xs text-amber-100"
-      >
-        {paused ? "Reprendre le shader" : "Mettre en pause"}
-      </button>
-      {/* Top Mode Bar */}
-      <div className="flex items-center justify-between px-3 py-2 bg-black/45 border-b border-white/10 shrink-0">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setMode("shader")}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium transition ${
-              mode === "shader"
-                ? "bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow"
-                : "text-zinc-400 hover:bg-white/8 hover:text-zinc-200"
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            WebGPU WGSL Studio
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode("synth")}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium transition ${
-              mode === "synth"
-                ? "bg-gradient-to-r from-cyan-500 to-violet-600 text-white shadow"
-                : "text-zinc-400 hover:bg-white/8 hover:text-zinc-200"
-            }`}
-          >
-            <AudioWaveform className="w-3.5 h-3.5" />
-            WebAudio Poly Synth
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {mode === "shader" && (
-            <span className="text-[11px] font-mono text-cyan-300 px-2 py-0.5 rounded-full bg-cyan-500/12 border border-cyan-400/30">
-              {fps} FPS · WebGPU
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => wmStore.openApp("screen")}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/8 hover:bg-white/15 text-[11px] text-zinc-200 transition"
-          >
-            <MonitorPlay className="w-3.5 h-3.5 text-pink-400" />
-            Guest GL / FB0
-          </button>
-        </div>
+    <div className="tl hz-app" ref={rootRef}>
+      <div className="tl-bar">
+        <Tabs label="Atelier" className="tl-grow" value={mode} onChange={setMode} tabs={[{ id: "shader", label: "Images" }, { id: "synth", label: "Sons" }]} />
+        {mode === "shader" && (
+          <>
+            <span className="tl-tag tl-num tl-wide" title="Images calculées par seconde">{paused ? "En pause" : `${fps} images/s`}</span>
+            <IconButton className="tl-wide" label={large ? "Montrer le code" : "Agrandir l’image"} icon={large ? Minimize2 : Maximize2} onClick={() => setLarge(!large)} />
+            <button type="button" className="hz-btn" onClick={() => setPaused((p) => !p)}>{paused ? <Play size={15} /> : <Pause size={15} />}{paused ? "Reprendre" : "Pause"}</button>
+          </>
+        )}
       </div>
 
       {mode === "shader" ? (
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-white/10">
-          {/* Left: Presets + Live WGSL Editor */}
-          <div className="flex flex-col min-h-0">
-            <div className="flex items-center justify-between gap-2 px-3 py-2 bg-black/30 border-b border-white/8 flex-wrap">
-              <div className="flex items-center gap-1 flex-wrap">
+        <>
+          <div className="tl-panes" data-even data-pane={large ? "detail" : pane} style={large ? { gridTemplateColumns: "minmax(0, 1fr)" } : undefined}>
+            <div className="tl-pane" style={large ? { display: "none" } : undefined}>
+              <div className="tl-actions border-b border-(--hz-line) p-2.5">
                 {SHADER_PRESETS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => {
-                      setPresetId(p.id);
-                      setCode(p.wgslBody);
-                    }}
-                    className={`px-2 py-0.5 rounded-full text-[11px] border transition ${
-                      presetId === p.id
-                        ? "bg-violet-500/25 border-violet-400/45 text-white"
-                        : "bg-white/5 border-white/10 text-zinc-400 hover:text-white"
-                    }`}
-                  >
-                    {p.name}
-                  </button>
+                  <button key={p.id} type="button" className="hz-btn" aria-pressed={presetId === p.id && code === p.wgslBody} onClick={() => { setPresetId(p.id); setCode(p.wgslBody); }}>{p.name}</button>
                 ))}
               </div>
-              <div className="flex items-center gap-1.5 text-[10px] font-mono text-zinc-400">
-                <Sliders className="w-3 h-3" />
-                <span>{speed.toFixed(1)}×</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={3}
-                  step={0.1}
-                  value={speed}
-                  onChange={(e) => setSpeed(Number(e.target.value))}
-                  className="w-16 accent-violet-500"
-                />
-              </div>
+              <textarea
+                className="tl-mono min-h-0 flex-1 resize-none bg-(--hz-app-well) p-3.5 text-[length:var(--hz-text-s)] leading-relaxed -outline-offset-2"
+                aria-label="Code de l’effet, en WGSL" spellCheck={false} autoCapitalize="off" wrap="off" value={code} onChange={(e) => setCode(e.target.value)}
+              />
+              {shaderErr && <div className="max-h-40 overflow-auto p-2.5"><Note tone="bad"><span className="whitespace-pre-wrap">{shaderErr}</span></Note></div>}
             </div>
-            <textarea
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              spellCheck={false}
-              className="flex-1 w-full p-3.5 bg-[#0b0d16] font-mono text-xs text-cyan-100 leading-relaxed outline-none resize-none select-text"
-            />
-            {shaderErr && (
-              <div className="p-2.5 bg-rose-500/15 border-t border-rose-400/35 text-[11px] font-mono text-rose-200 whitespace-pre-wrap">
-                {shaderErr}
-              </div>
-            )}
+            <div className="tl-pane">
+              <canvas
+                ref={canvasRef} className="block min-h-0 w-full flex-1 touch-none bg-black" aria-label="Image calculée en direct"
+                onPointerMove={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  mouseRef.current = { x: (e.clientX - r.left) / Math.max(1, r.width), y: (e.clientY - r.top) / Math.max(1, r.height) };
+                }}
+              />
+              <label className="tl-row px-3.5 py-2"><span className="tl-muted">Vitesse</span><input type="range" min={0} max={3} step={0.1} value={speed} aria-valuetext={`${speed.toFixed(1)} fois`} onChange={(e) => setSpeed(Number(e.target.value))} /><span className="tl-num w-9 text-right">{speed.toFixed(1).replace(".", ",")}×</span></label>
+              <p className="tl-small px-3.5 pb-2.5">Passez le doigt ou la souris sur l’image pour la déformer.</p>
+            </div>
           </div>
-
-          {/* Right: Live GPU Canvas */}
-          <div className="relative min-h-[240px] bg-black">
-            <canvas
-              ref={canvasRef}
-              onMouseMove={(e) => {
-                const r = e.currentTarget.getBoundingClientRect();
-                mouseRef.current = {
-                  x: (e.clientX - r.left) / Math.max(1, r.width),
-                  y: (e.clientY - r.top) / Math.max(1, r.height),
-                };
-              }}
-              className="w-full h-full block cursor-crosshair"
-            />
-            <span className="pointer-events-none absolute bottom-2.5 right-3 px-2 py-0.5 rounded-full bg-black/60 border border-white/15 text-[10px] font-mono text-zinc-300">
-              Move mouse to modulate shader
-            </span>
-          </div>
-        </div>
+          <PaneSwitch value={pane} onChange={setPane} options={[{ value: "detail", label: "Image" }, { value: "list", label: "Code" }]} />
+        </>
       ) : (
-        <div className="flex-1 min-h-0 flex flex-col p-4 gap-4 overflow-y-auto">
-          {/* Live Oscilloscope */}
-          <div className="h-40 rounded-2xl overflow-hidden border border-white/12 bg-[#080a12] relative">
-            <canvas ref={scopeCanvasRef} className="w-full h-full block" />
-            <div className="absolute top-2.5 left-3 flex items-center gap-2 text-[11px] font-mono text-zinc-400">
-              <Volume2 className="w-3.5 h-3.5 text-cyan-400" />
-              <span>OSCILLOSCOPE</span>
-              {activeNote && (
-                <span className="text-violet-300 font-semibold">
-                  {activeNote}
-                </span>
-              )}
+        <div className="tl-scroll">
+          <div className="tl-page">
+            <canvas ref={scopeCanvasRef} className="h-32 w-full rounded-lg text-(--hz-accent)" aria-label="Forme du son" />
+            <div className="tl-form-2 !gap-5">
+              <div className="tl-label">Son<Segmented label="Son" value={waveform as (typeof WAVES)[number]["value"]} options={WAVES} onChange={setWaveform} /></div>
+              <label className="tl-label" title="Filtre passe-bas"><span className="tl-between">Brillance<span className="tl-num">{cutoff} Hz</span></span><input type="range" min={200} max={8000} step={50} value={cutoff} onChange={(e) => setCutoff(Number(e.target.value))} /></label>
+              <label className="tl-label"><span className="tl-between">Durée<span className="tl-num">{release.toFixed(2).replace(".", ",")} s</span></span><input type="range" min={0.08} max={1.8} step={0.04} value={release} onChange={(e) => setRelease(Number(e.target.value))} /></label>
             </div>
-          </div>
-
-          {/* Synth Controls */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-            <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/10 space-y-1.5">
-              <div className="text-[11px] text-zinc-400">Waveform</div>
-              <div className="grid grid-cols-2 gap-1">
-                {(
-                  ["sine", "triangle", "sawtooth", "square"] as OscillatorType[]
-                ).map((w) => (
-                  <button
-                    key={w}
-                    type="button"
-                    onClick={() => setWaveform(w)}
-                    className={`py-1 rounded-lg text-[10px] font-mono capitalize border transition ${
-                      waveform === w
-                        ? "bg-violet-500/30 border-violet-400/50 text-white"
-                        : "bg-white/5 border-white/10 text-zinc-400"
-                    }`}
-                  >
-                    {w}
-                  </button>
-                ))}
-              </div>
+            <div className="tl-between">
+              <p className="tl-muted">Jouez avec la souris, le doigt ou les lettres du clavier.</p>
+              <button type="button" className="hz-btn hz-btn-primary" aria-pressed={arpPlaying} onClick={() => setArpPlaying((v) => !v)}>{arpPlaying ? <Square size={14} /> : <Play size={15} />}{arpPlaying ? "Arrêter la mélodie" : "Jouer une mélodie"}</button>
             </div>
-
-            <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2">
-              <div className="flex justify-between text-[11px]">
-                <span className="text-zinc-400">Filter Cutoff</span>
-                <span className="font-mono text-cyan-300">{cutoff} Hz</span>
-              </div>
-              <input
-                type="range"
-                min={200}
-                max={8000}
-                step={50}
-                value={cutoff}
-                onChange={(e) => setCutoff(Number(e.target.value))}
-                className="w-full accent-cyan-400"
-              />
+            <div className="ss-keys" role="group" aria-label="Clavier">
+              {SYNTH_KEYS.map((k) => (
+                <button key={k.note} type="button" data-black={k.black || undefined} data-on={activeNote === k.note || undefined} aria-label={k.note} onPointerDown={() => triggerNote(k.freq, k.note)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); triggerNote(k.freq, k.note); } }}>
+                  <span className="tl-wide">{k.key.toUpperCase()}</span>
+                </button>
+              ))}
             </div>
-
-            <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2">
-              <div className="flex justify-between text-[11px]">
-                <span className="text-zinc-400">Release</span>
-                <span className="font-mono text-violet-300">
-                  {release.toFixed(2)} s
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0.08}
-                max={1.8}
-                step={0.04}
-                value={release}
-                onChange={(e) => setRelease(Number(e.target.value))}
-                className="w-full accent-violet-500"
-              />
-            </div>
-
-            <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col justify-between">
-              <div className="text-[11px] text-zinc-400">Cyber Arpeggiator</div>
-              <button
-                type="button"
-                onClick={() => setArpPlaying((v) => !v)}
-                className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold transition ${
-                  arpPlaying
-                    ? "bg-rose-500/25 border border-rose-400/40 text-rose-200"
-                    : "bg-gradient-to-r from-violet-600 to-cyan-500 text-white"
-                }`}
-              >
-                {arpPlaying ? (
-                  <Square className="w-3.5 h-3.5" />
-                ) : (
-                  <Play className="w-3.5 h-3.5" />
-                )}
-                {arpPlaying ? "Stop Arp" : "Play Synthwave Arp"}
-              </button>
-            </div>
-          </div>
-
-          {/* Interactive Glass Piano Keyboard */}
-          <div className="flex gap-1.5 flex-1 min-h-[120px] items-stretch">
-            {SYNTH_KEYS.map((k) => (
-              <button
-                key={k.note}
-                type="button"
-                onMouseDown={() => triggerNote(k.freq, k.note)}
-                className={`flex-1 rounded-2xl flex flex-col items-center justify-end pb-3 border transition active:scale-95 ${
-                  activeNote === k.note
-                    ? "bg-gradient-to-b from-violet-500/60 to-cyan-500/60 border-white/60 text-white shadow-lg"
-                    : k.black
-                      ? "bg-black/80 hover:bg-violet-950/60 border-white/15 text-zinc-400"
-                      : "bg-white/10 hover:bg-white/18 border-white/15 text-zinc-200"
-                }`}
-              >
-                <span className="text-[10px] font-mono font-semibold">
-                  {k.note}
-                </span>
-                <span className="text-[9px] text-zinc-500 uppercase mt-0.5">
-                  {k.key}
-                </span>
-              </button>
-            ))}
           </div>
         </div>
       )}

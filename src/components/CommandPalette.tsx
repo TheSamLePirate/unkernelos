@@ -1,475 +1,219 @@
+import { isWebPort } from "../core/ports.ts";
 import { Effect } from "effect";
 import {
-  AppWindow,
-  Box,
   ClipboardList,
   Code2,
-  FileCode2,
+  FileText,
   FolderOpen,
+  Github,
   Globe,
-  Layers,
+  Hammer,
+  LayoutGrid,
   Lock,
+  Moon,
   Palette,
-  Pause,
   RotateCcw,
   Search,
-  Sparkles,
+  SunMedium,
   Terminal,
+  X,
   Zap,
 } from "lucide-react";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { clipboardStore, useClipboardHistory } from "../core/clipboard-store.ts";
 import { useDynamicApps } from "../core/dynamic-apps-store.ts";
-import { modStore } from "../core/mod-store.ts";
-import { OS_THEMES } from "../core/os-themes.ts";
-import { appRuntime, SettingsService, useSubscriptionRef, VmService } from "../core/runtime.ts";
-import type { OsThemeId } from "../core/schema.ts";
+import { appRuntime, useVm, VmService } from "../core/runtime.ts";
 import { useWorkflows, workflowsStore } from "../core/workflows-store.ts";
-import { APP_CATALOG, useWm, wmStore, type AppId } from "../wm/wm-store.ts";
+import { APP_CATALOG, useWm, wmStore } from "../wm/wm-store.ts";
+import { AppIcon, appMeta, launchableApps, matchScore } from "./horizon/app-meta.tsx";
+import { startIdea } from "./apps/forge/launch.ts";
+import { setHorizonPref, useHorizonPrefs } from "./horizon/prefs.ts";
+import { usePanelFocus } from "./horizon/use-panel-focus.ts";
 
-export const CommandPalette: React.FC = () => {
-  const wm = useWm();
-  const vm = useSubscriptionRef(
-    Effect.map(VmService, (v) => v.stateRef),
-    {
-      phase: "idle" as const,
-      bootStage: "",
-      bootProgress: 0,
-      error: null,
-      support: null,
-      crossOriginIsolated: false,
-      webgpuAvailable: false,
-      distro: "debian",
-      cpus: 1,
-      memoryMiB: 2048,
-      transport: "inline",
-      stats: null,
-      glStatus: null,
-      displayMode: null,
-      inputState: { keyboard: false, mouse: false, tablet: false },
-      detectedPorts: [],
-      kernelLogs: [],
-      hasSnapshot: false,
-      audioMuted: false,
-      wispActiveUrl: "",
-    }
-  );
+interface Item {
+  readonly id: string;
+  readonly group: string;
+  readonly name: string;
+  readonly note?: string;
+  readonly words?: string;
+  readonly keys?: string;
+  readonly icon: React.ReactNode;
+  readonly run: () => void;
+}
 
-  const customApps = useDynamicApps();
-  const workflows = useWorkflows();
-  const clipHistory = useClipboardHistory();
-  const [query, setQuery] = useState("");
-  const [workspaceFiles, setWorkspaceFiles] = useState<readonly string[]>([]);
+const close = (): void => wmStore.setCommandPalette(false);
+const quote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
+const vmDo = (f: "suspend" | "reboot"): void => {
+  appRuntime.runFork(Effect.flatMap(VmService, (v) => v[f]()).pipe(Effect.ignore));
+};
 
+function useFiles(dir: string): readonly string[] {
+  const [files, setFiles] = useState<readonly string[]>([]);
   useEffect(() => {
-    if (!wm.commandPaletteOpen) return;
-    setQuery("");
-    const dir = wm.activeWorkspaceDir || "/home/user/workspace";
-    const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+    let gone = false;
     void appRuntime
       .runPromise(
         Effect.either(
           Effect.flatMap(VmService, (v) =>
             v.execShell(
-              `cd ${sq(dir)} 2>/dev/null && find . -maxdepth 3 -type f ! -path '*/.git/*' ! -path '*/node_modules/*' 2>/dev/null | sed 's|^\\./||' | sort | head -n 120`
-            )
-          )
-        )
+              `cd ${quote(dir)} 2>/dev/null && find . -maxdepth 4 -name node_modules -prune -o -name .git -prune -o -type f -print 2>/dev/null | sed 's|^\\./||' | sort | head -n 400`,
+            ),
+          ),
+        ),
       )
-      .then((res) => {
-        if (res._tag === "Right") {
-          setWorkspaceFiles(res.right.stdout.split("\n").map((l) => l.trim()).filter(Boolean));
-        }
+      .then((r) => {
+        if (!gone && r._tag === "Right") setFiles(r.right.stdout.split("\n").filter(Boolean));
       });
-  }, [wm.commandPaletteOpen, wm.activeWorkspaceDir]);
+    return () => {
+      gone = true;
+    };
+  }, [dir]);
+  return files;
+}
 
-  if (!wm.commandPaletteOpen) return null;
+const SearchPanel: React.FC = () => {
+  const wm = useWm();
+  const ports = useVm((s) => s.detectedPorts).filter((p) => isWebPort(p.port));
+  const mine = useDynamicApps();
+  const workflows = useWorkflows();
+  const clips = useClipboardHistory();
+  const { light } = useHorizonPrefs();
+  const [query, setQuery] = useState("");
+  const [index, setIndex] = useState(0);
+  const panel = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  usePanelFocus(true, panel, close);
 
-  const q = query.trim().toLowerCase();
-  const apps = (Object.keys(APP_CATALOG) as AppId[])
-    .filter((id) => id !== "wayland-surface" && id !== "custom-app")
-    .map((id) => APP_CATALOG[id])
-    .filter(
-      (a) =>
-        !q ||
-        a.title.toLowerCase().includes(q) ||
-        a.description.toLowerCase().includes(q) ||
-        a.id.includes(q)
-    );
+  const dir = wm.activeWorkspaceDir || "/home/user/workspace";
+  const project = dir.split("/").pop() ?? dir;
+  const files = useFiles(dir);
+  const q = query.trim();
 
-  const matchingCustomApps = customApps.filter(
-    (a) => !q || a.title.toLowerCase().includes(q) || a.id.includes(q)
-  );
-  const matchingWorkflows = workflows.filter(
-    (w) => !q || w.name.toLowerCase().includes(q) || w.description.toLowerCase().includes(q)
-  );
-  const matchingFiles = q
-    ? workspaceFiles.filter((f) => f.toLowerCase().includes(q)).slice(0, 8)
-    : [];
-  const matchingClips = q
-    ? clipHistory.filter((c) => c.text.toLowerCase().includes(q)).slice(0, 4)
-    : [];
+  const everything: readonly Item[] = [
+    ...ports.map((p): Item => ({ id: "port" + p.port, group: "En cours d’exécution", name: `Voir l’app du port ${p.port}`, words: "localhost serveur", icon: <Globe />, run: () => wmStore.openPreview(p.port, "/") })),
+    ...launchableApps().map((id): Item => {
+      const m = appMeta(id);
+      return { id, group: "Applications", name: m.name, note: m.about, words: `${m.words ?? ""} ${id}`, ...(APP_CATALOG[id].shortcut ? { keys: APP_CATALOG[id].shortcut } : {}), icon: <AppIcon id={id} size={32} />, run: () => wmStore.openApp(id) };
+    }),
+    ...mine.map((a): Item => ({ id: "mine" + a.id, group: "Mes apps", name: a.title, note: a.description, icon: <Zap />, run: () => wmStore.openDynamicApp(a) })),
+    { id: "p-term", group: `Projet ${project}`, name: "Ouvrir un terminal ici", words: "shell console " + project, icon: <Terminal />, run: () => wmStore.openTerminalInDir(dir) },
+    { id: "p-files", group: `Projet ${project}`, name: "Voir les fichiers", words: "dossier explorateur " + project, icon: <FolderOpen />, run: () => wmStore.openDirInExplorer(dir) },
+    { id: "p-ide", group: `Projet ${project}`, name: "Modifier le code", words: "editeur ide " + project, icon: <Code2 />, run: () => wmStore.openDirInIde(dir) },
+    { id: "s-light", group: "Système", name: light ? "Passer en mode sombre" : "Passer en mode clair", words: "theme apparence nuit jour", icon: light ? <Moon /> : <SunMedium />, run: () => setHorizonPref({ light: !light }) },
+    { id: "s-look", group: "Système", name: "Changer l’apparence", words: "theme fond ecran wallpaper couleurs", icon: <Palette />, run: () => wmStore.openApp("settings", { tab: "appearance" }) },
+    { id: "s-windows", group: "Système", name: "Voir toutes les fenêtres", words: "bureaux mission control", keys: "⌘E", icon: <LayoutGrid />, run: () => wmStore.toggleMissionControl() },
+    { id: "s-github", group: "Système", name: "Connecter GitHub", words: "compte token publier", icon: <Github />, run: () => wmStore.setGithubModal(true) },
+    { id: "s-lock", group: "Système", name: "Masquer l’écran", words: "verrouiller lock", keys: "⌘⇧L", icon: <Lock />, run: () => wmStore.setLocked(true) },
+    { id: "s-sleep", group: "Système", name: "Mettre en veille", note: "Tout reprend au même point", words: "suspendre pause snapshot", icon: <Moon />, run: () => vmDo("suspend") },
+    { id: "s-reboot", group: "Système", name: "Redémarrer Linux", note: "Ferme les programmes en cours", words: "reboot relancer", icon: <RotateCcw />, run: () => vmDo("reboot") },
+  ];
 
-  const matchingThemes = (Object.keys(OS_THEMES) as OsThemeId[])
-    .map((id) => OS_THEMES[id])
-    .filter((t) => !q || t.name.toLowerCase().includes(q) || "theme".includes(q));
+  const more: readonly Item[] = !q ? [] : [
+    ...files.map((f): Item => ({ id: "f" + f, group: `Fichiers de ${project}`, name: f.split("/").pop() ?? f, note: f, words: f, icon: <FileText />, run: () => wmStore.openFileInIde(`${dir}/${f}`.replace(/\/+/g, "/")) })),
+    ...workflows.map((w): Item => ({ id: "w" + w.id, group: "Automatisations", name: w.name, note: w.description, icon: <Zap />, run: () => { void workflowsStore.run(w.id); wmStore.pushToast("Automatisation lancée", w.name, "info"); } })),
+    ...clips.map((c): Item => ({ id: "c" + c.id, group: "Copiés récemment", name: c.text.slice(0, 120), icon: <ClipboardList />, run: () => { void clipboardStore.copyToHost(c.text, "manual"); wmStore.pushToast("Copié", c.text.slice(0, 60), "success"); } })),
+  ];
+
+  // Groups keep the order of their best result; six per group is enough to choose from.
+  const groups = new Map<string, Item[]>();
+  const scored = [...everything, ...more]
+    .map((i) => ({ i, s: matchScore(q, i.name, i.words) }))
+    .filter((x) => x.s > 0);
+  if (q) scored.sort((a, b) => b.s - a.s);
+  for (const { i } of scored) {
+    const g = groups.get(i.group) ?? [];
+    if (!q || g.length < 6) g.push(i);
+    groups.set(i.group, g);
+  }
+  if (q)
+    groups.set("Faire autre chose", [
+      { id: "x-create", group: "", name: `Créer « ${q} »`, note: `avec ${appMeta("forge").name}`, icon: <Hammer />, run: () => void startIdea(q) },
+      { id: "x-run", group: "", name: `Lancer « ${q} »`, note: "comme commande dans un terminal", icon: <Terminal />, run: () => wmStore.openTerminalInDir(dir, q) },
+    ]);
+  const flat = [...groups.values()].flat();
+  const at = Math.min(index, flat.length - 1);
+
+  useEffect(() => {
+    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [at, q]);
+
+  const choose = (i: Item | undefined): void => {
+    if (!i) return;
+    close();
+    i.run();
+  };
 
   return (
-    <div
-      onClick={() => wmStore.setCommandPalette(false)}
-      className="fixed inset-0 z-[100] bg-black/55 backdrop-blur-sm flex items-start justify-center pt-[12vh] px-4"
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl rounded-2xl glass-surface-focused overflow-hidden animate-window-in"
-      >
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-white/10">
-          <Search className="w-4 h-4 text-violet-400" />
+    <>
+      <div className="hz-scrim" style={{ zIndex: 100 }} onClick={close} />
+      <div ref={panel} className="hz-surface hz-palette" role="dialog" aria-modal="true" aria-label="Recherche">
+        <div className="hz-field">
+          <Search size={19} />
           <input
-            autoFocus
+            data-autofocus
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="hz-results"
+            aria-activedescendant={flat[at] ? "hz-r-" + at : undefined}
+            aria-label="Chercher une app, un fichier ou une action"
+            placeholder="App, fichier, action ou commande"
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            enterKeyHint="go"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setIndex(0);
+            }}
             onKeyDown={(e) => {
-              if (e.key === "Escape") wmStore.setCommandPalette(false);
-              if (e.key === "Enter" && apps[0]) {
-                wmStore.openApp(apps[0].id);
-                wmStore.setCommandPalette(false);
+              if (e.nativeEvent.isComposing) return;
+              const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+              if (step) {
+                e.preventDefault();
+                setIndex((at + step + flat.length) % flat.length);
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                choose(flat[at]);
               }
             }}
-            placeholder="Launch app, switch WebOS theme, open port, or run VM command..."
-            className="flex-1 bg-transparent text-sm text-white placeholder:text-zinc-500 outline-none"
           />
-          <kbd className="px-1.5 py-0.5 rounded bg-white/8 text-[10px] font-mono text-zinc-400">ESC</kbd>
+          <button type="button" className="hz-icon-btn" aria-label="Fermer" onClick={close}>
+            <X size={20} />
+          </button>
         </div>
-
-        <div className="max-h-96 overflow-y-auto p-2 space-y-1">
-          {vm.detectedPorts.length > 0 && (
-            <div className="pb-1 mb-1 border-b border-white/8">
-              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
-                Live Guest Web Servers
-              </div>
-              {vm.detectedPorts.map((p) => (
-                <button
-                  key={p.port}
-                  type="button"
-                  onClick={() => {
-                    wmStore.openPreview(p.port, "/");
-                    wmStore.setCommandPalette(false);
-                  }}
-                  className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-emerald-500/15 text-xs text-zinc-200 transition"
-                >
-                  <span className="flex items-center gap-2">
-                    <Globe className="w-3.5 h-3.5 text-emerald-400" />
-                    Preview <code className="text-emerald-300">http://localhost:{p.port}/</code>
-                  </span>
-                  <span className="text-[10px] font-mono text-zinc-500">vsock</span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {matchingFiles.length > 0 && (
-            <div className="pb-1 mb-1 border-b border-white/8">
-              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-sky-400">
-                Workspace Files ({wm.activeWorkspaceDir.split("/").pop()})
-              </div>
-              {matchingFiles.map((rel) => (
-                <button
-                  key={rel}
-                  type="button"
-                  onClick={() => {
-                    const full = `${wm.activeWorkspaceDir}/${rel}`.replace(/\/+/g, "/");
-                    wmStore.openFileInIde(full);
-                    wmStore.setCommandPalette(false);
-                  }}
-                  className="w-full flex items-center gap-2 px-3 py-1.5 rounded-xl hover:bg-sky-500/15 text-xs font-mono text-zinc-200 transition"
-                >
-                  <FileCode2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span className="truncate">{rel}</span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {matchingCustomApps.length > 0 && (
-            <div className="pb-1 mb-1 border-b border-white/8">
-              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-violet-400">
-                Agent-Built Custom Apps
-              </div>
-              {matchingCustomApps.map((app) => (
-                <button
-                  key={app.id}
-                  type="button"
-                  onClick={() => {
-                    wmStore.openDynamicApp(app);
-                    wmStore.setCommandPalette(false);
-                  }}
-                  className="w-full flex items-center gap-2 px-3 py-1.5 rounded-xl hover:bg-violet-500/15 text-xs text-zinc-200 transition"
-                >
-                  <span>{app.emoji}</span>
-                  <span className="font-medium text-white">{app.title}</span>
-                  <span className="text-[10px] text-zinc-400 truncate">{app.description}</span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {matchingWorkflows.length > 0 && (
-            <div className="pb-1 mb-1 border-b border-white/8">
-              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-amber-400">
-                Workflows (Run Now)
-              </div>
-              {matchingWorkflows.slice(0, 4).map((wf) => (
-                <button
-                  key={wf.id}
-                  type="button"
-                  onClick={() => {
-                    wmStore.setCommandPalette(false);
-                    void workflowsStore.run(wf.id);
-                    wmStore.pushToast("Workflow Started", wf.name, "info");
-                  }}
-                  className="w-full flex items-center gap-2 px-3 py-1.5 rounded-xl hover:bg-amber-500/15 text-xs text-zinc-200 transition"
-                >
-                  <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span className="font-medium text-white">{wf.name}</span>
-                  <span className="text-[10px] text-zinc-400 truncate">{wf.description}</span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {matchingClips.length > 0 && (
-            <div className="pb-1 mb-1 border-b border-white/8">
-              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-pink-400">
-                Clipboard History
-              </div>
-              {matchingClips.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => {
-                    void clipboardStore.copyToHost(c.text, "manual");
-                    wmStore.pushToast("Copied", c.text.slice(0, 60), "success");
-                    wmStore.setCommandPalette(false);
-                  }}
-                  className="w-full flex items-center gap-2 px-3 py-1.5 rounded-xl hover:bg-white/10 text-xs font-mono text-zinc-300 transition"
-                >
-                  <ClipboardList className="w-3.5 h-3.5 text-pink-400 shrink-0" />
-                  <span className="truncate">{c.text}</span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-            Applications
-          </div>
-          {apps.map((a) => (
-            <button
-              key={a.id}
-              type="button"
-              onClick={() => {
-                wmStore.openApp(a.id);
-                wmStore.setCommandPalette(false);
-              }}
-              className="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl hover:bg-white/10 text-left transition"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className={`w-2.5 h-2.5 rounded-full bg-gradient-to-r ${a.accent} shrink-0`} />
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-white">{a.title}</div>
-                  <div className="text-[11px] text-zinc-400 truncate">{a.description}</div>
-                </div>
-              </div>
-              {a.shortcut && (
-                <kbd className="px-1.5 py-0.5 rounded bg-white/8 text-[10px] font-mono text-zinc-400 shrink-0">
-                  {a.shortcut}
-                </kbd>
-              )}
-            </button>
-          ))}
-
-          {matchingThemes.length > 0 && (
-            <div className="pt-1 mt-1 border-t border-white/8">
-              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                WebOS Themes
-              </div>
-              <div className="grid grid-cols-2 gap-1 px-1">
-                {matchingThemes.map((t) => (
+        <div ref={list} className="hz-results" id="hz-results" role="listbox" aria-label="Résultats">
+          {[...groups].map(([label, items]) => (
+            <div key={label} role="group" aria-label={label}>
+              <h3 role="presentation">{label}</h3>
+              {items.map((i) => {
+                const n = flat.indexOf(i);
+                return (
                   <button
-                    key={t.id}
+                    key={i.id}
+                    id={"hz-r-" + n}
                     type="button"
-                    onClick={() => {
-                      modStore.setTheme({ enabled: false });
-                      modStore.setBackdropImage(null);
-                      modStore.setActiveShaderMod(null);
-                      appRuntime.runFork(
-                        Effect.flatMap(SettingsService, (s) =>
-                          s.updateConfig({ osTheme: t.id, wallpaperShader: t.defaultShader })
-                        )
-                      );
-                      wmStore.setCommandPalette(false);
-                    }}
-                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-white/10 text-xs text-zinc-200 transition"
+                    role="option"
+                    tabIndex={-1}
+                    aria-selected={n === at}
+                    className="hz-row"
+                    onClick={() => choose(i)}
                   >
-                    <span
-                      className="w-3 h-3 rounded-full shrink-0"
-                      style={{ background: `linear-gradient(135deg, ${t.swatches[0]}, ${t.swatches[1]})` }}
-                    />
-                    <span className="truncate">{t.name}</span>
+                    {i.icon}
+                    <span>
+                      <strong>{i.name}</strong>
+                      {i.note && <small>{i.note}</small>}
+                    </span>
+                    {i.keys && <kbd>{i.keys}</kbd>}
                   </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="pt-1 mt-1 border-t border-white/8">
-            <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-              Active Workspace ({wm.activeWorkspaceDir})
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                wmStore.setCommandPalette(false);
-                wmStore.openTerminalInDir(wm.activeWorkspaceDir);
-              }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-white/10 text-xs text-zinc-200"
-            >
-              <Terminal className="w-3.5 h-3.5 text-cyan-400" />
-              New Terminal Tab in {wm.activeWorkspaceDir}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                wmStore.setCommandPalette(false);
-                wmStore.openDirInExplorer(wm.activeWorkspaceDir);
-              }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-white/10 text-xs text-zinc-200"
-            >
-              <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
-              Browse Active Workspace in File Explorer
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                wmStore.setCommandPalette(false);
-                wmStore.openDirInIde(wm.activeWorkspaceDir);
-              }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-white/10 text-xs text-zinc-200"
-            >
-              <Code2 className="w-3.5 h-3.5 text-sky-400" />
-              Open Active Workspace in Code IDE
-            </button>
-          </div>
-
-          <div className="pt-1 mt-1 border-t border-white/8">
-            <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-              Desktop &amp; Kernel Actions
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                wmStore.setCommandPalette(false);
-                wmStore.pushToast("Wayland Desktop App", "Launching foot as native floating desktop window...", "info");
-                appRuntime.runFork(
-                  Effect.flatMap(VmService, (v) => v.execShell("wland foot >/tmp/wland-foot.log 2>&1 &")).pipe(Effect.ignore)
                 );
-              }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-white/10 text-xs text-zinc-200"
-            >
-              <AppWindow className="w-3.5 h-3.5 text-violet-400" />
-              Launch foot (Native Wayland Desktop Window)
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                wmStore.setCommandPalette(false);
-                wmStore.openApp("gl-window");
-                wmStore.pushToast("3D VirGL Desktop Window", "Launching kmscube in floating 3D GL window...", "info");
-                appRuntime.runFork(
-                  Effect.flatMap(VmService, (v) => v.execShell("kmscube >/tmp/kmscube.log 2>&1 &")).pipe(Effect.ignore)
-                );
-              }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-white/10 text-xs text-zinc-200"
-            >
-              <Box className="w-3.5 h-3.5 text-cyan-400" />
-              Launch kmscube (3D VirGL Desktop Window)
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                wmStore.setCommandPalette(false);
-                wmStore.toggleMissionControl();
-              }}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-white/10 text-xs text-zinc-200"
-            >
-              <span className="flex items-center gap-2">
-                <Layers className="w-3.5 h-3.5 text-fuchsia-400" />
-                Mission Control / Workspaces
-              </span>
-              <kbd className="px-1.5 py-0.5 rounded bg-white/8 text-[10px] font-mono text-zinc-400">⌘E</kbd>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                wmStore.setCommandPalette(false);
-                wmStore.setLocked(true);
-              }}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-white/10 text-xs text-zinc-200"
-            >
-              <span className="flex items-center gap-2">
-                <Lock className="w-3.5 h-3.5 text-sky-400" />
-                Lock Screen
-              </span>
-              <kbd className="px-1.5 py-0.5 rounded bg-white/8 text-[10px] font-mono text-zinc-400">⌘L</kbd>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                wmStore.setCommandPalette(false);
-                wmStore.setGithubModal(true);
-              }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-white/10 text-xs text-zinc-200"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-              Connect GitHub Account (1-Click OAuth / Token)
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                wmStore.openApp("settings", { tab: "appearance" });
-                wmStore.setCommandPalette(false);
-              }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-white/10 text-xs text-zinc-200"
-            >
-              <Palette className="w-3.5 h-3.5 text-violet-400" />
-              Appearance, Themes &amp; WebGPU Shaders
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                appRuntime.runFork(Effect.flatMap(VmService, (v) => v.suspend()).pipe(Effect.ignore));
-                wmStore.setCommandPalette(false);
-              }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-white/10 text-xs text-zinc-200"
-            >
-              <Pause className="w-3.5 h-3.5 text-amber-400" />
-              Suspend Linux VM Snapshot
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                appRuntime.runFork(Effect.flatMap(VmService, (v) => v.reboot()).pipe(Effect.ignore));
-                wmStore.setCommandPalette(false);
-              }}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-white/10 text-xs text-zinc-200"
-            >
-              <RotateCcw className="w-3.5 h-3.5 text-cyan-400" />
-              Reboot Linux Kernel
-            </button>
-          </div>
+              })}
+            </div>
+          ))}
         </div>
       </div>
-    </div>
+    </>
   );
 };
+
+export const CommandPalette: React.FC = () => (useWm().commandPaletteOpen ? <SearchPanel /> : null);

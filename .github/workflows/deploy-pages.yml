@@ -37,6 +37,9 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
+      - name: Unit tests
+        run: bun test test
+
       - name: Fetch base unkernel distro images (Alpine + Debian)
         run: bun run fetch-distros
 
@@ -45,7 +48,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache/custom-distros/debian-full.erofs
-          key: debian-full-v4-${{ hashFiles('scripts/build-debian-dev.sh', 'scripts/guest/install-microml.sh', 'scripts/guest/install-t3code.sh', 'bun.lock') }}
+          key: debian-full-v5-${{ hashFiles('scripts/build-debian-dev.sh', 'scripts/guest/install-microml.sh', 'scripts/guest/install-t3code.sh', 'bun.lock') }}
 
       - name: Build full pre-installed Debian EROFS (git, gh, python, science, rust, ocaml, microML, sqlite3, node, bun, pi, claude, mesa/gl, foot)
         if: steps.cache-debian-dev.outputs.cache-hit != 'true'
@@ -86,6 +89,8 @@ jobs:
       - name: Build static bundle for GitHub Pages
         env:
           VITE_BASE_PATH: /${{ github.event.repository.name }}/
+          # Optional repository variable: your own Wisp proxies, comma-separated.
+          VITE_WISP_URL: ${{ vars.VITE_WISP_URL }}
         run: bun run build
 
       - name: Bundle distro images into dist/distros
@@ -94,6 +99,10 @@ jobs:
           find .cache/distros -name "alpine.erofs" -exec cp {} dist/distros/alpine.erofs \;
           cp .cache/custom-distros/debian-full.erofs dist/distros/debian.erofs
           ls -lh dist/distros/ dist/assets/
+          SIZE=$(find dist -type f -printf '%s\n' | awk '{ s += $1 } END { printf "%d", s / 1000000 }')
+          echo "Site: ${SIZE} MB"
+          # GitHub documents a 1 GB limit for a published site.
+          [ "$SIZE" -le 1000 ] || echo "::warning::The site is ${SIZE} MB, over GitHub Pages' documented 1 GB limit. Trim scripts/build-debian-dev.sh."
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

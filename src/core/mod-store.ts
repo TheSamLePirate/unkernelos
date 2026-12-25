@@ -3172,6 +3172,13 @@ class ModEngineStore {
     return variant;
   }
 
+  /** Forgets a desktop the user saved. The current look stays as it is. */
+  public removeVariant(id: string): boolean {
+    if (!this.state.variants.some((v) => v.id === id && !v.builtin)) return false;
+    this.setState((s) => ({ ...s, variants: s.variants.filter((v) => v.id !== id) }));
+    return true;
+  }
+
   private reactiveBundleHooks: {
     exportConfig: () => unknown;
     importConfig: (data: unknown) => void;

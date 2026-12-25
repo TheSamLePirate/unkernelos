@@ -96,6 +96,14 @@ apt-get install -y --no-install-recommends \
   tar \
   gzip \
   xz-utils \
+  make \
+  file \
+  less \
+  nano \
+  tree \
+  htop \
+  tmux \
+  openssh-client \
   mesa-utils \
   libegl-mesa0 \
   libgles2 \
@@ -166,7 +174,7 @@ npm --version
 bun --version
 which pi && (pi --version || true)
 claude --version
-which eglinfo kmscube foot
+which eglinfo kmscube foot make tmux htop nano ssh
 CHROOT_TOOLS
 
 echo "=== [5b/7] Building microML compiler (github.com/coucou747/microML) into /opt/microml ==="
@@ -177,6 +185,16 @@ sudo chroot "$ROOTFS" /bin/sh -c 'export PATH=/usr/local/sbin:/usr/local/bin:/us
 echo "=== [5c/7] Installing T3 Code Agent Harness (pingdotgg/t3code linux-arm64) into /opt/t3code ==="
 sudo install -m 755 "$SCRIPT_DIR/guest/install-t3code.sh" "$ROOTFS/tmp/install-t3code.sh"
 sudo chroot "$ROOTFS" /bin/bash -c 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; bash /tmp/install-t3code.sh && rm -f /tmp/install-t3code.sh'
+
+echo "=== [5d/7] Trimming files nobody runs (GitHub Pages sites are limited to 1 GB) ==="
+# GCC's LTO dump tool and sanitizer runtimes, the OCaml typed trees only editors
+# read, source maps, Bun's download cache (a copy of what is installed) and logs.
+sudo rm -f "$ROOTFS"/usr/bin/aarch64-linux-gnu-lto-dump-* "$ROOTFS"/usr/bin/lto-dump*
+sudo find "$ROOTFS/usr/lib" \( -name 'libasan.so*' -o -name 'libtsan.so*' -o -name 'libhwasan.so*' \
+  -o -name 'libasan.a' -o -name 'libtsan.a' -o -name 'libhwasan.a' -o -name '*.cmt' -o -name '*.cmti' \) -delete
+sudo find "$ROOTFS/usr/local" -name '*.map' -type f -delete
+sudo rm -rf "$ROOTFS/usr/local/install/cache" "$ROOTFS/root/.bun" "$ROOTFS/root/.npm" "$ROOTFS/root/.cache"
+sudo find "$ROOTFS/var/log" -type f -delete
 
 echo "=== [6/7] Updating image metadata & unmounting chroot ==="
 NEW_ID="debian-unkernelos-$(date -u +%Y%m%d%H%M)"

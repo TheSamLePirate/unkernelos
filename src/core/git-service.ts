@@ -550,8 +550,8 @@ git clone ${sq(clean)} ${sq(targetDir)} 2>&1`,
 
           const script = `
 set -e
-command -v git >/dev/null 2>&1 || { echo "git is not installed. Open Toolchain Installer first." >&2; exit 1; }
-command -v gh >/dev/null 2>&1 || { echo "gh (GitHub CLI) is not installed. Open Toolchain Installer first." >&2; exit 1; }
+command -v git >/dev/null 2>&1 || { echo "git n'est pas installé : ouvrez « Outils à installer »." >&2; exit 1; }
+command -v gh >/dev/null 2>&1 || { echo "gh n'est pas installé : ouvrez « Outils à installer »." >&2; exit 1; }
 
 if [ -z "$GH_TOKEN" ]; then
   echo "GitHub account not connected. Click 'Connect GitHub' in the top bar first." >&2
@@ -660,7 +660,7 @@ echo "ACTIONS_URL=https://github.com/$GH_USER/${safeRepo}/actions"
           const pagesUrl = pagesMatch?.[1]?.trim() || "";
           const actionsUrl = actionsMatch?.[1]?.trim() || `${repoUrl}/actions`;
 
-          yield* vm.notify("Deployed to GitHub Pages", `Workflow triggered — live soon at ${pagesUrl}`, "success");
+          yield* vm.notify("Mise en ligne lancée", `Le site répondra bientôt sur ${pagesUrl}`, "success");
           return { repoUrl, pagesUrl, actionsUrl, output: res.stdout };
         }),
     };

@@ -22,7 +22,7 @@ import React, { useEffect, useState } from "react";
 import { INITIAL_GITHUB_AUTH } from "../core/github-auth-service.ts";
 import { modStore, useMods } from "../core/mod-store.ts";
 import { pwaStore, usePwa } from "../core/pwa-service.ts";
-import { appRuntime, GithubAuthService, useSubscriptionRef, VmService } from "../core/runtime.ts";
+import { appRuntime, GithubAuthService, useSubscriptionRef, VmService, useVmState } from "../core/runtime.ts";
 import { voiceOsEngine } from "../core/voice-os.ts";
 import { APP_CATALOG, useWm, wmStore, type GridLayoutMode, type WorkspaceId } from "../wm/wm-store.ts";
 import { DynamicIsland } from "./DynamicIsland.tsx";
@@ -45,31 +45,7 @@ export const TopBar: React.FC = () => {
     Effect.map(GithubAuthService, (g) => g.stateRef),
     INITIAL_GITHUB_AUTH
   );
-  const vm = useSubscriptionRef(
-    Effect.map(VmService, (v) => v.stateRef),
-    {
-      phase: "idle" as const,
-      bootStage: "",
-      bootProgress: 0,
-      error: null,
-      support: null,
-      crossOriginIsolated: false,
-      webgpuAvailable: false,
-      distro: "debian",
-      cpus: 1,
-      memoryMiB: 2048,
-      transport: "inline",
-      stats: null,
-      glStatus: null,
-      displayMode: null,
-      inputState: { keyboard: false, mouse: false, tablet: false },
-      detectedPorts: [],
-      kernelLogs: [],
-      hasSnapshot: false,
-      audioMuted: false,
-      wispActiveUrl: "",
-    }
-  );
+  const vm = useVmState();
 
   const [gridMenuOpen, setGridMenuOpen] = useState(false);
   const [clock, setClock] = useState(() =>
@@ -126,7 +102,7 @@ export const TopBar: React.FC = () => {
           type="button"
           onClick={() => wmStore.toggleCommandPalette()}
           className="flex items-center gap-1.5 font-semibold text-white hover:opacity-90 active:scale-95 transition shrink-0 cursor-pointer"
-          title="unkernelOS · Spotlight (⌘K)"
+          title="Rechercher (⌘K)"
         >
           <span className="w-5 h-5 rounded-md bg-gradient-to-br from-violet-500 via-fuchsia-500 to-cyan-400 flex items-center justify-center text-[10px] font-extrabold shadow-[0_0_12px_rgba(139,92,246,0.45)]">
             U
@@ -173,7 +149,7 @@ export const TopBar: React.FC = () => {
         <button
           type="button"
           onClick={() => wmStore.toggleMissionControl()}
-          title="Mission Control (⌘E)"
+          title="Toutes les fenêtres (⌘E)"
           className={`hidden sm:flex items-center justify-center w-6 h-5.5 rounded-full border transition cursor-pointer ${
             wm.missionControlOpen
               ? "bg-violet-500/30 border-violet-400/50 text-white"
@@ -226,7 +202,7 @@ export const TopBar: React.FC = () => {
             title="Organiser les fenêtres en Grille 2D ou Grille 3D"
           >
             <Grid2x2 className="w-3 h-3" />
-            <span className="hidden lg:inline">Grid</span>
+            <span className="hidden lg:inline">Grille</span>
           </button>
           {gridMenuOpen && (
             <>
@@ -301,7 +277,7 @@ export const TopBar: React.FC = () => {
             className={`flex items-center gap-1 px-2 h-full text-[10px] font-mono font-semibold transition cursor-pointer ${
               mods.desktop3d.enabled ? "text-cyan-100 hover:bg-white/10" : "text-zinc-300 hover:text-white hover:bg-white/10"
             }`}
-            title="Basculer le Bureau Spatial 3D WebGPU"
+            title="Bureau en 3D"
           >
             <Box className="w-3 h-3" />
             3D
@@ -331,10 +307,10 @@ export const TopBar: React.FC = () => {
           type="button"
           onClick={() => wmStore.openApp("mod-studio")}
           className="hidden lg:flex items-center gap-1 px-2 h-6 rounded-full bg-white/[0.05] hover:bg-white/12 border border-white/10 text-[10px] font-medium text-fuchsia-200 transition cursor-pointer"
-          title="Ouvrir OS Mod Studio (Thèmes, Mondes 3D, Fonds 4K, Widgets)"
+          title="Personnaliser le bureau"
         >
           <Sliders className="w-3 h-3" />
-          Mods
+          Personnaliser
         </button>
 
         {/* Mobile Spotlight & Voice */}
@@ -342,7 +318,7 @@ export const TopBar: React.FC = () => {
           type="button"
           onClick={() => wmStore.toggleCommandPalette()}
           className="flex sm:hidden p-1.5 rounded-lg text-zinc-300 active:bg-white/15 transition"
-          title="Spotlight Search"
+          title="Rechercher"
         >
           <Search className="w-3.5 h-3.5" />
         </button>
@@ -351,7 +327,7 @@ export const TopBar: React.FC = () => {
           type="button"
           onClick={() => voiceOsEngine.toggleOpen()}
           className="hidden sm:flex md:hidden p-1.5 rounded-lg text-violet-300 hover:text-white hover:bg-white/10 active:scale-95 transition"
-          title="Voice OS"
+          title="Commande vocale"
         >
           <Mic className="w-3.5 h-3.5" />
         </button>
@@ -372,9 +348,6 @@ export const TopBar: React.FC = () => {
               ? `${(vm.memoryMiB / 1024).toFixed(vm.memoryMiB % 1024 === 0 ? 0 : 1)}G`
               : `${vm.memoryMiB}M`}
           </span>
-          {vm.transport === "shared" && (
-            <span className="hidden 2xl:inline text-[9px] px-1 rounded bg-emerald-500/20 text-emerald-300">SAB</span>
-          )}
         </button>
 
         {pwa.installable && !pwa.installed && (
@@ -382,10 +355,10 @@ export const TopBar: React.FC = () => {
             type="button"
             onClick={() => void pwaStore.promptInstall()}
             className="flex items-center gap-1 px-2 h-6 rounded-full bg-gradient-to-r from-violet-600/80 to-cyan-500/80 text-[10px] font-medium text-white hover:brightness-110 transition cursor-pointer"
-            title="Installer unkernelOS en PWA native"
+            title="Installer unkernelOS sur cet appareil"
           >
             <Download className="w-3 h-3" />
-            Install
+            Installer
           </button>
         )}
 
@@ -434,7 +407,7 @@ export const TopBar: React.FC = () => {
             type="button"
             onClick={() => appRuntime.runFork(Effect.flatMap(VmService, (v) => v.toggleMute()))}
             className="hidden sm:flex items-center justify-center w-5.5 h-5 rounded-full text-zinc-300 hover:text-white hover:bg-white/12 transition cursor-pointer"
-            title="Son Linux"
+            title="Son"
           >
             {vm.audioMuted ? <VolumeX className="w-3 h-3 text-rose-400" /> : <Volume2 className="w-3 h-3" />}
           </button>
@@ -447,7 +420,7 @@ export const TopBar: React.FC = () => {
                 ? "bg-violet-500/35 text-white"
                 : "text-zinc-300 hover:text-white hover:bg-white/12"
             }`}
-            title="Centre de notifications"
+            title="Notifications"
           >
             <Bell className="w-3 h-3" />
             {wm.unreadNotifications > 0 && (
@@ -465,7 +438,7 @@ export const TopBar: React.FC = () => {
                 ? "bg-violet-500/35 text-white"
                 : "text-zinc-300 hover:text-white hover:bg-white/12"
             }`}
-            title="Centre de contrôle"
+            title="Réglages rapides"
           >
             <SlidersHorizontal className="w-3 h-3" />
           </button>
@@ -474,7 +447,7 @@ export const TopBar: React.FC = () => {
             type="button"
             onClick={() => wmStore.toggleCommandPalette()}
             className="hidden sm:flex items-center gap-0.5 px-1.5 h-4.5 rounded-full hover:bg-white/12 text-[10px] font-mono text-zinc-300 hover:text-white transition cursor-pointer"
-            title="Palette de commandes (⌘K)"
+            title="Rechercher (⌘K)"
           >
             <Command className="w-2.5 h-2.5" />K
           </button>

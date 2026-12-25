@@ -47,42 +47,17 @@ interface TermTab {
   readonly activePane: string;
 }
 
-const QUICK_SNIPPETS: readonly { label: string; cmd: string; desc: string }[] =
-  [
-    { label: "List Files", cmd: "ls -la", desc: "Detailed directory listing" },
-    {
-      label: "Git Status",
-      cmd: "git status -sb",
-      desc: "Short git status & branch",
-    },
-    {
-      label: "Bun Dev Server",
-      cmd: "bun run dev",
-      desc: "Start dev server in workspace",
-    },
-    {
-      label: "Claude Code",
-      cmd: "claude",
-      desc: "Interactive Claude Code agent",
-    },
-    { label: "Pi Agent", cmd: "pi", desc: "Interactive Pi coding agent" },
-    {
-      label: "Wayland Foot",
-      cmd: "wland foot &",
-      desc: "Open native Wayland desktop window",
-    },
-    { label: "3D GL kmscube", cmd: "kmscube &", desc: "Run VirGL 3D KMS demo" },
-    {
-      label: "System Info",
-      cmd: "uname -a && nproc && free -h",
-      desc: "Kernel, vCPUs & RAM",
-    },
-    {
-      label: "Disk Usage",
-      cmd: "df -h / /data",
-      desc: "Persistent ext4 disk usage",
-    },
-  ];
+const QUICK_SNIPPETS: readonly { label: string; cmd: string }[] = [
+  { label: "Lister les fichiers", cmd: "ls -la" },
+  { label: "État du projet Git", cmd: "git status -sb" },
+  { label: "Lancer le serveur du projet", cmd: "bun run dev" },
+  { label: "Ouvrir Claude Code", cmd: "claude" },
+  { label: "Ouvrir Pi", cmd: "pi" },
+  { label: "Mémoire et processeurs", cmd: "nproc && free -h" },
+  { label: "Place sur le disque", cmd: "df -h / /data" },
+  { label: "Terminal graphique Linux", cmd: "wland foot &" },
+  { label: "Démonstration 3D", cmd: "kmscube &" },
+];
 
 const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
@@ -102,7 +77,7 @@ const makeTab = (
   const shortDir = cwd.split("/").filter(Boolean).pop() || "shell";
   return {
     id: `tab-${Math.random().toString(36).slice(2, 7)}`,
-    title: title || `${shortDir} #${idx}`,
+    title: title || (idx > 1 ? `${shortDir} ${idx}` : shortDir),
     split: "single",
     panes: [p],
     activePane: p.id,
@@ -257,8 +232,8 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
     navigator.clipboard.writeText(text).then(
       () =>
         wmStore.pushToast(
-          "Copied",
-          "Terminal output copied to clipboard",
+          "Copié",
+          "La sortie du terminal est dans le presse-papiers.",
           "success",
         ),
       () => {},
@@ -275,7 +250,7 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
   return (
     <div className="flex flex-col w-full h-full bg-[#0c0e16]/90">
       {/* Kitty-style Tab & Action Bar */}
-      <div className="flex items-center justify-between gap-1 h-9 px-2 bg-black/45 border-b border-white/8 shrink-0">
+      <div className="flex items-center justify-between gap-1 h-9 pointer-coarse:h-12 px-2 bg-black/45 border-b border-white/8 shrink-0">
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0">
           {tabs.map((t) => {
             const active = t.id === activeTab.id;
@@ -288,14 +263,14 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
                   setRenamingTabId(t.id);
                   setRenameText(t.title);
                 }}
-                className={`group flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs font-mono cursor-pointer transition shrink-0 ${
+                className={`group flex items-center gap-1.5 px-2.5 h-7 pointer-coarse:h-11 rounded-md text-xs font-mono cursor-pointer transition shrink-0 ${
                   active
                     ? "bg-white/12 text-zinc-100 border border-white/15"
                     : "text-zinc-400 hover:bg-white/6 hover:text-zinc-200"
                 }`}
-                title="Double-click to rename tab"
+                title="Double-cliquez pour renommer"
               >
-                <Terminal className="w-3 h-3 text-cyan-400 shrink-0" />
+                <Terminal className="w-3 h-3 text-zinc-400 shrink-0" />
                 {isRenaming ? (
                   <input
                     autoFocus
@@ -319,10 +294,10 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
                       if (e.key === "Escape") setRenamingTabId(null);
                     }}
                     onClick={(e) => e.stopPropagation()}
-                    className="w-24 bg-black/60 px-1 rounded text-xs text-white outline-none border border-cyan-400/50"
+                    className="w-24 bg-black/60 px-1 rounded text-xs text-white outline-none border border-white/30"
                   />
                 ) : (
-                  <span className="max-w-[120px] truncate">{t.title}</span>
+                  <span className="max-w-[120px] pointer-coarse:max-w-20 truncate">{t.title}</span>
                 )}
                 {tabs.length > 1 && (
                   <button
@@ -342,8 +317,9 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
           <button
             type="button"
             onClick={() => addTab()}
-            title={`New Tab in ${wm.activeWorkspaceDir} (Alt+T)`}
-            className="flex items-center justify-center w-7 h-7 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition shrink-0"
+            aria-label="Nouvel onglet"
+            title="Nouvel onglet (Alt+T)"
+            className="flex items-center justify-center w-7 h-7 pointer-coarse:w-11 pointer-coarse:h-11 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
           </button>
@@ -354,10 +330,10 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
           <button
             type="button"
             onClick={syncToWorkspace}
-            title={`cd ${wm.activeWorkspaceDir}`}
-            className="hidden sm:flex items-center gap-1 px-2 h-7 rounded-md text-[11px] font-mono bg-amber-500/12 hover:bg-amber-500/22 border border-amber-400/25 text-amber-200 transition"
+            title={`Aller dans ${wm.activeWorkspaceDir}`}
+            className="hidden sm:flex items-center gap-1 px-2 h-7 rounded-md text-[11px] font-mono text-zinc-300 hover:bg-white/10 transition"
           >
-            <Folder className="w-3 h-3 text-amber-400" />
+            <Folder className="w-3 h-3 " />
             <span className="max-w-[90px] truncate">
               {wm.activeWorkspaceDir.split("/").filter(Boolean).pop() || "ws"}
             </span>
@@ -371,10 +347,11 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
                 return !v;
               });
             }}
-            title="Search Scrollback (⌘F)"
-            className={`p-1.5 rounded-md transition ${
+            aria-label="Chercher dans la sortie"
+            title="Chercher dans la sortie (⌘F)"
+            className={`p-1.5 pointer-coarse:p-[15px] rounded-md transition ${
               searchOpen
-                ? "bg-cyan-500/25 text-cyan-200"
+                ? "bg-white/15 text-white"
                 : "text-zinc-400 hover:text-white hover:bg-white/10"
             }`}
           >
@@ -387,10 +364,11 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
               setSnippetsOpen((v) => !v);
               setThemePickerOpen(false);
             }}
-            title="Quick Command Snippets"
-            className={`p-1.5 rounded-md transition ${
+            aria-label="Commandes utiles"
+            title="Commandes utiles"
+            className={`p-1.5 pointer-coarse:p-[15px] rounded-md transition ${
               snippetsOpen
-                ? "bg-violet-500/25 text-violet-200"
+                ? "bg-white/15 text-white"
                 : "text-zinc-400 hover:text-white hover:bg-white/10"
             }`}
           >
@@ -400,8 +378,9 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
           <button
             type="button"
             onClick={copyScrollback}
-            title="Copy Terminal Output"
-            className="hidden sm:inline-flex p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition"
+            aria-label="Copier la sortie"
+            title="Copier la sortie"
+            className="hidden sm:inline-flex p-1.5 pointer-coarse:p-[15px] rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition"
           >
             <Copy className="w-3.5 h-3.5" />
           </button>
@@ -412,8 +391,9 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
               getActiveHandle()?.clear();
               getActiveHandle()?.focus();
             }}
-            title="Clear Screen"
-            className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition"
+            aria-label="Effacer l’écran"
+            title="Effacer l’écran"
+            className="p-1.5 pointer-coarse:p-[15px] rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition"
           >
             <Eraser className="w-3.5 h-3.5" />
           </button>
@@ -423,10 +403,11 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
           <button
             type="button"
             onClick={() => toggleSplit("vertical")}
-            title="Vertical Split (Alt+D)"
-            className={`hidden md:inline-flex p-1.5 rounded-md transition ${
+            aria-label="Deux terminaux côte à côte"
+            title="Deux terminaux côte à côte (Alt+D)"
+            className={`hidden md:inline-flex p-1.5 pointer-coarse:p-[15px] rounded-md transition ${
               activeTab.split === "vertical"
-                ? "bg-violet-500/25 text-violet-300"
+                ? "bg-white/15 text-white"
                 : "text-zinc-400 hover:text-white hover:bg-white/10"
             }`}
           >
@@ -435,10 +416,11 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
           <button
             type="button"
             onClick={() => toggleSplit("horizontal")}
-            title="Horizontal Split (Alt+Shift+D)"
-            className={`hidden md:inline-flex p-1.5 rounded-md transition ${
+            aria-label="Deux terminaux l’un sur l’autre"
+            title="Deux terminaux l’un sur l’autre (Alt+Maj+D)"
+            className={`hidden md:inline-flex p-1.5 pointer-coarse:p-[15px] rounded-md transition ${
               activeTab.split === "horizontal"
-                ? "bg-violet-500/25 text-violet-300"
+                ? "bg-white/15 text-white"
                 : "text-zinc-400 hover:text-white hover:bg-white/10"
             }`}
           >
@@ -450,8 +432,9 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
           <button
             type="button"
             onClick={() => bumpFont(-1)}
-            title="Decrease font size"
-            className="hidden lg:inline-flex p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/10"
+            aria-label="Texte plus petit"
+            title="Texte plus petit"
+            className="hidden lg:inline-flex p-1.5 pointer-coarse:p-[15px] rounded-md text-zinc-400 hover:text-white hover:bg-white/10"
           >
             <Minus className="w-3 h-3" />
           </button>
@@ -461,8 +444,9 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
           <button
             type="button"
             onClick={() => bumpFont(1)}
-            title="Increase font size"
-            className="hidden lg:inline-flex p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/10"
+            aria-label="Texte plus grand"
+            title="Texte plus grand"
+            className="hidden lg:inline-flex p-1.5 pointer-coarse:p-[15px] rounded-md text-zinc-400 hover:text-white hover:bg-white/10"
           >
             <Plus className="w-3 h-3" />
           </button>
@@ -470,10 +454,11 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
           <button
             type="button"
             onClick={() => setForceTouchBar((v) => !v)}
-            title="Toggle Virtual Accessory Keys"
-            className={`hidden sm:inline-flex p-1.5 rounded-md transition ${
+            aria-label="Afficher les touches tactiles"
+            title="Afficher les touches tactiles"
+            className={`hidden sm:inline-flex p-1.5 pointer-coarse:p-[15px] rounded-md transition ${
               forceTouchBar
-                ? "bg-cyan-500/25 text-cyan-200"
+                ? "bg-white/15 text-white"
                 : "text-zinc-400 hover:text-white hover:bg-white/10"
             }`}
           >
@@ -486,10 +471,11 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
               setThemePickerOpen((o) => !o);
               setSnippetsOpen(false);
             }}
-            title="Kitty Color Theme"
-            className="flex items-center gap-1 px-1.5 sm:px-2 h-7 rounded-md text-xs text-zinc-300 hover:bg-white/10 transition"
+            aria-label="Couleurs du terminal"
+            title="Couleurs du terminal"
+            className="flex items-center gap-1 px-1.5 sm:px-2 h-7 pointer-coarse:h-11 pointer-coarse:px-3.5 rounded-md text-xs text-zinc-300 hover:bg-white/10 transition"
           >
-            <Palette className="w-3.5 h-3.5 text-violet-400" />
+            <Palette className="w-3.5 h-3.5 " />
             <span className="hidden xl:inline">
               {KITTY_THEMES[cfg.kittyTheme]?.name}
             </span>
@@ -497,9 +483,9 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
 
           {/* Snippets Popover */}
           {snippetsOpen && (
-            <div className="absolute right-0 top-9 z-50 w-64 rounded-2xl glass-surface-focused p-1.5 shadow-2xl space-y-0.5 animate-window-in">
-              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                Quick Linux Commands
+            <div className="absolute right-0 top-9 pointer-coarse:top-12 z-50 max-h-[60dvh] overflow-y-auto w-64 rounded-2xl glass-surface-focused p-1.5 shadow-2xl space-y-0.5 animate-window-in">
+              <div className="px-2.5 py-1 text-xs text-zinc-400">
+                Commandes utiles
               </div>
               {QUICK_SNIPPETS.map((s) => (
                 <button
@@ -508,13 +494,8 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
                   onClick={() => runSnippet(s.cmd)}
                   className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-white/10 transition"
                 >
-                  <div className="flex items-center justify-between text-xs text-white font-medium">
-                    <span>{s.label}</span>
-                    <code className="text-[10px] font-mono text-cyan-300">
-                      {s.cmd}
-                    </code>
-                  </div>
-                  <div className="text-[10px] text-zinc-500">{s.desc}</div>
+                  <span className="block text-[13px] text-zinc-100">{s.label}</span>
+                  <code className="block font-mono text-xs text-zinc-400">{s.cmd}</code>
                 </button>
               ))}
             </div>
@@ -522,7 +503,7 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
 
           {/* Theme Picker Popover */}
           {themePickerOpen && (
-            <div className="absolute right-0 top-9 z-50 w-48 rounded-xl glass-surface-focused p-1.5 shadow-2xl animate-window-in">
+            <div className="absolute right-0 top-9 pointer-coarse:top-12 z-50 max-h-[60dvh] overflow-y-auto w-48 rounded-xl glass-surface-focused p-1.5 shadow-2xl animate-window-in">
               {(Object.keys(KITTY_THEMES) as KittyThemeId[]).map((id) => {
                 const th = KITTY_THEMES[id];
                 return (
@@ -532,7 +513,7 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
                     onClick={() => setTheme(id)}
                     className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition ${
                       cfg.kittyTheme === id
-                        ? "bg-violet-500/25 text-white"
+                        ? "bg-white/15 text-white"
                         : "text-zinc-300 hover:bg-white/10"
                     }`}
                   >
@@ -558,7 +539,7 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
       {/* Scrollback Search Bar */}
       {searchOpen && (
         <div className="flex items-center gap-2 px-3 py-1.5 bg-black/55 border-b border-white/10 text-xs shrink-0">
-          <Search className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+          <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
           <input
             autoFocus
             value={searchQuery}
@@ -571,27 +552,29 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
                 setSearchOpen(false);
               }
             }}
-            placeholder="Find in terminal scrollback..."
+            placeholder="Chercher dans la sortie"
             className="flex-1 bg-transparent text-xs font-mono text-white placeholder:text-zinc-500 outline-none"
           />
           <span className="text-[11px] font-mono text-zinc-400">
             {searchMatch.total > 0
               ? `${searchMatch.current}/${searchMatch.total}`
-              : "0 matches"}
+              : "Aucun résultat"}
           </span>
           <button
             type="button"
             onClick={() => runSearch(searchQuery, -1)}
-            className="p-1 rounded hover:bg-white/10 text-zinc-300"
-            title="Previous match"
+            className="p-1 pointer-coarse:p-[15px] rounded hover:bg-white/10 text-zinc-300"
+            aria-label="Précédent"
+            title="Précédent"
           >
             <ChevronUp className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
             onClick={() => runSearch(searchQuery, 1)}
-            className="p-1 rounded hover:bg-white/10 text-zinc-300"
-            title="Next match"
+            className="p-1 pointer-coarse:p-[15px] rounded hover:bg-white/10 text-zinc-300"
+            aria-label="Suivant"
+            title="Suivant"
           >
             <ChevronDown className="w-3.5 h-3.5" />
           </button>
@@ -601,7 +584,7 @@ export const KittyTerminalApp: React.FC<{ windowFocused?: boolean }> = ({
               getActiveHandle()?.clearSearch();
               setSearchOpen(false);
             }}
-            className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white"
+            className="p-1 pointer-coarse:p-[15px] rounded hover:bg-white/10 text-zinc-400 hover:text-white"
           >
             <X className="w-3.5 h-3.5" />
           </button>

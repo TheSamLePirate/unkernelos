@@ -4,10 +4,24 @@
 
 Full Graphical, **100% Moddable & Reactive** Linux Operating System & AI Coding Studio in the browser, powered by **[pithings/unkernel](https://github.com/pithings/unkernel)**, **Bun**, **TypeScript**, **Effect-TS**, **React 19**, **Tailwind CSS v4**, **Three.js WebGPU**, and **Rust/WASM**.
 
+Describe an app, watch an AI build it on a real Linux inside your browser tab, and publish it to GitHub Pages. No server of ours, nothing to install; it also works on a phone.
+
+## Forge: from an idea to a published app
+
+1. Write what you want on the home screen (or start from a template: website, game, React, Bun server with SQLite, Node, blank; or import a GitHub repository).
+2. Claude Code or Pi works in the project with your own account. The preview updates as it goes; **Montrer** lets you point at an element, and an error in the app comes with a **Réparer** button. Every turn is saved as a version you can go back to.
+3. **Publier** builds the app, looks for secrets, pushes the history to your repository and puts the site on GitHub Pages, then waits until it answers. Server apps are pushed as code only, because Pages serves static files.
+
+You need a Claude account (or a key for Anthropic, OpenAI, Gemini or OpenRouter through Pi) and a GitHub account. Both sign-ins happen in the app. Credentials stay in this browser's storage; Forge does not hand the GitHub token to the coding agent, but the agent runs without asking and with full rights in the VM, where terminals have it (`~/.unkernelos_env`): treat it as able to read it. Previews run on the site's own origin with their own `localStorage`: this protects from accidents, not from hostile code, so Forge asks before it runs a repository that is not yours.
+
 ## Features
 
-- **Real Linux 7.x Kernel in WebAssembly** (`unkernel`) with aarch64 `kwemu` JIT, real MMU, SMP multi-vCPU Web Workers (`1–16` cores), configurable RAM (`256–3072 MiB`), persistent ext4 IndexedDB storage (`4–1024 GiB`, export/import/reset), and live VM suspend/resume snapshots.
-- **Pre-Installed Debian 13 & Alpine 3.24** served lazily via HTTP Range (`206 Partial Content`) with `git`, `gh`, `python3` (+ numpy/matplotlib), `node`, `bun`, `rustc`/`cargo`, `ocaml`, `microML`, `sqlite3`, **Claude Code**, **Pi Coding Agent**, Mesa VirGL 3D, and Wayland (`wland` + `foot`).
+- **Real Linux 7.x kernel in WebAssembly** ([unkernel 0.3](https://github.com/pithings/unkernel)): aarch64 JIT, SMP on web workers, compressed swap (zram/zswap), suspend and resume across page reloads, and a persistent ext4 disk in the browser (OPFS, or IndexedDB where OPFS is missing). Terminals survive a reload.
+- **Performance profiles**: Automatique, Économe, Équilibré, Performance, Maximum. One choice sizes memory, processors, swap and visual effects for the device; every value can still be set by hand.
+- **Linux graphical apps** in ordinary windows (Wayland), OpenGL, Vulkan and VA-API video decoding on your GPU through WebGL2, WebGPU and WebCodecs. The catalogue installs Firefox, Chromium, Zed, GIMP, Inkscape, LibreOffice, games, databases, a local AI model and more in one click; most come from Debian's mirrors through the relay, so a large app takes several minutes.
+- **Devices**: sound out and in, camera, and USB, serial and Bluetooth devices where the browser offers them. The browser asks you before Linux gets the microphone, the camera or a device.
+- **Network**: direct `fetch` for sites that allow it, a Wisp proxy for the rest, and optional Tailscale. See [Network and privacy](#network-and-privacy).
+- **Debian 13 and Alpine 3.24**, read on demand over HTTP ranges, with `git`, `gh`, `python3` (numpy, matplotlib), `node`, `bun`, `rustc`/`cargo`, `gcc`, `ocaml`, `microML`, `sqlite3`, Claude Code, Pi and T3 Code already there.
 - **3D Spatial WebGPU Desktop (Three.js TSL)**:
   - Real interactive double-sided OS windows, Super Dock, Taskbar & Global Menu floating in 3D space.
   - 6 cinematic 3D worlds (Ocean Sunset, Alpine Fjord, NASA 4K Earth Orbit with Volumetric Rayleigh+Mie Atmosphere, Jupiter Orbit, Lunar Horizon & Earthrise, Aurora Borealis) + sharp 4K Poly Haven HDRIs + ZQSD/Arrows/Mouse/Trackpad/Touch controls + 5 spatial layouts (`curved-cockpit`, `spatial-grid`, `compiz-cube`, `studio-desk`, `gallery-ring`).
@@ -32,12 +46,29 @@ bun run dev
 # Open http://localhost:3080 (requires Chrome/Edge 137+, Firefox 153+, or Safari 27+ for JSPI)
 ```
 
+Useful query parameters: `?app=forge&prompt=…` (fills the idea in, never sends it), `?distro=alpine`, `?cpus=2`, `?mem=1024`, `?wisp=wss://…`, `?safe=1`.
+
+### Tests
+
+```bash
+bun run typecheck
+bun run test
+```
+
 ### Production Build & Server
 
 ```bash
 bun run build
 bun run start                   # Serves dist/ + Range /distros/*.erofs + COOP/COEP headers on :3080
 ```
+
+### Your own copy on GitHub Pages
+
+`.github/workflows/deploy-pages.yml` builds the Debian image (about 1 GB, cached), checks it by booting it in unkernel, and deploys the site. Set the repository variable `VITE_WISP_URL` to use your own proxy.
+
+## Network and privacy
+
+A browser page cannot open TCP connections. Sites that allow cross-origin requests (npm, PyPI, the GitHub and Anthropic APIs) are reached directly. Everything else, `apt` and `git clone` included, goes through a [Wisp](https://github.com/MercuryWorkshop/wisp-protocol) proxy. The default one, `wisp.mercurywork.shop`, is a public service run by a third party: it sees which hosts and ports you reach, not the content of HTTPS connections, and nobody guarantees that it stays up. **Réglages → Réseau** accepts your own proxy, and the macOS companion runs one locally.
 
 ## Horizon desktop
 

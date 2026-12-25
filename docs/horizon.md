@@ -8,21 +8,21 @@ Horizon compose les applications réelles du bureau dans un plan de travail cent
 - Glisser l’en-tête vers un côté : la fenêtre recule, tourne et diminue progressivement selon sa position. Le relâchement conserve sa profondeur et sa hauteur ; les côtés ne sont pas des rectangles de snapping.
 - Aller jusqu’à l’extrémité gauche/droite pour docker la session. Le repère annonce **Relâcher pour docker**. L’élément du dock garde la vraie app montée. Glisser son icône vers le centre la ressort ; sa flèche de rappel offre une alternative sans drag. Le menu propose aussi **Docker à gauche/droite**.
 - Échap, annulation du pointeur ou perte de fenêtre annulent le geste. Le mode à plat conserve les tailles progressives, en supprimant la rotation.
-- Rappeler avec le titre d’une carte, le dock, Exposé ou le menu de fenêtre. Les boutons du chrome offrent aussi un placement sans drag.
+- Rappeler avec le titre d’une carte, le dock, **Toutes les fenêtres** ou le menu de fenêtre. Les boutons du chrome offrent aussi un placement sans drag.
 - Choisir une, deux ou trois fenêtres centrales dans la barre d’espace. Les huit bords/coins permettent le resize ; le menu offre une taille numérique.
-- Le bouton vert **Plein écran**, le double-clic sur le titre ou le menu de fenêtre couvrent toute la largeur et toute la hauteur du navigateur, au-dessus des barres et du dock. **Restaurer la fenêtre** retrouve la taille et la disposition précédentes, sans recréer l’app. Le tiroir coulisse alors à l’intérieur de l’écran. Exposé reste accessible par F3. Les agents utilisent `wm.snap` avec `zone: "maximize"`, puis `zone: "none"` pour restaurer.
-- F3 ouvre Exposé ; F4 le lanceur. Les boutons restent disponibles lorsque le système ou le navigateur réserve une touche.
+- Le bouton vert **Plein écran**, le double-clic sur le titre ou le menu de fenêtre couvrent toute la largeur et toute la hauteur du navigateur, au-dessus des barres et du dock. **Restaurer la fenêtre** retrouve la taille et la disposition précédentes, sans recréer l’app. Le tiroir coulisse alors à l’intérieur de l’écran. La vue des fenêtres reste accessible par F3. Les agents utilisent `wm.snap` avec `zone: "maximize"`, puis `zone: "none"` pour restaurer.
+- F3 montre toutes les fenêtres ; F4 toutes les applications. Les boutons restent disponibles lorsque le système ou le navigateur réserve une touche.
 - Ctrl/⌘ + Alt + flèche gauche/droite/haut place la fenêtre active dans une aile ou au centre ; Ctrl/⌘ + Alt + Z annule le placement et Shift permet de rétablir.
 - Les raccourcis de l’app, la saisie et la composition IME ont priorité sur les raccourcis généraux non explicites. Les raccourcis ne constituent pas un keymap personnalisable dans cette version.
 - Le tiroir est directement attaché au bord de sa propre fenêtre, dans le même plan transformé. L’onglet latéral et le bouton de barre de titre le font coulisser. Plusieurs tiroirs peuvent rester ouverts ; fermer l’un ne ferme pas les autres et conserve son brouillon.
 - Sélectionner du texte, puis ouvrir le tiroir de cette fenêtre et choisir **Garder la sélection**. Les copies attribuables dans les apps intégrées alimentent aussi sa liste d’extraits et de copies. Ce tiroir est non modal : il ne bloque pas le reste du bureau.
 - Déposer des textes, images, fichiers hôtes ou références de fichiers Linux. Les fichiers Linux restent des références au fichier courant ; leur téléchargement peut échouer si la source a disparu.
 - Dans l’explorateur, glisser un fichier vers un autre dossier le copie ; Shift demande un déplacement. Les collisions de noms créent une destination distincte.
-- Le menu **Votre Horizon** propose une apparence claire/sombre, les surfaces à plat, les mouvements réduits et le mode privé. Le bureau classique est accessible même avec des apps ouvertes.
+- Les **Réglages rapides** proposent une apparence claire/sombre, les surfaces à plat, les mouvements réduits et le mode privé. Le bureau classique est accessible même avec des apps ouvertes.
 
 Ouvrir un tiroir sur une surface distante ou dockée agrandit temporairement son plan pour permettre la lecture, tout en conservant sa profondeur mémorisée et sa session. Le fermer retrouve sa taille précédente. Le tiroir est ajusté au viewport avec son propriétaire ; il ne devient pas un panneau global du bureau. Sur téléphone, il coulisse à l’intérieur de la fenêtre.
 
-Sur téléphone, une seule surface centrale est présentée ; les autres sessions restent dans le ruban de rappel. Sur tablette, les contrôles et les zones de resize sont agrandis. La sélection tactile du terminal possède un mode explicite pour la distinguer du défilement.
+Sur téléphone, chaque app occupe tout l’écran au-dessus d’une barre **Accueil, Créer, Chercher, Fenêtres** (sur le côté en paysage). **Fenêtres** montre les vraies sessions en cartes : glisser de côté pour parcourir, vers le haut pour fermer. Glisser sur la barre passe à l’app voisine ; le bouton retour du téléphone revient d’un écran. Un écran tactile seul ne suffit pas à choisir ce mode : un ordinateur portable tactile garde le bureau. Sur tablette, les contrôles et les zones de resize sont agrandis. La sélection tactile du terminal possède un mode explicite pour la distinguer du défilement.
 
 ## Bureaux, thèmes et mods
 
@@ -32,7 +32,7 @@ Choisir une variante Windows, GNOME, KDE, XFCE, Compiz, macOS ou visionOS active
 
 Les couleurs, polices, transparences et flous partagent les tokens du moteur de thèmes. Les fenêtres Horizon publient aussi les sélecteurs `.glass-surface` / `.glass-surface-focused`, le dock `.glass-dock`, la barre `.glass-bar` et les titres `[data-unkernel-titlebar]`. Les mods CSS existants et le CSS utilisateur peuvent ainsi cibler les deux bureaux. Les widgets et effets globaux sont disponibles dans Horizon ; les emplacements réactifs `topbar`, `dock` et `titlebar` le sont aussi.
 
-Choisir une image ou un shader remplace le paysage d’origine dans Horizon. **Votre Horizon → Paysage Horizon** le rétablit. Le choix du bureau et du fond est conservé dans les variantes personnalisées et les exports/imports de configuration.
+Choisir une image ou un shader remplace le paysage d’origine dans Horizon. **Réglages → Apparence → Paysage Horizon** le rétablit. Le choix du bureau et du fond est conservé dans les variantes personnalisées et les exports/imports de configuration.
 
 Le contenu applicatif utilise un hôte DOM stable lors d’un changement de décor. La bascule utilise [les déplacements DOM atomiques](https://developer.mozilla.org/en-US/docs/Web/API/Element/moveBefore) lorsqu’ils sont disponibles pour conserver aussi les documents d’iframe. Sur un navigateur sans cette API, les composants React et leurs états restent montés, mais les iframes peuvent se recharger lors de la bascule.
 
@@ -108,7 +108,7 @@ bun run dev
 bun run test:horizon-browser
 ```
 
-`PORT=3081 bun run dev`, puis `bun run test:fullscreen-browser`, vérifie le plein écran dans un Chromium isolé : bord à bord, tiroir interne, resize mobile, restauration, Exposé et shells classiques 2D/3D. Les artefacts sont dans `.cache/fullscreen-qa/`.
+`bun run dev`, puis `bun run test:fullscreen-browser`, vérifie le plein écran dans un Chromium isolé : bord à bord, tiroir interne, resize mobile, restauration, Exposé et shells classiques 2D/3D. Les artefacts sont dans `.cache/fullscreen-qa/`.
 
 Sur ce même serveur, `bun run test:modding-browser` vérifie les variantes intégrées, la conservation des brouillons et documents d’iframe, les thèmes, le CSS partagé, les slots réactifs, les widgets, les fonds et les commandes agent. Le profil et le rapport sont isolés dans `.cache/modding-qa/`.
 

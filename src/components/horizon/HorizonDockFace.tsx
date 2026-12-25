@@ -1,21 +1,13 @@
 import {
-  Music2,
   Activity,
-  AppWindow,
   ArrowUpRight,
-  Bot,
   Cloud,
   CloudRain,
-  Code2,
-  FileText,
-  FolderOpen,
-  Globe,
   PanelRight,
   Pause,
   Play,
   Snowflake,
   Sun,
-  Terminal,
 } from "lucide-react";
 import type React from "react";
 import {
@@ -23,6 +15,8 @@ import {
   useSurfaces,
 } from "../../core/app-surface-registry.tsx";
 import { wmStore, type WindowInstance } from "../../wm/wm-store.ts";
+import { appMeta, windowTitle } from "./app-meta.tsx";
+
 const glyphs = {
   play: Play,
   pause: Pause,
@@ -31,15 +25,6 @@ const glyphs = {
   rain: CloudRain,
   snow: Snowflake,
   activity: Activity,
-};
-const icons: Record<string, typeof AppWindow> = {
-  music: Music2,
-  notes: FileText,
-  terminal: Terminal,
-  explorer: FolderOpen,
-  ide: Code2,
-  preview: Globe,
-  "agent-studio": Bot,
 };
 export function HorizonDockFace({
   win,
@@ -59,8 +44,8 @@ export function HorizonDockFace({
     dock = adapter?.dock;
   const Icon =
     (dock?.glyph ? glyphs[dock.glyph] : undefined) ??
-    icons[win.appId] ??
-    AppWindow;
+    appMeta(win.appId).icon;
+  const title = windowTitle(win, adapter?.title);
   const action = dock?.primaryAction
     ? adapter?.actions?.[dock.primaryAction]
     : undefined;
@@ -73,7 +58,7 @@ export function HorizonDockFace({
     Promise.resolve()
       .then(() => action.run({}))
       .catch((error) =>
-        wmStore.pushToast("Action du dock impossible", String(error), "error"),
+        wmStore.pushToast("Commande impossible", String(error), "error"),
       );
   };
   return (
@@ -90,8 +75,8 @@ export function HorizonDockFace({
         className="horizon-dock-primary"
         onPointerDown={onGrab}
         onClick={activate}
-        aria-label={dock?.label ?? "Rappeler " + win.title}
-        title={dock?.detail ?? win.title}
+        aria-label={dock?.label ?? "Rappeler " + title}
+        title={dock?.detail ?? title}
       >
         <Icon size={26} strokeWidth={1.5} />
         {dock?.value && <span>{dock.value}</span>}
@@ -99,7 +84,7 @@ export function HorizonDockFace({
       </button>
       <div className="horizon-dock-face-tools">
         <button
-          aria-label={"Rappeler " + win.title + " au centre"}
+          aria-label={"Rappeler " + title + " au centre"}
           title="Ramener au centre"
           onClick={() => wmStore.focusWindow(win.id)}
         >
@@ -107,10 +92,10 @@ export function HorizonDockFace({
         </button>
         <button
           data-drawer-toggle
-          aria-label={"Tiroir de " + win.title}
+          aria-label={"Tiroir de " + title}
           aria-expanded={!!win.horizonDrawerOpen}
           aria-controls={"horizon-drawer-" + win.id}
-          title="Tiroir de cette session"
+          title="Notes et copies de cette fenêtre"
           onClick={() => wmStore.toggleHorizonDrawer(win.id)}
         >
           <PanelRight size={13} />
@@ -124,7 +109,7 @@ export function HorizonDockFace({
         />
       )}
       <span className="horizon-dock-face-title">
-        {adapter?.title ?? win.title}
+        {title}
       </span>
     </div>
   );

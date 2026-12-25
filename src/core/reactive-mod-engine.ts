@@ -241,7 +241,7 @@ export const BUILTIN_DATA_SOURCES: readonly ReactiveDataSource[] = [
     emoji: "🌦️",
     description: "Récupère température, vent, pluie et code WMO en temps réel sur internet (Paris par défaut, modifiable).",
     kind: "http",
-    enabled: true,
+    enabled: false,
     intervalMs: 180_000,
     outputPrefix: "weather",
     code: "https://api.open-meteo.com/v1/forecast?latitude=48.8566&longitude=2.3522&current=temperature_2m,precipitation,weather_code,wind_speed_10m,is_day",
@@ -266,7 +266,7 @@ return {
     emoji: "🐍",
     description: "Exécute un script Python3 dans unkernel pour lire les vrais compteurs /proc (RAM, Disque, Processus, LoadAvg, Uptime).",
     kind: "python",
-    enabled: true,
+    enabled: false,
     intervalMs: 5000,
     outputPrefix: "linux",
     code: `import json, os, shutil
@@ -830,11 +830,13 @@ function loadState(): ReactiveModState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return def;
-    const p = JSON.parse(raw) as Partial<ReactiveModState>;
+    const p = JSON.parse(raw) as Partial<ReactiveModState> & { rev?: number };
+    // These two ran for everyone, used or not: a request to a weather service, a Python start every 5 s.
+    const sources = p.rev ? p.sources : p.sources?.map((s) => (s.id === "src-weather-live" || s.id === "src-linux-proc-python" ? { ...s, enabled: false } : s));
     return {
       ...def,
       engineEnabled: typeof p.engineEnabled === "boolean" ? p.engineEnabled : true,
-      sources: mergeById(BUILTIN_DATA_SOURCES, p.sources),
+      sources: mergeById(BUILTIN_DATA_SOURCES, sources),
       bindings: mergeById(BUILTIN_BINDINGS, p.bindings),
       scripts: mergeById(BUILTIN_SCRIPTS, p.scripts),
       surfaces: mergeById(BUILTIN_SURFACES, p.surfaces),
@@ -977,6 +979,7 @@ class ReactiveModEngine {
     if (typeof localStorage === "undefined") return;
     try {
       const payload = {
+        rev: 1,
         engineEnabled: this.state.engineEnabled,
         sources: this.state.sources.map((s) => ({
           ...s,
@@ -1094,32 +1097,10 @@ class ReactiveModEngine {
         Effect.flatMap(VmService, (v) => v.stateRef.get).pipe(Effect.catchAll(() => Effect.succeed(null)))
       );
       const wmSnap = wmStore.getSnapshot();
-      const modSnap = modStore.getSnapshot();
-      const jitCompiled = vmSnap?.stats?.jit?.compiled ?? 0;
-
-      // Prefer real Linux Python /proc metrics when recently updated (< 15s), otherwise smooth VM/JIT telemetry
+      // Linux's own counters, 0 while the machine is off. Mods may push finer ones as `linux.*`.
+      const load = vmSnap?.phase === "running" ? vmSnap.load : null;
       const linuxFresh =
         this.state.signals["linux.ram"] && Date.now() - this.state.signals["linux.ram"]!.updatedAt < 15_000;
-      const tSec = Date.now() / 1000;
-      const cpuEst = Number(
-        clamp(
-          (vmSnap?.phase === "running" ? 16 : 5) +
-            (jitCompiled % 24) +
-            (this.state.signals["linux.load"]?.numeric ?? 0) * 18 +
-            Math.sin(tSec * 0.6) * 4,
-          2,
-          99
-        ).toFixed(1)
-      );
-      const gpuEst = Number(
-        clamp(
-          (modSnap.desktop3d.enabled ? 46 : 22) +
-            wmSnap.windows.length * 2.5 +
-            Math.cos(tSec * 0.5) * 4,
-          4,
-          98
-        ).toFixed(1)
-      );
 
       const updates: Record<string, SignalPrimitive> = {
         "time.hour": Number(h.toFixed(2)),
@@ -1127,12 +1108,12 @@ class ReactiveModEngine {
         "time.second": now.getSeconds(),
         "time.daylight": daylight,
         "time.phase": phase,
-        "sys.cpu": cpuEst,
-        "sys.gpu": gpuEst,
-        "sys.ram": linuxFresh ? this.state.signals["linux.ram"]!.numeric : Number(clamp(28 + wmSnap.windows.length * 3, 10, 92).toFixed(1)),
-        "sys.disk": linuxFresh ? this.state.signals["linux.disk"]!.numeric : 18,
-        "sys.procs": linuxFresh ? this.state.signals["linux.procs"]!.numeric : 12 + wmSnap.windows.length * 2,
-        "sys.load": linuxFresh ? this.state.signals["linux.load"]!.numeric : Number((cpuEst / 100).toFixed(2)),
+        "sys.cpu": load?.cpuPct ?? 0,
+        "sys.gpu": load?.gpuPct ?? 0,
+        "sys.ram": linuxFresh ? this.state.signals["linux.ram"]!.numeric : load?.memPct ?? 0,
+        "sys.disk": linuxFresh ? this.state.signals["linux.disk"]!.numeric : load?.diskPct ?? 0,
+        "sys.procs": linuxFresh ? this.state.signals["linux.procs"]!.numeric : load?.procs ?? 0,
+        "sys.load": linuxFresh ? this.state.signals["linux.load"]!.numeric : load?.load1 ?? 0,
         "sys.windows": wmSnap.windows.length,
         "sys.ports": vmSnap?.detectedPorts.length ?? 0,
         "sys.fps": this.lastFps,

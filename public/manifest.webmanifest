@@ -1,15 +1,23 @@
 {
-  "name": "unkernelOS — Browser Linux Desktop & AI Studio",
+  "name": "unkernelOS",
   "short_name": "unkernelOS",
-  "description": "Full Linux 7.x WebOS in your browser with multi-vCPU Web Workers, WebGPU Kitty Terminal, Wayland/GL, Code IDE & Claude/Pi AI Studio.",
+  "description": "Un vrai Linux dans le navigateur. Décrivez une app, une IA la construit, et vous la publiez sur GitHub Pages.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "display_override": [
+    "window-controls-overlay",
+    "standalone",
+    "minimal-ui"
+  ],
   "orientation": "any",
-  "background_color": "#07080c",
-  "theme_color": "#0b0d17",
-  "categories": ["developer", "productivity", "utilities"],
+  "background_color": "#0b1a22",
+  "theme_color": "#0b1a22",
+  "categories": [
+    "developer",
+    "productivity",
+    "utilities"
+  ],
   "icons": [
     {
       "src": "./icon.svg",
@@ -32,22 +40,35 @@
   ],
   "shortcuts": [
     {
-      "name": "Agent Studio",
-      "short_name": "Studio",
-      "url": "./?app=agent-studio",
-      "icons": [{ "src": "./icon-192.png", "sizes": "192x192" }]
+      "name": "Créer une app",
+      "url": "./?app=forge",
+      "icons": [
+        {
+          "src": "./icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
     },
     {
-      "name": "Kitty Terminal",
-      "short_name": "Terminal",
+      "name": "Terminal",
       "url": "./?app=terminal",
-      "icons": [{ "src": "./icon-192.png", "sizes": "192x192" }]
+      "icons": [
+        {
+          "src": "./icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
     },
     {
-      "name": "Code IDE",
-      "short_name": "Code",
-      "url": "./?app=ide",
-      "icons": [{ "src": "./icon-192.png", "sizes": "192x192" }]
+      "name": "Fichiers",
+      "url": "./?app=explorer",
+      "icons": [
+        {
+          "src": "./icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
     }
-  ]
+  ],
+  "lang": "fr"
 }

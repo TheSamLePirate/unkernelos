@@ -1,8 +1,9 @@
 /** Desktop/theme/mod integration checks using an isolated Chromium and the real Vite app. */
 import fs from "node:fs";
-const base = process.env.MODDING_BASE_URL || "http://127.0.0.1:3081";
+const base = process.env.MODDING_BASE_URL || "http://localhost:3080";
 const port = Number(process.env.MODDING_CDP_PORT || 9335);
 const out = ".cache/modding-qa";
+fs.rmSync(`${out}/profile`, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 const chrome = Bun.spawn([
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -55,7 +56,7 @@ try {
   await send("Emulation.setDeviceMetricsOverride", { width: 1512, height: 982, deviceScaleFactor: 1, mobile: false });
   await send("Page.navigate", { url: base + "/?app=notes" });
   for (let i = 0; i < 200; i++) {
-    if (await evaluate("!!document.querySelector('[data-horizon-window] textarea') && !!window.unkernelOS")) break;
+    if (await evaluate("!!document.querySelector('[data-horizon-window] [data-app-content] textarea') && !!window.unkernelOS")) break;
     await delay(200);
   }
   const checks = await evaluate(`(async () => {
@@ -70,7 +71,7 @@ try {
     assert('Horizon remains the fresh-profile default',wm.getSnapshot().horizonEnabled&&mods.getSnapshot().activeVariantId==='horizon');
     const id=wm.getSnapshot().windows.find(w=>w.appId==='notes').id;
     wm.focusWindow(id);await wait(500);
-    const editor=document.querySelector('[data-horizon-window="'+id+'"] textarea');
+    const editor=document.querySelector('[data-horizon-window="'+id+'"] [data-app-content] textarea');
     const session=wm.getSnapshot().windows.find(w=>w.id===id).sessionId;
     const host=editor.closest('[data-app-content]');
     const sample='Modding QA unsaved '+Date.now();
@@ -103,15 +104,18 @@ try {
     editor.focus();editor.setSelectionRange(0,10);
     editor.dispatchEvent(new ClipboardEvent('copy',{bubbles:true}));await wait(150);
     assert('Copy remains attributed to the owning session',contexts.getSnapshot().entries.some(e=>e.source?.windowId===id&&e.text===editor.value.slice(0,10)));
-    mods.setTheme({enabled:true,accentPrimary:'#12abcd',blurPx:8,glassOpacity:.6});await wait(300);
+    mods.setTheme({enabled:true,accentPrimary:'#12c4eb',blurPx:8,glassOpacity:.6});await wait(300);
     const title=document.querySelector('[data-horizon-window="'+id+'"] .horizon-windowtitle'); const accent=document.querySelector('.horizon-layouts button[aria-pressed="true"]');
-    assert('Custom accent reaches Horizon chrome',getComputedStyle(accent).color==='rgb(18, 171, 205)');
-    const lowBlur=getComputedStyle(document.querySelector('.horizon-topbar')).backdropFilter; const lowOpacity=getComputedStyle(document.querySelector('[data-horizon-window="'+id+'"]')).backgroundColor;
+    // Horizon lifts dark accents so they stay readable; compare painted pixels against that rule.
+    const paint=c=>{const x=document.createElement('canvas').getContext('2d');x.fillStyle=c;x.fillRect(0,0,1,1);return [...x.getImageData(0,0,1,1).data]};
+    const accentIs=hex=>{const a=paint(getComputedStyle(accent).color),b=paint('oklch(from '+hex+' max(l, 0.7) c h)');return a.every((v,i)=>Math.abs(v-b[i])<=2)};
+    assert('Custom accent reaches Horizon chrome',accentIs('#12c4eb'));
+    const lowBlur=getComputedStyle(document.querySelector('.horizon-topbar')).backdropFilter; const lowOpacity=getComputedStyle(document.querySelector('[data-horizon-window="'+id+'"]')).backgroundImage;
     mods.setTheme({blurPx:42,glassOpacity:.9});await wait(200);
     assert('Shared blur control reaches Horizon',lowBlur!==getComputedStyle(document.querySelector('.horizon-topbar')).backdropFilter);
-    assert('Shared opacity reaches Horizon',lowOpacity!==getComputedStyle(document.querySelector('[data-horizon-window="'+id+'"]')).backgroundColor);
+    assert('Shared opacity reaches Horizon',lowOpacity!==getComputedStyle(document.querySelector('[data-horizon-window="'+id+'"]')).backgroundImage);
     await window.unkernelOS.call('theme.set',{osTheme:'cyberpunk-neon'});await wait(300);
-    assert('Agent theme.set overrides previous custom tokens',!mods.getSnapshot().theme.enabled&&getComputedStyle(accent).color==='rgb(244, 63, 94)');
+    assert('Agent theme.set overrides previous custom tokens',!mods.getSnapshot().theme.enabled&&accentIs('rgb(244 63 94)'));
     mods.toggleMod('mod-rgb-chroma-borders',true);await wait(200);
     assert('Existing CSS mods animate Horizon windows',getComputedStyle(document.querySelector('[data-horizon-window="'+id+'"]')).animationName.includes('unkernel-chroma-border'));
     mods.toggleMod('mod-rgb-chroma-borders',false);
@@ -134,12 +138,12 @@ try {
     mods.setWallpaperMode('horizon');await wait(300);
     assert('Original Horizon landscape can be restored',!!document.querySelector('.horizon-background'));
     // Settings itself must remain mounted when the user clicks its mode control.
-    const settings=wm.openApp('settings');await wait(600);
+    const settings=wm.openApp('settings',{tab:'appearance'});await wait(900);
     const settingsHost=document.querySelector('[data-app-content="'+settings+'"]');
-    const mode=settingsHost.querySelector('[aria-label="Mode de bureau"]');
+    const mode=settingsHost.querySelector('[data-setting-section="Bureau"]');
     assert('Settings exposes both desktops',!!mode);
-    [...mode.querySelectorAll('button')].find(b=>b.textContent.includes('Bureau classique')).click();await wait(400);
-    assert('Settings mode button preserves its own app',!wm.getSnapshot().horizonEnabled&&settingsHost.isConnected&&settingsHost.querySelector('[aria-label="Mode de bureau"]')===mode);
+    [...mode.querySelectorAll('button')].find(b=>b.textContent.includes('Classique')).click();await wait(400);
+    assert('Settings mode button preserves its own app',!wm.getSnapshot().horizonEnabled&&settingsHost.isConnected&&settingsHost.querySelector('[data-setting-section="Bureau"]')===mode);
     [...mode.querySelectorAll('button')].find(b=>b.textContent.includes('Horizon')).click();await wait(400);
     assert('Settings can return to Horizon',wm.getSnapshot().horizonEnabled&&settingsHost.isConnected);
     await window.unkernelOS.call('theme.set',{osTheme:'cyberpunk-neon',wallpaperShader:'cyber-grid'});await wait(200);
@@ -149,12 +153,17 @@ try {
     mods.applyVariant('qa-custom-base');await wait(400);
     assert('Custom variant restores its saved base palette and desktop',document.documentElement.dataset.osTheme==='cyberpunk-neon'&&wm.getSnapshot().horizonEnabled);
     wm.focusWindow(id);mods.applyVariant('horizon');await wait(500);
-    document.querySelector('[aria-label="Préférences du bureau"]').click();await wait(100);
-    [...document.querySelectorAll('.horizon-preferences button')].find(b=>b.textContent.includes('Apparence claire')).click();await wait(300);
-    const lightFrame=getComputedStyle(document.querySelector('[data-horizon-window="'+id+'"]'));
-    assert('Light Horizon keeps its light surface with shared CSS hooks',lightFrame.backgroundColor.includes('237, 241, 237'));
-    [...document.querySelectorAll('.horizon-preferences button')].find(b=>b.textContent.includes('Apparence sombre')).click();await wait(200);
-    document.querySelector('[aria-label="Fermer les préférences"]').click();await wait(100);
+    const light=async on=>{
+      document.querySelector('[aria-label="Réglages rapides"]').click();await wait(200);
+      const toggle=[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Mode clair')||b.getAttribute('aria-label')==='Mode clair');
+      toggle.click();await wait(200);
+      wm.toggleControlCenter();await wait(200);
+      return document.documentElement.dataset.horizonAppearance===(on?'light':'dark');
+    };
+    assert('Quick settings switch to the light appearance',await light(true));
+    const lightFrame=getComputedStyle(document.querySelector('[data-horizon-window="'+id+'"]')).backgroundColor;
+    assert('Light Horizon keeps its light surface with shared CSS hooks',lightFrame.match(/[\\d.]+/g).slice(0,3).every(c=>Number(c)>225));
+    assert('Quick settings switch back to the dark appearance',await light(false));
     window.moddingTest={wm,mods,id,editor,iframe,token};
     return out;
   })()`);

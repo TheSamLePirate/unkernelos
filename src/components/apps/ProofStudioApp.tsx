@@ -1,36 +1,5 @@
 import { Effect } from "effect";
-import {
-  AlertTriangle,
-  BookOpen,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  ClipboardCopy,
-  Cpu,
-  Download,
-  ExternalLink,
-  GitBranch,
-  GraduationCap,
-  HelpCircle,
-  Lightbulb,
-  ListTree,
-  Loader2,
-  Maximize2,
-  Minus,
-  Move,
-  PanelLeft,
-  PanelRight,
-  Pause,
-  Play,
-  Plus,
-  Radio,
-  Save,
-  ScrollText,
-  Sigma,
-  SkipBack,
-  Type,
-  X,
-} from "lucide-react";
+import { Check, ChevronRight, Download, Ellipsis, ExternalLink, HelpCircle, Loader2, Maximize2, Minus, PanelLeft, PanelRight, Pause, Play, Plus, Save, Sigma, SkipBack, SlidersHorizontal, X } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MICROML_REPO_URL } from "../../core/microml.ts";
 import {
@@ -59,16 +28,17 @@ import {
   type PouleLevel,
   type PouleResult,
   type PouleTheorem,
-  type RuleFamily,
 } from "../../core/poule.ts";
 import { runPoule } from "../../core/poule-runner.ts";
-import { appRuntime, GuestFsService, useSubscriptionRef } from "../../core/runtime.ts";
+import { appRuntime, GuestFsService, useSubscriptionRef, useVm } from "../../core/runtime.ts";
 import { ToolchainService, type ToolchainSnapshot } from "../../core/toolchain-service.ts";
-import { useViewport } from "../../core/use-viewport.ts";
-import { VmService, type VmState } from "../../core/vm-service.ts";
 import { useWm, wmStore } from "../../wm/wm-store.ts";
+import { ActionMenu, below } from "../horizon/ActionMenu.tsx";
+import { askText } from "../horizon/ask.ts";
 import { StoryView } from "./proof/StoryView.tsx";
 import { CodeEditor, type CodeEditorHandle, type EditorMarker } from "./shared/CodeEditor.tsx";
+import { CopyButton, Empty, IconButton, Note, PaneSwitch, Popover, Segmented } from "./shared/tool.tsx";
+import "./proof/proof.css";
 
 const STORAGE_KEY = "unkernelos.poule.source.v1";
 const GUIDE_KEY = "unkernelos.poule.guide.v1";
@@ -88,7 +58,6 @@ const loadGuide = (): boolean => {
     return true;
   }
 };
-const VM_PLACEHOLDER = { phase: "idle" } as VmState;
 const TOOLCHAIN_PLACEHOLDER = { tools: {}, logs: [], busy: false } as unknown as ToolchainSnapshot;
 
 const load = (): string | null => {
@@ -106,27 +75,6 @@ const store = (src: string) => {
   }
 };
 
-const FAMILY_STYLE: Record<RuleFamily, { text: string; chip: string; bar: string; glow: string }> = {
-  intro: {
-    text: "text-emerald-300",
-    chip: "bg-emerald-500/15 border-emerald-400/35 text-emerald-200",
-    bar: "bg-gradient-to-r from-emerald-400/40 via-emerald-300/85 to-emerald-400/40",
-    glow: "border-emerald-400/20",
-  },
-  elim: {
-    text: "text-sky-300",
-    chip: "bg-sky-500/15 border-sky-400/35 text-sky-200",
-    bar: "bg-gradient-to-r from-sky-400/40 via-sky-300/85 to-sky-400/40",
-    glow: "border-sky-400/20",
-  },
-  hyp: {
-    text: "text-violet-300",
-    chip: "bg-violet-500/15 border-violet-400/35 text-violet-200",
-    bar: "bg-gradient-to-r from-violet-400/40 via-violet-300/85 to-violet-400/40",
-    glow: "border-violet-400/25",
-  },
-};
-
 const QUICK_SYMBOLS: readonly { label: string; insert: string; title: string }[] = [
   { label: "∀", insert: "forall x : T, ", title: "Pour tout (forall)" },
   { label: "∃", insert: "exists x : T, ", title: "Il existe (exists)" },
@@ -138,7 +86,7 @@ const QUICK_SYMBOLS: readonly { label: string; insert: string; title: string }[]
   { label: "(*@…*)", insert: "(*@ nom(x) : lecture usuelle — définition rigoureuse *)\n", title: "Ajouter un mot au vocabulaire du récit" },
 ];
 
-/** Colorize logical connectives & quantifiers inside a formula string for instant legibility. */
+/** Quantifiers, connectives and negations stand out from the names. */
 const FormulaText: React.FC<{ text: string; className?: string }> = ({ text, className = "" }) => {
   const tokens = useMemo(() => {
     const out: { text: string; cls: string }[] = [];
@@ -147,19 +95,17 @@ const FormulaText: React.FC<{ text: string; className?: string }> = ({ text, cla
     let m: RegExpExecArray | null;
     while ((m = re.exec(text)) !== null) {
       const tok = m[0]!;
-      let cls = "text-zinc-100";
+      let cls = "";
       if (tok === "∀" || tok === "∃" || tok === "forall" || tok === "exists") {
-        cls = "text-violet-300 font-semibold";
+        cls = "text-(--hz-accent) font-semibold";
       } else if (tok === "→" || tok === "↔" || tok === "->" || tok === "<->") {
-        cls = "text-cyan-300";
+        cls = "text-(--hz-code-blue)";
       } else if (tok === "∧" || tok === "∨" || tok === "/\\" || tok === "\\/") {
-        cls = "text-emerald-300";
+        cls = "text-(--hz-code-blue)";
       } else if (tok === "¬" || tok === "⊥" || tok === "~" || tok === "Bot" || tok === "False") {
-        cls = "text-rose-300 font-semibold";
+        cls = "text-(--hz-danger) font-semibold";
       } else if (/^[(),.:]$/.test(tok)) {
-        cls = "text-zinc-500";
-      } else if (/^[A-Z]/.test(tok)) {
-        cls = "text-amber-100";
+        cls = "text-(--hz-dim)";
       }
       out.push({ text: tok, cls });
     }
@@ -175,6 +121,12 @@ const FormulaText: React.FC<{ text: string; className?: string }> = ({ text, cla
       ))}
     </span>
   );
+};
+
+/** The zoom at which the tree takes the width of its frame. */
+const fitted = (frame: HTMLElement, tree: HTMLElement, zoom: number): number => {
+  const shown = (tree.getBoundingClientRect().width / Math.max(1, frame.getBoundingClientRect().width)) * frame.clientWidth;
+  return +((frame.clientWidth - 40) / Math.max(1, shown / zoom)).toFixed(2);
 };
 
 type View = "tree" | "story" | "outline" | "rules";
@@ -195,14 +147,12 @@ export const ProofStudioApp: React.FC = () => {
   const [zoom, setZoom] = useState(1);
   const [replayStep, setReplayStep] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
-  const [examplesOpen, setExamplesOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [guide, setGuideState] = useState<boolean>(loadGuide);
   const [helpOpen, setHelpOpenState] = useState<boolean>(loadWelcome);
 
-  // Resizable & collapsible panels + mobile/tablet focused mode
-  const { isMobile, isTouch } = useViewport();
-  const [mobilePane, setMobilePane] = useState<"proof" | "code" | "step">("proof");
+  /** In a narrow window, the one part on screen. */
+  const [pane, setPane] = useState<"code" | "proof" | "step">("proof");
   const [showEditor, setShowEditor] = useState(true);
   const [showInspector, setShowInspector] = useState(true);
   const [editorRatio, setEditorRatio] = useState(37); // percent width on desktop
@@ -230,11 +180,10 @@ export const ProofStudioApp: React.FC = () => {
     }
   };
 
-  const vm = useSubscriptionRef(Effect.map(VmService, (v) => v.stateRef), VM_PLACEHOLDER);
   const toolchain = useSubscriptionRef(Effect.map(ToolchainService, (t) => t.stateRef), TOOLCHAIN_PLACEHOLDER);
   const tool = toolchain.tools?.microml;
   const installing = tool?.status === "installing";
-  const vmReady = vm.phase === "running";
+  const vmReady = useVm((v) => v.phase === "running");
   const { pouleDraft, activeWorkspaceDir } = useWm();
 
   const splitContainerRef = useRef<HTMLDivElement>(null);
@@ -280,7 +229,7 @@ export const ProofStudioApp: React.FC = () => {
       const e = res.left as { _tag?: string; message?: string; stderr?: string };
       setVmError(
         e._tag === "KernelNotRunningError"
-          ? "Linux n'est pas encore démarré — lance la machine virtuelle d'abord."
+          ? "Linux n’est pas encore démarré."
           : e.stderr || e.message || String(e._tag)
       );
       return;
@@ -349,11 +298,8 @@ export const ProofStudioApp: React.FC = () => {
       const c = canvasRef.current;
       const t = treeRef.current;
       if (!c || !t) return;
-      const avail = c.clientWidth - 64;
-      if (t.scrollWidth > avail && avail > 200) {
-        setZoom(Math.max(0.45, Math.min(1, +(avail / t.scrollWidth).toFixed(2))));
-      }
-      c.scrollLeft = Math.max(0, (c.scrollWidth - c.clientWidth) / 2);
+      setZoom((z) => Math.max(0.45, Math.min(1, fitted(c, t, z))));
+      requestAnimationFrame(() => { c.scrollLeft = Math.max(0, (c.scrollWidth - c.clientWidth) / 2); });
     });
     return () => cancelAnimationFrame(raf);
   }, [theorem?.label]);
@@ -447,23 +393,22 @@ export const ProofStudioApp: React.FC = () => {
     if (!ex) return;
     updateSource(ex.source);
     setSelectedLabel(null);
-    setExamplesOpen(false);
     if (vmReady) void check(ex.source);
   };
 
   const saveToWorkspace = async () => {
     const dir = activeWorkspaceDir || "/home/user/workspace";
     const defaultName = `${activeExample?.id || "preuves"}.poule`;
-    const chosen = window.prompt(`Sauvegarder dans ${dir} :`, defaultName);
+    const chosen = await askText({ title: "Enregistrer la preuve", text: `Dans ${dir}`, value: defaultName, action: "Enregistrer" });
     if (!chosen?.trim()) return;
     const full = chosen.startsWith("/") ? chosen.trim() : `${dir}/${chosen.trim()}`.replace(/\/+/g, "/");
     const res = await appRuntime.runPromise(
       Effect.either(Effect.flatMap(GuestFsService, (fs) => fs.writeFileText(full, source)))
     );
     if (res._tag === "Right") {
-      wmStore.pushToast("Preuve sauvegardée", full, "success");
+      wmStore.pushToast("Preuve enregistrée", full, "success");
     } else {
-      wmStore.pushToast("Échec de sauvegarde", res.left.message, "error");
+      wmStore.pushToast("La preuve n’a pas été enregistrée", res.left.message, "error");
     }
   };
 
@@ -474,21 +419,7 @@ export const ProofStudioApp: React.FC = () => {
   const fit = () => {
     const c = canvasRef.current;
     const t = treeRef.current;
-    if (!c || !t) return;
-    const natural = t.scrollWidth / zoom;
-    const next = Math.max(0.35, Math.min(1.5, +((c.clientWidth - 64) / Math.max(1, natural)).toFixed(2)));
-    setZoom(next);
-  };
-
-  const copyLatex = async () => {
-    if (!theorem?.tree) return;
-    try {
-      await navigator.clipboard.writeText(toBussproofs(theorem.tree, theorem.label));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1400);
-    } catch {
-      wmStore.pushToast("Presse-papiers indisponible", "Impossible de copier le code LaTeX.", "error");
-    }
+    if (c && t) setZoom((z) => Math.max(0.35, Math.min(1.5, fitted(c, t, z))));
   };
 
   // Click-and-drag panning on the Gentzen tree canvas
@@ -607,611 +538,249 @@ export const ProofStudioApp: React.FC = () => {
   const inspectorEligible = Boolean(theorem?.ok && view !== "rules" && view !== "story" && selectedNode);
 
   // ---- render ---------------------------------------------------------------
-  return (
-    <div className="flex flex-col w-full h-full bg-[#06070d] text-zinc-200 overflow-hidden select-none">
-      {/* Header */}
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-white/10 bg-gradient-to-r from-violet-600/14 via-[#0a0c15] to-emerald-500/10 shrink-0">
-        <div className="flex items-center gap-2.5 mr-auto min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-emerald-500 flex items-center justify-center shadow-lg shadow-violet-600/25 shrink-0">
-            <Sigma className="w-4 h-4 text-white" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-[13.5px] font-semibold text-white leading-tight">Studio de preuves</span>
-              {result?.installed && !result.outdated && (
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-semibold ${
-                    result.fatal || rejected > 0
-                      ? "bg-rose-500/14 border-rose-400/35 text-rose-200"
-                      : "bg-emerald-500/14 border-emerald-400/35 text-emerald-200"
-                  }`}
-                >
-                  {running ? (
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                  ) : result.fatal || rejected > 0 ? (
-                    <X className="w-3 h-3" />
-                  ) : (
-                    <Check className="w-3 h-3" />
-                  )}
-                  {result.fatal ? "Refusé" : `${proved}/${theorems.length} prouvé${proved > 1 ? "s" : ""}`}
-                  {stale && !running && <span className="font-normal text-zinc-400">· modifié</span>}
-                </span>
-              )}
-            </div>
-            <div className="text-[10.5px] text-zinc-400 truncate">
-              Déduction naturelle · Poule (
-              <button
-                type="button"
-                onClick={() => window.open(MICROML_REPO_URL, "_blank", "noopener")}
-                className="text-violet-300 hover:underline"
-              >
-                coucou747/microML
-              </button>
-              {result?.version ? <span className="font-mono"> · {result.version}</span> : null})
-            </div>
-          </div>
-        </div>
+  const usable = Boolean(result?.installed && !result.outdated);
+  const bad = Boolean(result?.fatal) || rejected > 0;
+  const treeShown = Boolean(usable && theorem?.ok && view === "tree" && !helpOpen);
+  const stepShown = inspectorEligible && !helpOpen;
+  const shownPane = pane === "step" && !stepShown ? "proof" : pane;
+  const jump = () => {
+    if (!theorem?.errorLoc || stale) return;
+    const [a, b] = rangeToOffsets(source, theorem.errorLoc);
+    setPane("code");
+    setShowEditor(true);
+    requestAnimationFrame(() => editorRef.current?.reveal(a, b));
+  };
+  const insert = (snippet: string) => {
+    setPane("code");
+    setShowEditor(true);
+    requestAnimationFrame(() => editorRef.current?.insert(snippet));
+  };
+  const statement = theorem?.ok ? (theorem.formula ?? theorem.tree!.concl) : "";
 
-        {/* Examples dropdown showing active example name */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setExamplesOpen((v) => !v)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.06] border border-white/12 text-[11.5px] text-zinc-100 hover:bg-white/12 transition max-w-[200px]"
-          >
-            <BookOpen className="w-3.5 h-3.5 text-violet-300 shrink-0" />
-            <span className="truncate">{activeExample ? activeExample.title : "Exemples"}</span>
-            <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-          </button>
-          {examplesOpen && (
+  return (
+    <div className="tl hz-app">
+      <div className="tl-bar">
+        <select className="tl-field !w-auto min-w-0 max-w-60" aria-label="Exemples" value={activeExample?.id ?? ""} onChange={(e) => loadExample(e.target.value)}>
+          <option value="" disabled>{activeExample ? "Exemples" : "Ma preuve"}</option>
+          {(Object.keys(POULE_LEVELS) as PouleLevel[]).map((lvl) => (
+            <optgroup key={lvl} label={POULE_LEVELS[lvl]}>
+              {POULE_EXAMPLES.filter((ex) => ex.level === lvl).map((ex) => <option key={ex.id} value={ex.id} title={ex.blurb}>{ex.title}</option>)}
+            </optgroup>
+          ))}
+        </select>
+        <span className="tl-grow tl-row tl-wide" role="status">
+          {usable && (
             <>
-              <button
-                type="button"
-                aria-label="Fermer"
-                onClick={() => setExamplesOpen(false)}
-                className="fixed inset-0 z-20 cursor-default"
-              />
-              <div className="absolute right-0 top-full mt-1.5 w-84 max-h-[70vh] overflow-auto z-30 rounded-2xl bg-[#0f111c]/98 backdrop-blur-xl border border-white/14 shadow-2xl p-2 space-y-2">
-                {(Object.keys(POULE_LEVELS) as PouleLevel[]).map((lvl) => (
-                  <div key={lvl} className="space-y-0.5">
-                    <div className="px-2.5 pt-1 pb-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-violet-300/75">
-                      {POULE_LEVELS[lvl]}
-                    </div>
-                    {POULE_EXAMPLES.filter((ex) => ex.level === lvl).map((ex) => {
-                      const isCur = activeExample?.id === ex.id;
-                      return (
-                        <button
-                          key={ex.id}
-                          type="button"
-                          onClick={() => loadExample(ex.id)}
-                          className={`w-full text-left px-2.5 py-1.5 rounded-xl transition ${
-                            isCur
-                              ? "bg-violet-500/20 border border-violet-400/35"
-                              : "hover:bg-white/8 border border-transparent"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2 text-[12px] font-medium text-white">
-                            <span>{ex.title}</span>
-                            {isCur && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
-                          </div>
-                          <div className="text-[10.5px] text-zinc-400 leading-snug">{ex.blurb}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
+              {running ? <Loader2 size={15} className="tl-spin" /> : bad ? <X size={15} className="tl-bad" /> : <Check size={15} className="tl-ok" />}
+              <span className="tl-muted tl-cut">{result!.fatal ? "Fichier refusé" : `${proved} sur ${theorems.length} prouvé${proved > 1 ? "s" : ""}`}{stale && !running && ", modifié depuis"}</span>
             </>
           )}
-        </div>
-
-        {/* Grouped toggles */}
-        <div className="flex items-center gap-0.5 p-0.5 rounded-xl bg-white/[0.04] border border-white/10">
-          <ToggleButton
-            on={guide}
-            onClick={() => setGuide(!guide)}
-            icon={<GraduationCap className="w-3.5 h-3.5" />}
-            label="Guide"
-            title="Mode Guide : formules lues en français, suggestions d'étapes, erreurs expliquées"
-          />
-          <ToggleButton
-            on={unicode}
-            onClick={() => setUnicode((v) => !v)}
-            icon={<Type className="w-3.5 h-3.5" />}
-            label={unicode ? "∀∧→" : "ASCII"}
-            title="Notation mathématique Unicode ou ASCII"
-          />
-          <ToggleButton
-            on={live}
-            onClick={() => setLive((v) => !v)}
-            icon={<Radio className="w-3.5 h-3.5" />}
-            label="Direct"
-            title="Revérifier automatiquement pendant la frappe"
-          />
-        </div>
-
-        {/* Panel layout toggles */}
-        <div className="flex items-center gap-0.5 p-0.5 rounded-xl bg-white/[0.04] border border-white/10">
-          <IconBtn
-            active={showEditor}
-            onClick={() => setShowEditor((v) => !v)}
-            title={showEditor ? "Masquer l'éditeur (plein écran preuve)" : "Afficher l'éditeur"}
-          >
-            <PanelLeft className="w-3.5 h-3.5" />
-          </IconBtn>
-          <IconBtn
-            active={showInspector && inspectorEligible}
-            onClick={() => setShowInspector((v) => !v)}
-            title={showInspector ? "Masquer le panneau d'étape" : "Afficher le panneau d'étape"}
-          >
-            <PanelRight className="w-3.5 h-3.5" />
-          </IconBtn>
-          <IconBtn active={helpOpen} onClick={() => setHelpOpen(!helpOpen)} title="Comment ça marche ?">
-            <HelpCircle className="w-3.5 h-3.5" />
-          </IconBtn>
-        </div>
-
-        <button
-          type="button"
-          disabled={running || !vmReady}
-          onClick={() => void check(source)}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-violet-500 to-emerald-500 text-white text-[12px] font-semibold shadow-lg shadow-violet-600/25 hover:brightness-110 disabled:opacity-50 transition"
-        >
-          {running ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-          Vérifier
-          <kbd className="hidden sm:inline ml-0.5 px-1 rounded bg-black/25 text-[10px] font-mono">⌘↵</kbd>
+        </span>
+        <span className="flex @max-[760px]/tl:ml-auto">
+          <IconButton className="tl-wide" label={showEditor ? "Masquer le code" : "Afficher le code"} icon={PanelLeft} on={showEditor} onClick={() => setShowEditor((v) => !v)} />
+          <IconButton className="tl-wide" label={showInspector ? "Masquer l’étape" : "Afficher l’étape"} icon={PanelRight} on={showInspector} onClick={() => setShowInspector((v) => !v)} />
+          <Popover label="Options" icon={SlidersHorizontal}>
+            <div className="grid gap-1">
+              <label className="tl-check"><input type="checkbox" checked={guide} onChange={(e) => setGuide(e.target.checked)} /><span>Guide<br /><span className="tl-small">Formules lues en français, conseils, erreurs expliquées</span></span></label>
+              <label className="tl-check"><input type="checkbox" checked={unicode} onChange={(e) => setUnicode(e.target.checked)} /><span>Symboles mathématiques<br /><span className="tl-small">∀ et → plutôt que forall et -&gt;</span></span></label>
+              <label className="tl-check"><input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} /><span>Vérifier pendant la frappe</span></label>
+            </div>
+          </Popover>
+          <IconButton label="Autres actions" icon={Ellipsis} onClick={(e) => setMenu(below(e))} />
+        </span>
+        <button type="button" className="hz-btn hz-btn-primary" title="Ctrl+Entrée" disabled={running || !vmReady} onClick={() => { setPane("proof"); void check(source); }}>
+          {running ? <Loader2 size={15} className="tl-spin" /> : <Check size={15} />}Vérifier
         </button>
       </div>
 
-      {/* Mobile Pane Switcher (100% full-height Code / Preuve / Étape on phones) */}
-      {isMobile && (
-        <div className="flex items-center gap-1 px-2.5 py-1.5 border-b border-white/10 bg-black/40 shrink-0">
-          {(
-            [
-              ["proof", "Preuve"],
-              ["code", "Code"],
-              ...(inspectorEligible ? ([["step", "Étape"]] as const) : []),
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setMobilePane(id)}
-              className={`flex-1 py-1.5 rounded-xl text-xs font-semibold transition active:scale-95 ${
-                mobilePane === id
-                  ? "bg-gradient-to-r from-violet-500/30 to-emerald-500/25 border border-violet-400/40 text-white"
-                  : "bg-white/[0.04] border border-white/8 text-zinc-400"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Main Split Workspace */}
-      <div ref={splitContainerRef} className="flex-1 min-h-0 flex flex-col lg:flex-row relative">
-        {/* Left: Code Editor */}
-        {((isMobile && mobilePane === "code") || (!isMobile && showEditor)) && (
-          <div
-            style={isMobile ? undefined : { flexBasis: `${editorRatio}%` }}
-            className={`${
-              isMobile ? "flex-1" : "lg:shrink-0 h-[38%] lg:h-auto"
-            } min-h-0 flex flex-col border-b lg:border-b-0 border-white/8 bg-[#070910]`}
-          >
-            {/* File subheader */}
-            <div className="flex items-center gap-2 px-3 py-1.5 text-[10.5px] text-zinc-400 border-b border-white/8 bg-black/30 shrink-0">
-              <span className="font-mono text-zinc-200">{activeExample ? `${activeExample.id}.poule` : "preuves.poule"}</span>
-              <span className="text-zinc-600">·</span>
-              <span className="text-zinc-500 truncate">{source.split("\n").length} lignes</span>
-              <button
-                type="button"
-                onClick={() => void saveToWorkspace()}
-                className="ml-auto flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.05] hover:bg-white/12 text-zinc-300 transition"
-                title={`Sauvegarder dans ${activeWorkspaceDir}`}
-              >
-                <Save className="w-3 h-3 text-cyan-400" />
-                Sauver
-              </button>
+      <div
+        ref={splitContainerRef}
+        className="pf"
+        data-pane={shownPane}
+        data-code={showEditor || undefined}
+        data-step={(showInspector && stepShown) || undefined}
+        style={{ "--pf-code": `${editorRatio}%` } as React.CSSProperties}
+      >
+        <section className="pf-code tl-pane" aria-label="Code">
+          <div className="tl-tabs !gap-1 border-b border-(--hz-line) px-2 py-1" role="toolbar" aria-label="Insérer un symbole">
+            {QUICK_SYMBOLS.map((s) => (
+              <button key={s.label} type="button" className="tl-mono min-w-9 rounded-md hover:bg-(--hz-raised)" onClick={() => editorRef.current?.insert(s.insert)} title={s.title} aria-label={s.title}>{s.label}</button>
+            ))}
+          </div>
+          <CodeEditor ref={editorRef} label="Code Poule" value={source} onChange={updateSource} lang="poule" onRun={() => void check(source)} onCursor={onCursor} markers={markers} errorLines={errorLines} />
+          {result?.fatal && !stale && (
+            <div className="max-h-[45%] overflow-auto p-2.5">
+              <Note tone="bad">
+                <strong>Le fichier ne peut pas être vérifié{result.fatal.loc && `, ligne ${result.fatal.loc.line}`}</strong>
+                <pre className="tl-mono whitespace-pre-wrap text-[length:var(--hz-text-s)]">{translateError(result.fatal.message)}</pre>
+                {guide && explainError(result.fatal.message) && <p className="mt-2 text-(--hz-muted)">{explainError(result.fatal.message)}</p>}
+              </Note>
             </div>
+          )}
+        </section>
 
-            {/* Quick-insert logical symbols bar */}
-            <div className="flex items-center gap-1 px-2.5 py-1.5 border-b border-white/6 bg-black/20 overflow-x-auto no-scrollbar shrink-0">
-              <span className="text-[9.5px] uppercase tracking-wider text-zinc-600 mr-1 shrink-0">Insérer</span>
-              {QUICK_SYMBOLS.map((s) => (
-                <button
-                  key={s.label}
-                  type="button"
-                  onClick={() => editorRef.current?.insert(s.insert)}
-                  title={s.title}
-                  className="px-2 py-0.5 rounded-md bg-white/[0.05] hover:bg-violet-500/20 border border-white/8 hover:border-violet-400/35 font-mono text-[11px] text-zinc-200 hover:text-violet-100 shrink-0 transition"
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
+        <div
+          className="pf-split"
+          data-on={isDraggingSplit || undefined}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Largeur du code"
+          aria-valuenow={Math.round(editorRatio)}
+          aria-valuemin={22}
+          aria-valuemax={60}
+          tabIndex={0}
+          onKeyDown={(e) => {
+            const step = e.key === "ArrowRight" ? 3 : e.key === "ArrowLeft" ? -3 : 0;
+            if (step) setEditorRatio((v) => Math.max(22, Math.min(60, v + step)));
+          }}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            setIsDraggingSplit(true);
+          }}
+        />
 
-            <CodeEditor
-              ref={editorRef}
-              value={source}
-              onChange={updateSource}
-              lang="poule"
-              onRun={() => void check(source)}
-              onCursor={onCursor}
-              markers={markers}
-              errorLines={errorLines}
+        <section className="pf-proof tl-pane" aria-label="Preuve">
+          <div className="pf-heads">
+            {theorems.length > 0 && (
+              <div className="tl-tabs grow" role="tablist" aria-label="Théorèmes">
+                {theorems.map((t) => (
+                  <button key={t.label} type="button" role="tab" className="tl-mono" aria-selected={t.label === theorem?.label} title={`${t.ok ? "Prouvé" : "Refusé"}${t.formula ? ` : ${readable(t.formula)}` : ""}`} onClick={() => { setHelpOpen(false); selectTheorem(t); }}>
+                    {t.ok ? <Check size={13} className="tl-ok mr-1 inline" /> : <X size={13} className="tl-bad mr-1 inline" />}{t.name ?? "check"}
+                  </button>
+                ))}
+              </div>
+            )}
+            <Segmented
+              label="Présentation" value={view} onChange={(v) => { setHelpOpen(false); setView(v); }}
+              options={[{ value: "tree", label: "Arbre" }, { value: "story", label: "Récit" }, { value: "outline", label: "Plan" }, { value: "rules", label: "Règles" }]}
             />
-
-            {result?.fatal && !stale && (
-              <div className="shrink-0 m-2 rounded-xl border border-rose-400/35 bg-rose-500/10 px-3 py-2">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-rose-200">
-                  <AlertTriangle className="w-3.5 h-3.5" /> Le fichier ne peut pas être vérifié
-                  {result.fatal.loc && (
-                    <span className="font-mono font-normal text-rose-300/80">ligne {result.fatal.loc.line}</span>
-                  )}
-                </div>
-                <pre className="mt-1 text-[11px] font-mono text-rose-100/90 whitespace-pre-wrap select-text">
-                  {translateError(result.fatal.message)}
-                </pre>
-                {guide && explainError(result.fatal.message) && (
-                  <div className="mt-1.5 flex gap-1.5 text-[11.5px] text-zinc-200 leading-relaxed">
-                    <Lightbulb className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
-                    {explainError(result.fatal.message)}
-                  </div>
-                )}
-              </div>
-            )}
           </div>
-        )}
 
-        {/* Draggable Divider (Desktop & iPad) */}
-        {!isMobile && showEditor && (
+          {treeShown && (
+            <div className="border-b border-(--hz-line) px-3.5 py-2">
+              <div className="tl-mono overflow-x-auto whitespace-nowrap"><FormulaText text={fmt(statement)} /></div>
+              {guide && readable(statement) && <p className="tl-small">{readable(statement)}</p>}
+            </div>
+          )}
+
           <div
-            onPointerDown={(e) => {
-              e.preventDefault();
-              setIsDraggingSplit(true);
-            }}
-            title="Glisser pour redimensionner l'éditeur"
-            className={`hidden lg:flex shrink-0 cursor-col-resize items-center justify-center transition-colors touch-none ${
-              isTouch ? "w-3" : "w-1.5"
-            } ${
-              isDraggingSplit ? "bg-violet-400/50" : "bg-white/[0.04] hover:bg-violet-400/35"
-            }`}
+            ref={canvasRef}
+            tabIndex={0}
+            onKeyDown={onTreeKey}
+            onMouseDown={onCanvasMouseDown}
+            onWheel={onCanvasWheel}
+            onTouchStart={onCanvasTouchStart}
+            onTouchMove={onCanvasTouchMove}
+            onTouchEnd={onCanvasTouchEnd}
+            className="tl-scroll flex flex-col focus-visible:!outline-offset-[-2px]"
+            style={treeShown ? { cursor: isPanning ? "grabbing" : "grab", touchAction: "none", userSelect: "none" } : undefined}
           >
-            <div className="w-0.5 h-10 rounded-full bg-white/25" />
-          </div>
-        )}
-
-        {/* Right: Proof Display Area */}
-        {(!isMobile || mobilePane !== "code") && (
-        <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-          {helpOpen && <HelpCard onClose={() => setHelpOpen(false)} />}
-
-          {/* Theorem Selector Chips + View Switcher */}
-          <div className="flex items-center gap-2 px-3 py-2 border-b border-white/8 bg-black/30 shrink-0">
-            <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              {theorems.map((t) => {
-                const active = t.label === theorem?.label;
-                return (
-                  <button
-                    key={t.label}
-                    type="button"
-                    onClick={() => selectTheorem(t)}
-                    title={`${t.ok ? "Prouvé" : "Refusé"}${t.formula ? ` — ${readable(t.formula)}` : ""}`}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11.5px] font-mono shrink-0 transition ${
-                      active
-                        ? t.ok
-                          ? "bg-emerald-500/18 border-emerald-400/50 text-emerald-100 shadow-sm shadow-emerald-500/15"
-                          : "bg-rose-500/18 border-rose-400/50 text-rose-100 shadow-sm shadow-rose-500/15"
-                        : "bg-white/[0.03] border-white/10 text-zinc-300 hover:bg-white/8 hover:text-white"
-                    }`}
-                  >
-                    {t.ok ? (
-                      <Check className="w-3 h-3 text-emerald-400" />
-                    ) : (
-                      <X className="w-3 h-3 text-rose-400" />
-                    )}
-                    <span>{t.name ?? "check"}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center rounded-xl bg-white/[0.04] border border-white/10 p-0.5 shrink-0">
-              {(
-                [
-                  ["tree", <GitBranch key="t" className="w-3.5 h-3.5" />, "Arbre"],
-                  ["story", <ScrollText key="s" className="w-3.5 h-3.5" />, "Récit"],
-                  ["outline", <ListTree key="o" className="w-3.5 h-3.5" />, "Plan"],
-                  ["rules", <Sigma key="r" className="w-3.5 h-3.5" />, "Règles"],
-                ] as const
-              ).map(([id, icon, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setView(id)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-medium transition ${
-                    view === id
-                      ? "bg-gradient-to-r from-violet-500/30 to-cyan-500/20 text-white border border-violet-400/30 shadow-sm"
-                      : "text-zinc-400 hover:text-zinc-100 hover:bg-white/6 border border-transparent"
-                  }`}
-                >
-                  {icon}
-                  <span className="hidden sm:inline">{label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex-1 min-h-0 flex flex-col xl:flex-row">
-            {/* Proof Stage */}
-            {(!isMobile || mobilePane === "proof") && (
-            <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-              {/* Fixed Theorem Banner above the Tree canvas (never scrolls away or steals space inside the tree) */}
-              {theorem?.ok && view === "tree" && result?.installed && !result.outdated && (
-                <div className="shrink-0 px-4 py-2.5 border-b border-white/8 bg-gradient-to-r from-[#0d101b]/95 via-[#0a0c14]/95 to-[#0b1218]/95">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/18 border border-emerald-400/35 text-[10px] font-semibold uppercase tracking-wider text-emerald-200 shrink-0">
-                        Prouvé
-                      </span>
-                      <span className="font-mono text-[13px] font-medium truncate">
-                        <FormulaText text={fmt(theorem.formula ?? theorem.tree!.concl)} />
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-3 text-[10.5px] text-zinc-400 shrink-0">
-                      <span className="flex items-center gap-1">
-                        <span className="w-2 h-2 rounded-full bg-emerald-400" /> Construire
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <span className="w-2 h-2 rounded-full bg-sky-400" /> Utiliser
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <span className="w-2 h-2 rounded-full bg-violet-400" /> Hypothèse
-                      </span>
-                    </div>
-                  </div>
-                  {guide && readable(theorem.formula ?? theorem.tree!.concl) && (
-                    <div className="mt-1 text-[11.5px] text-zinc-400 italic truncate">
-                      « {readable(theorem.formula ?? theorem.tree!.concl)} »
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Scrollable / Pannable / Pinch-Zoomable Canvas */}
-              <div
-                ref={canvasRef}
-                tabIndex={0}
-                onKeyDown={onTreeKey}
-                onMouseDown={onCanvasMouseDown}
-                onWheel={onCanvasWheel}
-                onTouchStart={onCanvasTouchStart}
-                onTouchMove={onCanvasTouchMove}
-                onTouchEnd={onCanvasTouchEnd}
-                className={`flex-1 min-h-0 overflow-auto outline-none focus-visible:ring-1 focus-visible:ring-violet-400/40 bg-[#06080f] bg-[radial-gradient(circle_at_1px_1px,rgba(255,255,255,0.055)_1px,transparent_0)] [background-size:24px_24px] ${
-                  view === "tree" && theorem?.ok
-                    ? isPanning
-                      ? "cursor-grabbing touch-none"
-                      : "cursor-grab touch-none"
-                    : ""
-                }`}
-              >
-                {!vmReady ? (
-                  <Empty
-                    icon={<Cpu className="w-7 h-7 text-zinc-500" />}
-                    title="Linux n'est pas démarré"
-                    body="Poule tourne dans la machine virtuelle Debian. Démarre-la, et tes preuves seront vérifiées en direct."
-                  />
-                ) : result && !result.installed ? (
-                  <Empty
-                    icon={<Download className="w-7 h-7 text-violet-300" />}
-                    title="Poule n'est pas installé dans cette machine"
-                    body="Il est fourni avec microML dans l'image Debian préinstallée. Tu peux l'installer ici (Debian uniquement)."
-                    action={<InstallButton installing={installing} onClick={install} label="Installer microML + Poule" />}
-                  />
-                ) : result?.outdated ? (
-                  <Empty
-                    icon={<Download className="w-7 h-7 text-amber-300" />}
-                    title="Ce Poule ne sait pas encore vérifier les preuves"
-                    body="Le microML installé est antérieur au vérificateur de preuves. Mets-le à jour vers la version fournie avec unkernelOS."
-                    action={<InstallButton installing={installing} onClick={install} label="Mettre à jour microML" />}
-                  />
-                ) : vmError ? (
-                  <Empty icon={<X className="w-7 h-7 text-rose-400" />} title="Impossible de lancer Poule" body={vmError} />
-                ) : !result ? (
-                  <Empty
-                    icon={<Loader2 className="w-7 h-7 text-violet-300 animate-spin" />}
-                    title="Vérification en cours…"
-                    body="Le vérificateur Poule analyse les dérivations dans Linux."
-                  />
-                ) : view === "rules" ? (
-                  <RulesPanel onInsert={(s) => editorRef.current?.insert(s)} />
-                ) : !theorem ? (
-                  <Empty
-                    icon={<Sigma className="w-7 h-7 text-zinc-500" />}
-                    title="Aucun théorème pour l'instant"
-                    body="Écris « theorem nom : formule = preuve » ou charge un exemple (menu Exemples)."
-                  />
-                ) : !theorem.ok ? (
-                  <RejectedCard
-                    theorem={theorem}
-                    guide={guide}
-                    fmt={fmt}
-                    statement={facts.find((f) => f.kind === "theorem" && f.name === theorem.name)?.statement ?? null}
-                    onInsert={(snippet) => editorRef.current?.insert(snippet)}
-                    onJump={() => {
-                      if (theorem.errorLoc && !stale) {
-                        const [a, b] = rangeToOffsets(source, theorem.errorLoc);
-                        editorRef.current?.reveal(a, b);
-                      }
-                    }}
-                  />
-                ) : view === "story" ? (
-                  <StoryView
-                    theorem={theorem}
-                    source={checkedSource ?? source}
-                    glossarySource={source}
-                    onChangeSource={updateSource}
-                    selectedId={explicitNode?.id ?? null}
-                    onSelect={(id) => {
-                      const n = nodeById.get(id);
-                      if (n) selectNode(n);
-                    }}
-                    onHover={setHoverNodeId}
-                  />
-                ) : view === "outline" ? (
-                  <div className="p-4 max-w-4xl mx-auto">
-                    <OutlineNode
-                      node={theorem.tree!}
-                      depth={0}
-                      guide={guide}
-                      fmt={fmt}
-                      selectedId={selectedNode?.id ?? null}
-                      onSelect={selectNode}
-                      onHover={setHoverNodeId}
-                    />
-                  </div>
-                ) : (
-                  <div className="min-w-full w-max px-10 py-10">
-                    <div
-                      ref={treeRef}
-                      style={{ transform: `scale(${zoom})`, transformOrigin: "top center" }}
-                      className="mx-auto w-fit transition-transform duration-150"
-                    >
-                      <GentzenNode
-                        node={theorem.tree!}
-                        fmt={fmt}
-                        selectedId={selectedNode?.id ?? null}
-                        hoverId={hoverNodeId}
-                        visible={visible}
-                        onSelect={selectNode}
-                        onHover={setHoverNodeId}
-                      />
-                    </div>
-                  </div>
-                )}
+            {helpOpen ? (
+              <Help onClose={() => setHelpOpen(false)} />
+            ) : view === "rules" ? (
+              <RulesPanel onInsert={insert} />
+            ) : !vmReady ? (
+              <Empty title="Linux démarre">Vos preuves seront vérifiées dès que la machine sera prête.</Empty>
+            ) : result && !result.installed ? (
+              <Empty icon={Download} title="Poule n’est pas installé" actions={<InstallButton installing={installing} onClick={install} label="Installer microML + Poule" />}>Le vérificateur de preuves est fourni avec microML.</Empty>
+            ) : result?.outdated ? (
+              <Empty icon={Download} title="Une mise à jour est nécessaire" actions={<InstallButton installing={installing} onClick={install} label="Mettre à jour microML" />}>Le microML installé ne sait pas encore vérifier les preuves.</Empty>
+            ) : vmError ? (
+              <Empty title="Poule n’a pas pu démarrer">{vmError}</Empty>
+            ) : !result ? (
+              <Empty title="Vérification…">Poule relit la preuve dans Linux.</Empty>
+            ) : !theorem ? (
+              <Empty icon={Sigma} title="Aucun théorème">Écrivez « theorem nom : formule = preuve », ou choisissez un exemple en haut.</Empty>
+            ) : !theorem.ok ? (
+              <Rejected theorem={theorem} guide={guide} fmt={fmt} statement={facts.find((f) => f.kind === "theorem" && f.name === theorem.name)?.statement ?? null} onInsert={insert} onJump={jump} />
+            ) : view === "story" ? (
+              <StoryView
+                theorem={theorem}
+                source={checkedSource ?? source}
+                glossarySource={source}
+                onChangeSource={updateSource}
+                selectedId={explicitNode?.id ?? null}
+                onSelect={(id) => {
+                  const n = nodeById.get(id);
+                  if (n) selectNode(n);
+                }}
+                onHover={setHoverNodeId}
+              />
+            ) : view === "outline" ? (
+              <div className="p-3">
+                <OutlineNode node={theorem.tree!} depth={0} guide={guide} fmt={fmt} selectedId={selectedNode?.id ?? null} onSelect={selectNode} onHover={setHoverNodeId} />
               </div>
-
-              {/* Bottom Tree Control Bar */}
-              {theorem?.ok && view === "tree" && result?.installed && !result.outdated && (
-                <div className="shrink-0 flex flex-wrap items-center gap-2 px-3 py-2 border-t border-white/10 bg-[#090b12]/95 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (playing) setPlaying(false);
-                      else {
-                        setReplayStep(-1);
-                        setPlaying(true);
-                      }
-                    }}
-                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/35 text-violet-100 font-medium transition"
-                    title="Rejouer la preuve étape par étape"
-                  >
-                    {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                    Rejouer
-                  </button>
-                  <input
-                    type="range"
-                    min={0}
-                    max={Math.max(0, nodes.length - 1)}
-                    value={replayStep === null ? nodes.length - 1 : Math.max(0, replayStep)}
-                    onChange={(e) => {
-                      setPlaying(false);
-                      const v = Number(e.target.value);
-                      setReplayStep(v >= nodes.length - 1 ? null : v);
-                    }}
-                    className="w-28 sm:w-40 accent-violet-400"
-                  />
-                  <span className="font-mono text-zinc-400">
-                    {replayStep === null ? nodes.length : Math.max(0, replayStep + 1)}/{nodes.length} étapes
-                    <span className="text-zinc-600"> · prof. {theorem.depth}</span>
-                  </span>
-                  {replayStep !== null && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPlaying(false);
-                        setReplayStep(null);
-                      }}
-                      className="p-1 rounded-md hover:bg-white/10 text-zinc-400 hover:text-white"
-                      title="Montrer toute la preuve"
-                    >
-                      <SkipBack className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-
-                  <span className="hidden 2xl:inline-flex items-center gap-1 text-[10px] text-zinc-500 ml-1">
-                    <Move className="w-3 h-3" /> glisser pour déplacer · ⌘+molette zoom
-                  </span>
-
-                  <div className="ml-auto flex items-center gap-1">
-                    <div className="flex items-center rounded-lg bg-white/[0.04] border border-white/10 p-0.5">
-                      <IconBtn
-                        onClick={() => setZoom((z) => Math.max(0.35, +(z - 0.1).toFixed(2)))}
-                        title="Dézoomer"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                      </IconBtn>
-                      <button
-                        type="button"
-                        onClick={() => setZoom(1)}
-                        className="font-mono text-[10.5px] w-11 text-center text-zinc-300 hover:text-white"
-                        title="Réinitialiser à 100%"
-                      >
-                        {Math.round(zoom * 100)}%
-                      </button>
-                      <IconBtn
-                        onClick={() => setZoom((z) => Math.min(1.6, +(z + 0.1).toFixed(2)))}
-                        title="Zoomer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </IconBtn>
-                      <IconBtn onClick={fit} title="Ajuster à la largeur">
-                        <Maximize2 className="w-3.5 h-3.5" />
-                      </IconBtn>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void copyLatex()}
-                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.06] border border-white/10 hover:bg-white/12 text-zinc-200 transition"
-                      title="Copier en LaTeX (bussproofs)"
-                    >
-                      {copied ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      ) : (
-                        <ClipboardCopy className="w-3.5 h-3.5" />
-                      )}
-                      LaTeX
-                    </button>
-                  </div>
+            ) : (
+              <div className="m-auto w-max p-5">
+                <div ref={treeRef} style={{ zoom }} className="w-fit">
+                  <GentzenNode node={theorem.tree!} fmt={fmt} selectedId={selectedNode?.id ?? null} hoverId={hoverNodeId} visible={visible} onSelect={selectNode} onHover={setHoverNodeId} />
                 </div>
-              )}
-            </div>
+              </div>
             )}
+          </div>
 
-            {/* Right: Goal / Step Inspector Panel */}
-            {((isMobile && mobilePane === "step") || (!isMobile && showInspector)) && inspectorEligible && selectedNode && (
-              <GoalPanel
-                node={selectedNode}
-                guide={guide}
-                theorem={theorem!}
-                fmt={fmt}
-                types={types}
-                facts={facts}
-                theorems={theorems}
-                fullHeight={isMobile}
-                onSelect={(n) => {
-                  selectNode(n);
+          {treeShown && (
+            <div className="pf-foot">
+              <IconButton
+                label={playing ? "Mettre en pause" : "Rejouer la preuve étape par étape"} icon={playing ? Pause : Play}
+                onClick={() => {
+                  if (playing) return setPlaying(false);
+                  setReplayStep(-1);
+                  setPlaying(true);
                 }}
               />
-            )}
-          </div>
-        </div>
+              <input
+                className="!w-32" type="range" aria-label="Étape montrée" min={0} max={Math.max(0, nodes.length - 1)}
+                value={replayStep === null ? nodes.length - 1 : Math.max(0, replayStep)}
+                onChange={(e) => {
+                  setPlaying(false);
+                  const v = Number(e.target.value);
+                  setReplayStep(v >= nodes.length - 1 ? null : v);
+                }}
+              />
+              <span className="tl-small tl-num" title={`Profondeur ${theorem!.depth}`}>{replayStep === null ? nodes.length : Math.max(0, replayStep + 1)} sur {nodes.length}</span>
+              {replayStep !== null && <IconButton label="Montrer toute la preuve" icon={SkipBack} onClick={() => { setPlaying(false); setReplayStep(null); }} />}
+              <span className="pf-legend tl-small" aria-hidden>
+                <i data-family="intro" />Construire <i data-family="elim" />Utiliser <i data-family="hyp" />Hypothèse
+              </span>
+              <span className="ml-auto flex items-center">
+                <IconButton label="Réduire" icon={Minus} onClick={() => setZoom((z) => Math.max(0.35, +(z - 0.1).toFixed(2)))} />
+                <button type="button" className="tl-num tl-small min-h-9 w-11 border-0 bg-transparent" title="Revenir à 100 %" onClick={() => setZoom(1)}>{Math.round(zoom * 100)} %</button>
+                <IconButton label="Agrandir" icon={Plus} onClick={() => setZoom((z) => Math.min(1.6, +(z + 0.1).toFixed(2)))} />
+                <IconButton label="Ajuster à la largeur" icon={Maximize2} onClick={fit} />
+                <CopyButton title="Copier en LaTeX (bussproofs)" text={() => toBussproofs(theorem!.tree!, theorem!.label)} />
+              </span>
+            </div>
+          )}
+        </section>
+
+        {stepShown && selectedNode && (
+          <GoalPanel node={selectedNode} guide={guide} theorem={theorem!} fmt={fmt} types={types} facts={facts} theorems={theorems} onSelect={selectNode} />
         )}
       </div>
+
+      <PaneSwitch
+        value={shownPane} onChange={setPane}
+        options={[{ value: "code", label: "Code" }, { value: "proof", label: "Preuve" }, ...(stepShown ? [{ value: "step", label: "Étape" } as const] : [])]}
+      />
+      {menu && (
+        <ActionMenu
+          label="Preuves" at={menu} close={() => setMenu(null)}
+          actions={[
+            { label: "Enregistrer dans un fichier", icon: Save, run: () => void saveToWorkspace() },
+            { label: "Comment ça marche", icon: HelpCircle, run: () => { setPane("proof"); setHelpOpen(true); } },
+            { label: "Voir Poule sur GitHub", icon: ExternalLink, run: () => window.open(MICROML_REPO_URL, "_blank", "noopener") },
+          ]}
+        />
+      )}
     </div>
   );
+};
+
+/** The name of a rule, in the colour of its family. */
+const Rule: React.FC<{ rule: string; arg?: boolean; children?: React.ReactNode }> = ({ rule, arg = true, children }) => {
+  const rv = ruleView(rule);
+  return <span className="pf-rule" data-family={rv.family} title={ruleHelp(rule)}>{rv.label}{arg && rv.arg && ` [${rv.arg}]`}{children}</span>;
 };
 
 // ---------------------------------------------------------------------------
@@ -1226,98 +795,44 @@ const GentzenNode: React.FC<{
   visible: Set<number> | null;
   onSelect: (n: DerivNode) => void;
   onHover: (id: number | null) => void;
-}> = ({ node, fmt, selectedId, hoverId, visible, onSelect, onHover }) => {
+}> = (props) => {
+  const { node, fmt, selectedId, hoverId, visible, onSelect, onHover } = props;
   const rv = ruleView(node.rule);
-  const style = FAMILY_STYLE[rv.family];
+  const hyp = rv.family === "hyp";
   const shown = visible === null || visible.has(node.id);
-  const selected = node.id === selectedId;
-  const hovered = node.id === hoverId;
   const discharged = dischargedBy(node);
   const label = `${rv.label}${rv.arg ? ` [${rv.arg}]` : ""}`;
-  // keep room on the right for the rule badge so siblings never overlap it
-  const labelRoom =
-    rv.family === "hyp"
-      ? 0
-      : 22 + (label.length + (discharged.length ? discharged.join(",").length + 2 : 0)) * 6.4;
-
+  // Room on the right for the name of the rule, so that a sibling never covers it.
+  const labelRoom = 16 + (label.length + (discharged.length ? discharged.join(",").length + 1 : 0)) * 7;
   const conclusion = (
     <button
       type="button"
+      className="pf-node"
+      data-family={rv.family}
+      data-hover={node.id === hoverId || undefined}
+      aria-pressed={node.id === selectedId}
+      style={shown ? undefined : { opacity: 0 }}
+      title={ruleHelp(node.rule)}
       onClick={() => onSelect(node)}
       onMouseEnter={() => onHover(node.id)}
       onMouseLeave={() => onHover(null)}
-      title={ruleHelp(node.rule)}
-      className={`relative px-2.5 py-1 rounded-lg font-mono text-[12.5px] whitespace-nowrap transition-all border ${
-        selected
-          ? "bg-amber-400/18 border-amber-300/75 text-amber-50 shadow-[0_0_20px_rgba(251,191,36,0.2)] scale-[1.02]"
-          : hovered
-            ? "bg-white/12 border-white/25 text-white"
-            : rv.family === "hyp"
-              ? "bg-violet-500/[0.08] border-violet-400/25 border-dashed hover:bg-violet-500/16"
-              : "bg-white/[0.025] border-white/[0.07] hover:bg-white/[0.08] hover:border-white/18"
-      } ${shown ? "" : "opacity-0"}`}
     >
-      {rv.family === "hyp" ? (
-        <>
-          <span className="text-violet-400/90">[</span>
-          <FormulaText text={fmt(node.concl)} />
-          <span className="text-violet-400/90">]</span>
-          <sup className="ml-1 text-[9.5px] text-violet-300 font-semibold">{rv.label}</sup>
-        </>
-      ) : (
-        <FormulaText text={fmt(node.concl)} />
-      )}
+      <FormulaText text={fmt(node.concl)} />
+      {hyp && <sup>{rv.label}</sup>}
     </button>
   );
-
-  if (rv.family === "hyp") {
-    return (
-      <div className={`inline-flex flex-col items-center transition-opacity duration-300 ${shown ? "" : "opacity-20"}`}>
-        {conclusion}
-      </div>
-    );
-  }
-
+  if (hyp) return conclusion;
   return (
     <div className="inline-flex flex-col items-center" style={{ marginRight: labelRoom }}>
       {node.children.length > 0 && (
         <div className="flex items-end gap-7">
-          {node.children.map((c) => (
-            <GentzenNode
-              key={c.id}
-              node={c}
-              fmt={fmt}
-              selectedId={selectedId}
-              hoverId={hoverId}
-              visible={visible}
-              onSelect={onSelect}
-              onHover={onHover}
-            />
-          ))}
+          {node.children.map((c) => <GentzenNode key={c.id} {...props} node={c} />)}
         </div>
       )}
-      <div
-        className={`relative self-stretch flex items-center my-1.5 transition-opacity duration-300 ${
-          shown ? "" : "opacity-0"
-        }`}
-      >
-        <div
-          className={`flex-1 h-[2px] rounded-full ${
-            selected ? "bg-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.7)]" : style.bar
-          }`}
-        />
-        <span
-          title={ruleHelp(node.rule)}
-          className={`absolute left-full ml-2 whitespace-nowrap px-1.5 py-0.5 rounded-md border text-[10px] font-semibold cursor-help backdrop-blur-sm ${style.chip}`}
-        >
-          {rv.label}
-          {rv.arg && <span className="font-mono font-normal opacity-80"> [{rv.arg}]</span>}
-          {discharged.length > 0 && (
-            <sup className="ml-0.5 text-[9px] text-violet-200">{discharged.join(",")}</sup>
-          )}
-        </span>
+      <div className="pf-line" data-family={rv.family} data-on={node.id === selectedId || undefined} style={shown ? undefined : { opacity: 0 }}>
+        <Rule rule={node.rule}>{discharged.length > 0 && <sup>{discharged.join(",")}</sup>}</Rule>
       </div>
-      <div className={`transition-opacity duration-300 ${shown ? "" : "opacity-20"}`}>{conclusion}</div>
+      {conclusion}
     </div>
   );
 };
@@ -1334,72 +849,31 @@ const OutlineNode: React.FC<{
   selectedId: number | null;
   onSelect: (n: DerivNode) => void;
   onHover: (id: number | null) => void;
-}> = ({ node, depth, guide, fmt, selectedId, onSelect, onHover }) => {
-  const rv = ruleView(node.rule);
+}> = (props) => {
+  const { node, depth, guide, fmt, selectedId, onSelect, onHover } = props;
   const active = node.id === selectedId;
   return (
-    <div>
+    <div className={depth ? "ml-2 border-l border-(--hz-line) pl-2 @min-[760px]/tl:ml-3 @min-[760px]/tl:pl-3" : ""}>
       <button
         type="button"
+        className="pf-row"
+        aria-pressed={active}
         onClick={() => onSelect(node)}
         onMouseEnter={() => onHover(node.id)}
         onMouseLeave={() => onHover(null)}
-        style={{ paddingLeft: depth * 20 + 10 }}
-        className={`relative w-full flex flex-col gap-0.5 pr-3 py-1.5 my-0.5 rounded-xl text-left border transition ${
-          active
-            ? "bg-amber-400/14 border-amber-300/50 shadow-sm"
-            : "border-transparent hover:bg-white/[0.045]"
-        }`}
       >
-        {depth > 0 && (
-          <span
-            className="absolute top-1 bottom-1 border-l border-white/12"
-            style={{ left: depth * 20 - 4 }}
-          />
-        )}
-        <div className="flex items-center gap-2 min-w-0">
-          <span
-            className={`shrink-0 min-w-[2.7rem] text-center px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${FAMILY_STYLE[rv.family].chip}`}
-          >
-            {rv.label}
-          </span>
-          <span className="font-mono text-[12.5px] truncate">
-            <FormulaText text={fmt(node.concl)} />
-          </span>
-          {rv.arg && <span className="shrink-0 font-mono text-[10.5px] text-zinc-500">[{rv.arg}]</span>}
-          {node.intro.map((i) => (
-            <span
-              key={i}
-              className="shrink-0 px-1.5 py-0.5 rounded-md bg-violet-500/15 border border-violet-400/25 text-violet-200 text-[10px] font-mono"
-            >
-              +{i.split(" : ")[0]}
-            </span>
-          ))}
-        </div>
-        {guide && active && readable(node.concl) && (
-          <div className="pl-12 text-[11px] text-zinc-400 italic truncate">
-            « {readable(node.concl)} »
-          </div>
-        )}
+        <Rule rule={node.rule} />
+        <span className="tl-mono min-w-0 [overflow-wrap:anywhere]"><FormulaText text={fmt(node.concl)} /></span>
+        {node.intro.map((i) => <span key={i} className="tl-small tl-mono" title="Nouvelle hypothèse">+{i.split(" : ")[0]}</span>)}
+        {guide && active && readable(node.concl) && <span className="tl-small basis-full">{readable(node.concl)}</span>}
       </button>
-      {node.children.map((c) => (
-        <OutlineNode
-          key={c.id}
-          node={c}
-          depth={depth + 1}
-          guide={guide}
-          fmt={fmt}
-          selectedId={selectedId}
-          onSelect={onSelect}
-          onHover={onHover}
-        />
-      ))}
+      {node.children.map((c) => <OutlineNode key={c.id} {...props} node={c} depth={depth + 1} />)}
     </div>
   );
 };
 
 // ---------------------------------------------------------------------------
-// Goal panel (context ⊢ goal)
+// The selected step: what is known, what is to prove
 // ---------------------------------------------------------------------------
 
 const GoalPanel: React.FC<{
@@ -1410,14 +884,11 @@ const GoalPanel: React.FC<{
   types: Set<string>;
   facts: ReturnType<typeof globalFacts>;
   theorems: readonly PouleTheorem[];
-  fullHeight?: boolean;
   onSelect: (n: DerivNode) => void;
-}> = ({ node, guide, theorem, fmt, types, facts, theorems, fullHeight = false, onSelect }) => {
+}> = ({ node, guide, theorem, fmt, types, facts, theorems, onSelect }) => {
   const { vars, hyps } = contextOf(node, types);
-  const rv = ruleView(node.rule);
-  const [showGlobals, setShowGlobals] = useState(false);
 
-  // Interactive breadcrumb from conclusion up to current node
+  // From the conclusion up to this step
   const trail = useMemo(() => {
     const chain: DerivNode[] = [];
     let cur: DerivNode | null = node;
@@ -1430,340 +901,126 @@ const GoalPanel: React.FC<{
 
   const idx = facts.findIndex((f) => f.kind === "theorem" && f.name === theorem.name);
   const proved = new Set(theorems.filter((t) => t.ok && t.name).map((t) => t.name!));
-  const globals = (idx < 0 ? facts : facts.slice(0, idx)).filter(
-    (f) => f.kind === "axiom" || proved.has(f.name)
-  );
+  const globals = (idx < 0 ? facts : facts.slice(0, idx)).filter((f) => f.kind === "axiom" || proved.has(f.name));
   const split = (s: string) => [s.slice(0, s.indexOf(" : ")), s.slice(s.indexOf(" : ") + 3)] as const;
 
   return (
-    <div
-      className={`${
-        fullHeight ? "flex-1 min-h-0" : "xl:w-[330px] h-64 xl:h-auto shrink-0 border-t xl:border-t-0 xl:border-l border-white/10"
-      } bg-[#090b13] overflow-auto select-text`}
-    >
-      {/* Header + Breadcrumb */}
-      <div className="px-3.5 py-2.5 border-b border-white/8 bg-black/25 space-y-1.5">
-        <div className="flex items-center gap-2">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-            Étape sélectionnée
-          </span>
-          <span
-            className={`ml-auto px-2 py-0.5 rounded-md border text-[10px] font-semibold ${FAMILY_STYLE[rv.family].chip}`}
-          >
-            {rv.label}
-            {rv.arg ? ` [${rv.arg}]` : ""}
-          </span>
-        </div>
-        <div className="text-[12px] font-medium text-zinc-100">{ruleName(node.rule)}</div>
+    <aside className="pf-step" aria-label="Étape choisie">
+      <section>
+        <h3>{ruleName(node.rule)}</h3>
+        {guide && <p className="tl-muted">{ruleHelp(node.rule).replace(`${ruleName(node.rule)} — `, "")}</p>}
         {trail.length > 1 && (
-          <div className="flex items-center gap-0.5 flex-wrap pt-0.5">
-            {trail.map((step, i) => {
-              const sRv = ruleView(step.rule);
-              const isLast = i === trail.length - 1;
-              return (
-                <React.Fragment key={step.id}>
-                  {i > 0 && <ChevronRight className="w-3 h-3 text-zinc-600 shrink-0" />}
-                  <button
-                    type="button"
-                    onClick={() => onSelect(step)}
-                    className={`px-1.5 py-0.5 rounded text-[9.5px] font-mono transition ${
-                      isLast
-                        ? "bg-amber-400/20 text-amber-200 font-semibold"
-                        : "bg-white/[0.04] text-zinc-400 hover:bg-white/10 hover:text-white"
-                    }`}
-                  >
-                    {sRv.label}
-                  </button>
-                </React.Fragment>
-              );
-            })}
-          </div>
+          <nav className="flex flex-wrap items-center" aria-label="Chemin depuis la conclusion">
+            {trail.map((step, i) => (
+              <React.Fragment key={step.id}>
+                {i > 0 && <ChevronRight size={13} className="tl-dim" aria-hidden />}
+                <button type="button" className="pf-crumb" aria-current={i === trail.length - 1 || undefined} title={ruleName(step.rule)} onClick={() => onSelect(step)}>{ruleView(step.rule).label}</button>
+              </React.Fragment>
+            ))}
+          </nav>
         )}
-      </div>
+      </section>
 
-      {/* Context (Hypotheses) */}
-      <Section title="Contexte (Ce que tu sais)">
-        {vars.length === 0 && hyps.length === 0 && (
-          <div className="text-zinc-500 text-[11px] italic">Aucune hypothèse locale à cette étape.</div>
-        )}
-        <div className="space-y-1">
+      <section>
+        <h3>Ce que l’on sait</h3>
+        {vars.length === 0 && hyps.length === 0 && <p className="tl-small">Aucune hypothèse à cette étape.</p>}
+        <ul className="tl-mono grid gap-1">
           {vars.map((v) => {
             const [n, t] = split(v);
-            return (
-              <div
-                key={v}
-                className="flex items-baseline gap-2 px-2 py-1 rounded-lg bg-cyan-500/[0.06] border border-cyan-400/15 font-mono text-[11.5px]"
-                title={`${n} est un objet quelconque de type ${t}`}
-              >
-                <span className="text-cyan-300 font-semibold">{n}</span>
-                <span className="text-zinc-500">:</span>
-                <span className="text-cyan-100/90">{t}</span>
-                {guide && <span className="ml-auto font-sans text-[9.5px] text-cyan-300/60">objet</span>}
-              </div>
-            );
+            return <li key={v} title={`${n} est un objet quelconque de type ${t}`}><span className="text-(--hz-code-blue)">{n}</span> <span className="tl-dim">:</span> {t}</li>;
           })}
           {hyps.map((h) => {
             const [n, f] = split(h);
-            return (
-              <div
-                key={h}
-                className="flex items-baseline gap-2 px-2 py-1 rounded-lg bg-violet-500/[0.07] border border-violet-400/18 font-mono text-[11.5px]"
-                title={readable(f)}
-              >
-                <span className="text-violet-300 font-semibold shrink-0">{n}</span>
-                <span className="text-zinc-500">:</span>
-                <span className="break-words min-w-0">
-                  <FormulaText text={fmt(f)} />
-                </span>
-                {guide && (
-                  <span className="ml-auto font-sans text-[9.5px] text-violet-300/60 shrink-0">supposé</span>
-                )}
-              </div>
-            );
+            return <li key={h} title={readable(f)}><span className="text-(--hz-accent)">{n}</span> <span className="tl-dim">:</span> <FormulaText text={fmt(f)} /></li>;
           })}
-        </div>
+        </ul>
         {globals.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setShowGlobals((v) => !v)}
-            className="mt-1 text-[10.5px] text-zinc-400 hover:text-zinc-200 transition"
-          >
-            {showGlobals ? "▾" : "▸"} {globals.length} axiome{globals.length > 1 ? "s" : ""} / théorème
-            {globals.length > 1 ? "s" : ""} disponible{globals.length > 1 ? "s" : ""}
-          </button>
+          <details>
+            <summary>{globals.length} axiome{globals.length > 1 ? "s" : ""} ou théorème{globals.length > 1 ? "s" : ""} utilisable{globals.length > 1 ? "s" : ""}</summary>
+            <ul className="tl-mono mt-1.5 grid gap-1">
+              {globals.map((g) => <li key={g.name} title={readable(g.statement)}><span className={g.kind === "axiom" ? "tl-warn" : "tl-ok"}>{g.name}</span> <span className="tl-dim">:</span> <FormulaText text={fmt(g.statement)} /></li>)}
+            </ul>
+          </details>
         )}
-        {showGlobals && (
-          <div className="space-y-1 pt-1">
-            {globals.map((g) => (
-              <div
-                key={g.name}
-                className="flex gap-2 px-2 py-1 rounded-lg bg-white/[0.025] font-mono text-[11px]"
-                title={readable(g.statement)}
-              >
-                <span className={g.kind === "axiom" ? "text-amber-300 shrink-0" : "text-emerald-300 shrink-0"}>
-                  {g.name}
-                </span>
-                <span className="text-zinc-500">:</span>
-                <span className="break-words min-w-0">
-                  <FormulaText text={fmt(g.statement)} />
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </Section>
+      </section>
 
-      {/* Sequent Turnstile Bar */}
-      <div className="mx-3.5 my-1 flex items-center gap-2">
-        <span className="font-mono text-sm font-bold text-violet-300">⊢</span>
-        <div className="flex-1 h-[1.5px] bg-gradient-to-r from-violet-400/70 via-cyan-400/40 to-transparent" />
-      </div>
+      <section>
+        <h3>À prouver</h3>
+        <p className="tl-out">{<FormulaText text={fmt(node.concl)} />}</p>
+        {guide && readable(node.concl) && <p className="tl-muted">{readable(node.concl)}</p>}
+      </section>
 
-      {/* Goal */}
-      <Section title="But à prouver">
-        <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/12 font-mono text-[13px] leading-relaxed break-words">
-          <FormulaText text={fmt(node.concl)} />
-        </div>
-        {guide && readable(node.concl) && (
-          <div className="text-[11.5px] text-zinc-300/85 italic leading-relaxed px-0.5">
-            « {readable(node.concl)} »
-          </div>
-        )}
-      </Section>
-
-      {/* Explanation */}
-      {guide && (
-        <div className="mx-3.5 mb-3 rounded-xl border border-amber-300/25 bg-amber-300/[0.06] px-3 py-2.5 text-[11.5px] text-zinc-200 leading-relaxed">
-          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-amber-200/90 mb-1">
-            <GraduationCap className="w-3.5 h-3.5" /> Comment c'est justifié
-          </div>
-          {ruleHelp(node.rule)}
-        </div>
+      {(node.children.length > 0 || node.parent) && (
+        <section>
+          {node.children.length > 0 && <h3>Obtenu à partir de</h3>}
+          {node.children.map((c) => (
+            <button key={c.id} type="button" className="pf-row" onClick={() => onSelect(c)}><Rule rule={c.rule} arg={false} /><span className="tl-mono tl-cut tl-grow text-left"><FormulaText text={fmt(c.concl)} /></span></button>
+          ))}
+          {node.parent && <button type="button" className="pf-row" onClick={() => onSelect(node.parent!)}><span className="tl-small">Sert ensuite à :</span> {ruleName(node.parent.rule)}</button>}
+        </section>
       )}
-
-      {/* Premises */}
-      {node.children.length > 0 && (
-        <Section title="Obtenu à partir de">
-          <div className="space-y-1">
-            {node.children.map((c) => {
-              const cRv = ruleView(c.rule);
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => onSelect(c)}
-                  title={ruleName(c.rule)}
-                  className="w-full text-left flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white/[0.03] hover:bg-white/10 border border-white/6 transition"
-                >
-                  <span
-                    className={`px-1.5 py-0.5 rounded border text-[9.5px] font-semibold shrink-0 ${FAMILY_STYLE[cRv.family].chip}`}
-                  >
-                    {cRv.label}
-                  </span>
-                  <span className="font-mono text-[11.5px] truncate">
-                    <FormulaText text={fmt(c.concl)} />
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </Section>
-      )}
-      {node.parent && (
-        <div className="px-3.5 pb-3.5">
-          <button
-            type="button"
-            onClick={() => onSelect(node.parent!)}
-            className="w-full text-left px-2.5 py-1.5 rounded-xl bg-white/[0.02] hover:bg-white/8 border border-white/6 text-[11px] text-zinc-400 hover:text-white transition"
-          >
-            ↓ sert ensuite à : <span className="text-zinc-200">{ruleName(node.parent.rule)}</span>
-          </button>
-        </div>
-      )}
-    </div>
+    </aside>
   );
 };
-
-const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
-  <div className="px-3.5 py-2 space-y-1.5">
-    <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{title}</div>
-    {children}
-  </div>
-);
 
 const readable = (f: string) => {
   const ast = parseFormula(f);
   return ast ? describeFormula(ast) : "";
 };
 
-const HelpCard: React.FC<{ onClose: () => void }> = ({ onClose }) => (
-  <div className="shrink-0 m-2.5 rounded-2xl border border-violet-400/30 bg-gradient-to-br from-violet-500/[0.1] via-[#0c0e18]/95 to-emerald-500/[0.07] p-3.5 shadow-xl">
-    <div className="flex items-start gap-2.5">
-      <HelpCircle className="w-4 h-4 text-violet-300 mt-0.5 shrink-0" />
-      <div className="flex-1 min-w-0">
-        <div className="text-[13px] font-semibold text-white">Comment ça marche ?</div>
-        <ol className="mt-2 grid grid-cols-1 md:grid-cols-3 gap-2 text-[11.5px] text-zinc-300 leading-relaxed">
-          <li className="rounded-xl bg-black/30 border border-white/8 px-3 py-2">
-            <span className="text-violet-300 font-semibold">1. Énonce.</span> À gauche, écris ce que tu veux prouver :{" "}
-            <code className="font-mono text-emerald-200">theorem nom : formule = preuve</code>
-          </li>
-          <li className="rounded-xl bg-black/30 border border-white/8 px-3 py-2">
-            <span className="text-cyan-300 font-semibold">2. Prouve.</span> Utilise les règles (onglet <b>Règles</b>) ou la
-            barre d'insertion rapide. Le mode <b>Guide</b> propose la prochaine étape.
-          </li>
-          <li className="rounded-xl bg-black/30 border border-white/8 px-3 py-2">
-            <span className="text-emerald-300 font-semibold">3. Explore.</span> L'<b>Arbre</b> se déplace à la souris,
-            le <b>Récit</b> raconte la preuve en français, et chaque clic suit le code.
-          </li>
-        </ol>
-        <div className="mt-2.5 flex flex-wrap gap-1.5">
-          {POULE_SYMBOLS.map((sy) => (
-            <span
-              key={sy.sym}
-              className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-black/30 border border-white/8 text-[11px]"
-              title={`s'écrit ${sy.ascii}`}
-            >
-              <span className="font-mono text-[13px] text-violet-200">{sy.sym}</span>
-              <span className="text-zinc-300">{sy.reading}</span>
-              <code className="font-mono text-[10px] text-zinc-500">{sy.ascii}</code>
-            </span>
-          ))}
-        </div>
-      </div>
-      <button
-        type="button"
-        onClick={onClose}
-        title="Fermer"
-        className="p-1 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white"
-      >
-        <X className="w-4 h-4" />
-      </button>
-    </div>
+const Help: React.FC<{ onClose: () => void }> = ({ onClose }) => (
+  <div className="tl-page !max-w-2xl">
+    <section className="tl-section">
+      <h2>Une preuve, vérifiée ligne par ligne</h2>
+      <ol className="grid list-decimal gap-2 pl-5 text-(--hz-muted)">
+        <li>Dans le code, énoncez ce que vous voulez prouver : <code className="text-(--hz-ink)">theorem nom : formule = preuve</code></li>
+        <li>Construisez la preuve avec les règles. L’onglet Règles donne un modèle pour chacune, et le guide propose la prochaine étape.</li>
+        <li>Lisez le résultat : l’arbre montre chaque étape, le récit la raconte en français. Un clic retrouve l’étape dans le code.</li>
+      </ol>
+    </section>
+    <section className="tl-section">
+      <h3>Les symboles</h3>
+      <ul className="tl-form-2 !gap-x-6 !gap-y-1">
+        {POULE_SYMBOLS.map((sy) => (
+          <li key={sy.sym} className="tl-row"><span className="tl-mono w-6 text-(--hz-accent)">{sy.sym}</span><span className="tl-grow">{sy.reading}</span><code className="tl-dim">{sy.ascii}</code></li>
+        ))}
+      </ul>
+    </section>
+    <div><button type="button" className="hz-btn" onClick={onClose}>Voir la preuve</button></div>
   </div>
 );
 
 // ---------------------------------------------------------------------------
-// Rules palette (with Intro / Elim filter)
+// The rules, with a snippet for each
 // ---------------------------------------------------------------------------
 
 const RulesPanel: React.FC<{ onInsert: (snippet: string) => void }> = ({ onInsert }) => {
-  const [familyFilter, setFamilyFilter] = useState<"all" | "intro" | "elim">("all");
-  const filtered = POULE_RULES.filter((r) => {
-    if (familyFilter === "all") return true;
-    const isIntro = r.rule.endsWith("I") || r.rule === "Ax" || r.rule === "Refl";
-    return familyFilter === "intro" ? isIntro : !isIntro;
-  });
-
+  const [family, setFamily] = useState<"all" | "intro" | "elim">("all");
+  const isIntro = (rule: string) => rule.endsWith("I") || rule === "Ax" || rule === "Refl";
   return (
-    <div className="p-4 space-y-3 max-w-5xl mx-auto">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-xs text-zinc-400">
-          Clique <b className="text-zinc-200">Insérer</b> pour coller le modèle de règle directement à la position du curseur.
-        </div>
-        <div className="flex items-center gap-1 rounded-xl bg-white/[0.04] border border-white/10 p-0.5 text-[11px]">
-          {(
-            [
-              ["all", "Toutes"],
-              ["intro", "Construire (Intro)"],
-              ["elim", "Utiliser (Élim)"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setFamilyFilter(id)}
-              className={`px-2.5 py-1 rounded-lg transition ${
-                familyFilter === id ? "bg-white/14 text-white" : "text-zinc-400 hover:text-white"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+    <div className="tl-page !gap-3">
+      <div className="tl-between">
+        <p className="tl-small">« Insérer » place le modèle là où se trouve le curseur dans le code.</p>
+        <Segmented label="Famille" value={family} onChange={setFamily} options={[{ value: "all", label: "Toutes" }, { value: "intro", label: "Construire" }, { value: "elim", label: "Utiliser" }]} />
       </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-2.5">
-        {filtered.map((r) => {
-          const isIntro = r.rule.endsWith("I") || r.rule === "Ax" || r.rule === "Refl";
-          const tone = isIntro ? FAMILY_STYLE.intro : FAMILY_STYLE.elim;
-          return (
-            <div
-              key={r.rule}
-              className={`rounded-2xl border bg-white/[0.03] hover:bg-white/[0.05] p-3.5 flex flex-col gap-2 transition ${tone.glow}`}
-            >
-              <div className="flex items-center gap-2">
-                <span className={`px-2 py-0.5 rounded-lg border text-[13px] font-semibold font-mono ${tone.chip}`}>
-                  {r.rule}
-                </span>
-                <span className="text-[12.5px] font-medium text-white truncate">{r.name}</span>
-                <button
-                  type="button"
-                  onClick={() => onInsert(r.snippet)}
-                  className="ml-auto px-2.5 py-0.5 rounded-lg bg-violet-500/20 border border-violet-400/35 text-[10.5px] font-medium text-violet-100 hover:bg-violet-500/35 transition shrink-0"
-                >
-                  Insérer
-                </button>
-              </div>
-              <code className="text-[11.5px] font-mono text-emerald-200 bg-black/40 border border-white/6 rounded-xl px-2.5 py-1.5 whitespace-pre-wrap select-text">
-                {r.syntax}
-              </code>
-              <div className="text-[11px] text-zinc-400 leading-snug">
-                prouve <FormulaText text={r.proves} className="font-mono" /> · à partir de{" "}
-                <span className="text-zinc-300">{r.from}</span>
-              </div>
+      <ul className="tl-list tl-lines">
+        {POULE_RULES.filter((r) => family === "all" || (family === "intro") === isIntro(r.rule)).map((r) => (
+          <li key={r.rule} className="!items-start !gap-3 py-3">
+            <span className="pf-rule w-12 shrink-0" data-family={isIntro(r.rule) ? "intro" : "elim"}>{r.rule}</span>
+            <div className="tl-grow grid gap-1">
+              <strong className="font-medium">{r.name}</strong>
+              <code className="whitespace-pre-wrap text-(--hz-muted)">{r.syntax}</code>
+              <span className="tl-small">prouve <FormulaText text={r.proves} className="tl-mono" />, à partir de {r.from}</span>
             </div>
-          );
-        })}
-      </div>
+            <button type="button" className="hz-btn" onClick={() => onInsert(r.snippet)}>Insérer</button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 };
 
-// ---------------------------------------------------------------------------
-// Small pieces
-// ---------------------------------------------------------------------------
-
-const RejectedCard: React.FC<{
+const Rejected: React.FC<{
   theorem: PouleTheorem;
   guide: boolean;
   fmt: (f: string) => string;
@@ -1771,175 +1028,46 @@ const RejectedCard: React.FC<{
   onInsert: (snippet: string) => void;
   onJump: () => void;
 }> = ({ theorem, guide, fmt, statement, onInsert, onJump }) => {
-  const hint = guide ? explainError(theorem.message ?? "") : "";
+  const message = theorem.message ?? "";
+  const hint = guide ? explainError(message) : "";
   const goal = statement && parseFormula(statement) ? statement : null;
   const steps = guide && goal ? suggestSteps(goal, []) : [];
   return (
-    <div className="min-h-full flex items-center justify-center p-6 select-text">
-      <div className="max-w-xl w-full space-y-3">
-        <div className="rounded-2xl border border-rose-400/35 bg-gradient-to-b from-rose-500/[0.1] to-rose-950/[0.15] p-4 shadow-xl">
-          <div className="flex items-center gap-2 text-rose-200 text-[13.5px] font-semibold">
-            <X className="w-4 h-4" />{" "}
-            {theorem.name ? `Le théorème « ${theorem.name} » est refusé` : "Ce check est refusé"}
-          </div>
-          <pre className="mt-2 p-2.5 rounded-xl bg-black/35 border border-rose-400/15 text-[12px] font-mono text-rose-50/90 whitespace-pre-wrap leading-relaxed">
-            {translateError(theorem.message ?? "")}
-          </pre>
-          {hint && (
-            <div className="mt-3 flex gap-2 rounded-xl bg-black/30 border border-amber-400/20 px-3 py-2.5 text-[12px] text-zinc-200 leading-relaxed">
-              <Lightbulb className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-              <span>
-                <b className="text-amber-200">Pourquoi ? </b>
-                {hint}
-              </span>
-            </div>
-          )}
-          {theorem.errorLoc && (
-            <button
-              type="button"
-              onClick={onJump}
-              className="mt-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-[11.5px] text-rose-100 transition"
-            >
-              <ExternalLink className="w-3.5 h-3.5" /> Aller à la ligne {theorem.errorLoc.line}, colonne{" "}
-              {theorem.errorLoc.col}
-            </button>
-          )}
-          {translateError(theorem.message ?? "") !== theorem.message && (
-            <details className="mt-2.5 text-[10.5px] text-zinc-500">
-              <summary className="cursor-pointer hover:text-zinc-300">Message original du vérificateur</summary>
-              <pre className="mt-1 font-mono whitespace-pre-wrap">{theorem.message}</pre>
-            </details>
-          )}
-        </div>
-        {guide && goal && (
-          <div className="rounded-2xl border border-white/12 bg-white/[0.03] p-4 space-y-2">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-              L'énoncé à prouver
-            </div>
-            <div className="font-mono text-[13.5px]">
-              <FormulaText text={fmt(goal)} />
-            </div>
-            <div className="text-[12px] text-zinc-400 italic">« {describeFormula(parseFormula(goal)!)} »</div>
-            {steps.length > 0 && (
-              <div className="pt-2 border-t border-white/8">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">
-                  Par où commencer
-                </div>
-                <Suggestions steps={steps} onInsert={onInsert} />
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+    <div className="tl-page !max-w-2xl">
+      <section className="tl-section">
+        <h2>{theorem.name ? `« ${theorem.name} » n’est pas prouvé` : "Cette vérification est refusée"}</h2>
+        <pre className="tl-out">{translateError(message)}</pre>
+        {hint && <p className="tl-muted">{hint}</p>}
+        {theorem.errorLoc && <div><button type="button" className="hz-btn" onClick={onJump}>Aller à la ligne {theorem.errorLoc.line}</button></div>}
+        {translateError(message) !== message && <details><summary>Message d’origine</summary><pre className="tl-out mt-2">{message}</pre></details>}
+      </section>
+      {guide && goal && (
+        <section className="tl-section">
+          <h3>À prouver</h3>
+          <p className="tl-out"><FormulaText text={fmt(goal)} /></p>
+          <p className="tl-muted">{describeFormula(parseFormula(goal)!)}</p>
+        </section>
+      )}
+      {steps.length > 0 && (
+        <section className="tl-section">
+          <h3>Par où commencer</h3>
+          <ul className="tl-list tl-lines">
+            {steps.map((st, i) => (
+              <li key={i} className="!items-start !gap-3 py-2.5">
+                <span className="pf-rule w-10 shrink-0" data-family="intro">{st.rule}</span>
+                <span className="tl-grow">{st.text}{st.snippet && <code className="mt-1 block whitespace-pre-wrap text-(--hz-muted)">{st.snippet}</code>}</span>
+                {st.snippet && <button type="button" className="hz-btn" onClick={() => onInsert(st.snippet!)}>Insérer</button>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 };
 
-const Suggestions: React.FC<{ steps: ReturnType<typeof suggestSteps>; onInsert?: (s: string) => void }> = ({
-  steps,
-  onInsert,
-}) => (
-  <div className="space-y-2">
-    {steps.map((st, i) => (
-      <div
-        key={i}
-        className="flex items-start gap-2 p-2 rounded-xl bg-black/25 border border-white/6 text-[11.5px] text-zinc-300"
-      >
-        <span className="shrink-0 px-1.5 py-0.5 rounded-md border border-emerald-400/35 bg-emerald-500/15 text-emerald-200 text-[10px] font-semibold font-mono">
-          {st.rule}
-        </span>
-        <span className="flex-1 leading-relaxed">
-          {st.text}
-          {st.snippet && (
-            <code className="ml-1.5 px-1.5 py-0.5 rounded bg-black/45 text-emerald-200 font-mono text-[11px] whitespace-pre-wrap">
-              {st.snippet}
-            </code>
-          )}
-        </span>
-        {st.snippet && onInsert && (
-          <button
-            type="button"
-            onClick={() => onInsert(st.snippet!)}
-            className="shrink-0 px-2 py-0.5 rounded-lg bg-violet-500/20 border border-violet-400/35 text-[10.5px] font-medium text-violet-100 hover:bg-violet-500/35 transition"
-          >
-            Insérer
-          </button>
-        )}
-      </div>
-    ))}
-  </div>
-);
-
-const Empty: React.FC<{ icon: React.ReactNode; title: string; body: string; action?: React.ReactNode }> = ({
-  icon,
-  title,
-  body,
-  action,
-}) => (
-  <div className="h-full flex flex-col items-center justify-center text-center px-6 py-10">
-    <div className="w-12 h-12 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-center">
-      {icon}
-    </div>
-    <div className="mt-3 text-[13.5px] font-semibold text-zinc-100">{title}</div>
-    <div className="mt-1 max-w-md text-[12px] text-zinc-400 leading-relaxed">{body}</div>
-    {action}
-  </div>
-);
-
-const InstallButton: React.FC<{ installing: boolean; onClick: () => void; label: string }> = ({
-  installing,
-  onClick,
-  label,
-}) => (
-  <button
-    type="button"
-    disabled={installing}
-    onClick={onClick}
-    className="mt-3 flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-emerald-500 text-white text-[12px] font-semibold disabled:opacity-60 shadow-lg"
-  >
-    {installing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-    {installing ? "Installation…" : label}
-  </button>
-);
-
-const ToggleButton: React.FC<{
-  on: boolean;
-  onClick: () => void;
-  icon: React.ReactNode;
-  label: string;
-  title: string;
-}> = ({ on, onClick, icon, label, title }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    title={title}
-    className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium transition ${
-      on
-        ? "bg-violet-500/22 text-violet-100 shadow-sm"
-        : "text-zinc-400 hover:text-zinc-200 hover:bg-white/6"
-    }`}
-  >
-    {icon}
-    <span className="hidden sm:inline">{label}</span>
-  </button>
-);
-
-const IconBtn: React.FC<{
-  onClick: () => void;
-  title: string;
-  active?: boolean;
-  children: React.ReactNode;
-}> = ({ onClick, title, active, children }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    title={title}
-    className={`p-1.5 rounded-lg transition ${
-      active
-        ? "bg-violet-500/22 text-violet-100"
-        : "text-zinc-400 hover:bg-white/10 hover:text-white"
-    }`}
-  >
-    {children}
+const InstallButton: React.FC<{ installing: boolean; onClick: () => void; label: string }> = ({ installing, onClick, label }) => (
+  <button type="button" className="hz-btn" disabled={installing} onClick={onClick}>
+    {installing ? <Loader2 size={15} className="tl-spin" /> : <Download size={15} />}{installing ? "Installation…" : label}
   </button>
 );

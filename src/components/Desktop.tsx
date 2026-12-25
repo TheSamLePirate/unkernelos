@@ -1,6 +1,8 @@
+import { windowTitle } from "./horizon/app-meta.tsx";
+import { Toasts } from "./horizon/Toasts.tsx";
 import { HorizonBackground, HorizonShell } from "./horizon/HorizonShell.tsx";
 import { Effect } from "effect";
-import { Loader2, X } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import React, { lazy, Suspense, useCallback, useEffect, useRef } from "react";
 import {
   attachAgentOsBridge,
@@ -11,15 +13,7 @@ import { modStore, ULTRA_HD_BACKDROPS, useMods } from "../core/mod-store.ts";
 import { applyOsThemeToDocument } from "../core/os-themes.ts";
 import { reactiveEngine } from "../core/reactive-mod-engine.ts";
 import { t3CodeStore } from "../core/t3code-store.ts";
-import {
-  appRuntime,
-  GithubAuthService,
-  GuestFsService,
-  SettingsService,
-  useOsEvents,
-  useSubscriptionRef,
-  VmService,
-} from "../core/runtime.ts";
+import { appRuntime, GithubAuthService, GuestFsService, SettingsService, useOsEvents, useSubscriptionRef, useVm, VmService } from "../core/runtime.ts";
 import { DEFAULT_UNKERNEL_CONFIG } from "../core/schema.ts";
 import { uiSounds } from "../core/ui-sounds.ts";
 import { waylandDesktopManager } from "../core/wayland-host.ts";
@@ -62,6 +56,9 @@ import { WindowSwitcherHud } from "./WindowSwitcherHud.tsx";
 import type { SettingsTab } from "./apps/SettingsApp.tsx";
 
 // Code-split all 23+ WebOS apps via React.lazy for ultra-fast initial boot & PWA load!
+const ForgeApp = lazy(() =>
+  import("./apps/forge/ForgeApp.tsx").then((m) => ({ default: m.ForgeApp })),
+);
 const AgentApiApp = lazy(() =>
   import("./apps/AgentApiApp.tsx").then((m) => ({ default: m.AgentApiApp })),
 );
@@ -221,9 +218,8 @@ const WhiteboardApp = lazy(() =>
 );
 
 const AppLoadingFallback: React.FC = () => (
-  <div className="flex items-center justify-center w-full h-full bg-[#090b12]/90 text-xs text-zinc-400 gap-2">
-    <Loader2 className="w-4 h-4 text-violet-400 animate-spin" />
-    <span>Loading app...</span>
+  <div className="hz-app-loading" role="status" aria-label="Ouverture de l’app">
+    <Loader2 size={18} className="animate-spin" />
   </div>
 );
 
@@ -255,6 +251,8 @@ const renderWindowApp = (
   visible: boolean,
 ): React.ReactNode => {
   switch (win.appId) {
+    case "forge":
+      return <ForgeApp initialPrompt={String(win.props?.prompt ?? "")} />;
     case "t3-code":
       return <T3CodeApp />;
     case "agent-studio":
@@ -347,7 +345,7 @@ const StableWindowApp = React.memo(
     visible: boolean;
   }) {
     return (
-      <WindowErrorBoundary appTitle={win.title}>
+      <WindowErrorBoundary appTitle={windowTitle(win)}>
         <Suspense fallback={<AppLoadingFallback />}>
           {renderWindowApp(win, focused, visible)}
         </Suspense>
@@ -369,31 +367,8 @@ export const Desktop: React.FC = () => {
     Effect.map(SettingsService, (s) => s.configRef),
     DEFAULT_UNKERNEL_CONFIG,
   );
-  const vmState = useSubscriptionRef(
-    Effect.map(VmService, (v) => v.stateRef),
-    {
-      phase: "idle" as const,
-      bootStage: "",
-      bootProgress: 0,
-      error: null,
-      support: null,
-      crossOriginIsolated: false,
-      webgpuAvailable: false,
-      distro: "debian",
-      cpus: 1,
-      memoryMiB: 2048,
-      transport: "inline",
-      stats: null,
-      glStatus: null,
-      displayMode: null,
-      inputState: { keyboard: false, mouse: false, tablet: false },
-      detectedPorts: [],
-      kernelLogs: [],
-      hasSnapshot: false,
-      audioMuted: false,
-      wispActiveUrl: "",
-    },
-  );
+  // The phase only: the rest of the state changes every second.
+  const vmPhase = useVm((s) => s.phase);
 
   const wallpaperRef = useRef<HTMLCanvasElement>(null);
   const backdropInstanceRef = useRef<WebGpuBackdrop | null>(null);
@@ -419,6 +394,7 @@ export const Desktop: React.FC = () => {
   useEffect(() => {
     reactiveEngine.start();
     t3CodeStore.startPolling();
+    void import("../core/devices.ts").then((m) => m.hostDevices.start());
     return () => {
       reactiveEngine.stop();
       t3CodeStore.stopPolling();
@@ -543,14 +519,10 @@ export const Desktop: React.FC = () => {
 
         yield* Effect.sync(() => {
           wmStore.reconcileStartupWorkspace(projects, activeExists);
-          const requestedApp = new URLSearchParams(window.location.search).get(
-            "app",
-          ) as AppId | null;
-          wmStore.openApp(
-            requestedApp && requestedApp in APP_CATALOG
-              ? requestedApp
-              : "agent-studio",
-          );
+          // ?app=forge&prompt=… opens an app; the idea waits for the person to send it.
+          const query = new URLSearchParams(window.location.search);
+          const app = query.get("app");
+          if (app && app in APP_CATALOG) wmStore.openApp(app as AppId, query.has("prompt") ? { prompt: query.get("prompt") } : undefined);
         });
         const ghAuth = yield* GithubAuthService;
         yield* ghAuth.checkAuth();
@@ -560,36 +532,23 @@ export const Desktop: React.FC = () => {
 
   // Attach Full Agent OS API host bridge (`osctl`, `pbcopy`, `pbpaste`, `os-open`, `os-notify`, `os-download` + MCP)
   useEffect(() => {
-    if (vmState.phase !== "running") {
+    if (vmPhase !== "running") {
       detachAgentOsBridge();
       return;
     }
     const vm = appRuntime.runSync(Effect.map(VmService, (v) => v.getHandle()));
     if (!vm) return;
 
-    let cancelled = false;
-    void attachAgentOsBridge(vm).then((cmds) => {
-      if (!cancelled && cmds.length > 0) {
-        wmStore.pushToast(
-          "Agent OS API Online",
-          `Native host bridge ready (${cmds.join(", ")}) + MCP server (osctl mcp)`,
-          "success",
-        );
-      }
-    });
-
-    return () => {
-      cancelled = true;
-      detachAgentOsBridge();
-    };
-  }, [vmState.phase]);
+    void attachAgentOsBridge(vm);
+    return detachAgentOsBridge;
+  }, [vmPhase]);
 
   // Attach Desktop-level Wayland compositor (wland) so Linux GUI apps open directly as OS windows!
   useEffect(() => {
     const container = waylandRootRef.current;
     if (
       !container ||
-      vmState.phase !== "running" ||
+      vmPhase !== "running" ||
       !cfg.wayland ||
       cfg.distro !== "debian"
     ) {
@@ -613,26 +572,17 @@ export const Desktop: React.FC = () => {
           if (cancelled) return;
           wmStore.updateWaylandWindowTitle(info.key, info.title);
         },
-      })
-      .then((ok) => {
-        if (ok && !cancelled) {
-          wmStore.pushToast(
-            "Wayland Desktop Compositor Ready",
-            "Linux GUI apps (e.g. wland foot) now open directly as floating unkernelOS desktop windows.",
-            "info",
-          );
-        }
       });
 
     return () => {
       cancelled = true;
       waylandDesktopManager.dispose();
     };
-  }, [vmState.phase, cfg.wayland, cfg.distro]);
+  }, [vmPhase, cfg.wayland, cfg.distro]);
 
   // Auto-pop a floating 3D GL / KMS desktop window whenever a guest VirGL 3D scanout becomes active
   useEffect(() => {
-    if (vmState.phase !== "running") {
+    if (vmPhase !== "running") {
       glAutoOpenedRef.current = false;
       return;
     }
@@ -659,13 +609,13 @@ export const Desktop: React.FC = () => {
       }
     }, 500);
     return () => window.clearInterval(timer);
-  }, [vmState.phase]);
+  }, [vmPhase]);
 
   // Start live background Workflows scheduler (interval / cron triggers) while VM is running
   useEffect(() => {
-    if (vmState.phase !== "running") return;
+    if (vmPhase !== "running") return;
     return workflowsStore.startScheduler();
-  }, [vmState.phase]);
+  }, [vmPhase]);
 
   // Bridge Effect OS events to Window Manager, Workflows & Toasts
   const handleOsEvent = useCallback(
@@ -699,7 +649,7 @@ export const Desktop: React.FC = () => {
   useEffect(() => {
     const shortcutMap: Record<string, AppId> = {
       "0": "t3-code",
-      "1": "agent-studio",
+      "1": "forge",
       "2": "terminal",
       "3": "explorer",
       "4": "preview",
@@ -1100,12 +1050,7 @@ export const Desktop: React.FC = () => {
       {!wm.horizonEnabled && <MobileNavBar />}
 
       {wm.horizonEnabled && (
-        <HorizonShell
-          phase={vmState.phase}
-          distro={vmState.distro}
-          memoryMiB={vmState.memoryMiB}
-          cpus={vmState.cpus}
-        />
+        <HorizonShell />
       )}
 
       {/* Control Center Popover */}
@@ -1144,56 +1089,7 @@ export const Desktop: React.FC = () => {
       {/* Boot / Recovery Overlay */}
       <BootOverlay />
 
-      {/* Toast Notification Stack */}
-      <div
-        style={{ top: "calc(44px + env(safe-area-inset-top))" }}
-        className="fixed left-3 right-3 sm:left-auto sm:right-3 z-[95] flex flex-col gap-2 sm:w-80 pointer-events-none"
-      >
-        {wm.toasts.map((t) => (
-          <div
-            key={t.id}
-            className={`pointer-events-auto p-3 rounded-2xl glass-surface-focused border flex items-start justify-between gap-2 animate-window-in ${
-              t.level === "error"
-                ? "border-rose-400/40"
-                : t.level === "success"
-                  ? "border-emerald-400/40"
-                  : t.level === "warn"
-                    ? "border-amber-400/40"
-                    : "border-white/15"
-            }`}
-          >
-            <div className="min-w-0 flex-1">
-              <div className="text-xs font-semibold text-white">{t.title}</div>
-              <div className="text-[11px] text-zinc-300 mt-0.5 break-words">
-                {t.message}
-              </div>
-              {t.action && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (t.action?.copyText) {
-                      navigator.clipboard
-                        .writeText(t.action.copyText)
-                        .catch(() => {});
-                    }
-                    window.open(t.action!.url, "_blank", "noopener,noreferrer");
-                  }}
-                  className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white hover:brightness-110 transition cursor-pointer"
-                >
-                  {t.action.label} ↗
-                </button>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => wmStore.dismissToast(t.id)}
-              className="p-0.5 text-zinc-400 hover:text-white"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        ))}
-      </div>
+      <Toasts />
     </div>
   );
 };

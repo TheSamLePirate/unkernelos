@@ -1,4 +1,3 @@
-import { Effect } from "effect";
 import {
   Activity,
   ClipboardList,
@@ -13,7 +12,7 @@ import {
 } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { executeOsAction, useAgentApi } from "../core/agent-os-api.ts";
-import { useSubscriptionRef, VmService } from "../core/runtime.ts";
+import { useVmState } from "../core/runtime.ts";
 import { useT3Code } from "../core/t3code-store.ts";
 import { useVoiceOs, voiceOsEngine } from "../core/voice-os.ts";
 import { wmStore } from "../wm/wm-store.ts";
@@ -26,31 +25,7 @@ export const DynamicIsland: React.FC = () => {
   const voice = useVoiceOs();
   const api = useAgentApi();
   const t3 = useT3Code();
-  const vm = useSubscriptionRef(
-    Effect.map(VmService, (v) => v.stateRef),
-    {
-      phase: "idle" as const,
-      bootStage: "",
-      bootProgress: 0,
-      error: null,
-      support: null,
-      crossOriginIsolated: false,
-      webgpuAvailable: false,
-      distro: "debian",
-      cpus: 1,
-      memoryMiB: 2048,
-      transport: "inline",
-      stats: null,
-      glStatus: null,
-      displayMode: null,
-      inputState: { keyboard: false, mouse: false, tablet: false },
-      detectedPorts: [],
-      kernelLogs: [],
-      hasSnapshot: false,
-      audioMuted: false,
-      wispActiveUrl: "",
-    }
-  );
+  const vm = useVmState();
 
   const [expanded, setExpanded] = useState(false);
   const [recentApiFlash, setRecentApiFlash] = useState<string | null>(null);
@@ -80,7 +55,7 @@ export const DynamicIsland: React.FC = () => {
             ? "bg-white/14 border-white/30 text-white"
             : "bg-black/65 hover:bg-black/80 border-white/14 text-zinc-200 shadow-inner"
         }`}
-        title="unkernelOS Dynamic Island — Click for Live Controls"
+        title="Activité en cours"
       >
         {voice.listening ? (
           <>
@@ -121,7 +96,7 @@ export const DynamicIsland: React.FC = () => {
         ) : activePort ? (
           <>
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            <span className="text-[10px] font-mono text-emerald-200">LIVE :{activePort}</span>
+            <span className="text-[10px] font-mono text-emerald-200">localhost:{activePort}</span>
             <span className="text-white/20">·</span>
             <span className="text-[10px] font-mono text-zinc-400">{vm.cpus} vCPU</span>
           </>
@@ -136,7 +111,7 @@ export const DynamicIsland: React.FC = () => {
           <>
             <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
             <span className="text-[10px] font-mono text-zinc-300">
-              {api.bridgeAttached ? "Agent OS Ready" : "unkernelOS"}
+              {api.bridgeAttached ? "Agent prêt" : "unkernelOS"}
             </span>
             {api.totalCalls > 0 && (
               <span className="text-[9px] font-mono px-1 rounded bg-white/10 text-cyan-300">
@@ -157,7 +132,7 @@ export const DynamicIsland: React.FC = () => {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-semibold text-white">
                 <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-                Live OS Hub
+                Activité
               </div>
               <span className="text-[10px] font-mono text-zinc-400">
                 {vm.distro} · {vm.cpus}c · {vm.transport}
@@ -207,8 +182,8 @@ export const DynamicIsland: React.FC = () => {
                   <Mic className="w-4 h-4 text-violet-400 shrink-0" />
                 )}
                 <div>
-                  <div className="text-[11px] font-semibold">Voice OS</div>
-                  <div className="text-[9px] text-zinc-400">Speak commands</div>
+                  <div className="text-[11px] font-semibold">Commande vocale</div>
+                  <div className="text-[9px] text-zinc-400">Parler à l’ordinateur</div>
                 </div>
               </button>
 
@@ -222,8 +197,8 @@ export const DynamicIsland: React.FC = () => {
               >
                 <ClipboardList className="w-4 h-4 text-amber-400 shrink-0" />
                 <div>
-                  <div className="text-[11px] font-semibold">Clipboard</div>
-                  <div className="text-[9px] text-zinc-400">History ⌘⇧V</div>
+                  <div className="text-[11px] font-semibold">Presse-papiers</div>
+                  <div className="text-[9px] text-zinc-400">Historique ⌘⇧V</div>
                 </div>
               </button>
 
@@ -237,8 +212,8 @@ export const DynamicIsland: React.FC = () => {
               >
                 <LayoutPanelLeft className="w-4 h-4 text-sky-400 shrink-0" />
                 <div>
-                  <div className="text-[11px] font-semibold">Dev Split</div>
-                  <div className="text-[9px] text-zinc-400">IDE + Preview</div>
+                  <div className="text-[11px] font-semibold">Coder et voir</div>
+                  <div className="text-[9px] text-zinc-400">Éditeur et aperçu</div>
                 </div>
               </button>
 
@@ -253,14 +228,14 @@ export const DynamicIsland: React.FC = () => {
                 <Workflow className="w-4 h-4 text-emerald-400 shrink-0" />
                 <div>
                   <div className="text-[11px] font-semibold">Agent API</div>
-                  <div className="text-[9px] text-zinc-400">{api.totalCalls} calls</div>
+                  <div className="text-[9px] text-zinc-400">{api.totalCalls} appels</div>
                 </div>
               </button>
             </div>
 
             {vm.detectedPorts.length > 0 && (
               <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-white/8">
-                <span className="text-[10px] text-zinc-500">Live Servers:</span>
+                <span className="text-[10px] text-zinc-500">Serveurs en marche :</span>
                 {vm.detectedPorts.map((p) => (
                   <button
                     key={p.port}
@@ -288,7 +263,7 @@ export const DynamicIsland: React.FC = () => {
                 className="flex items-center gap-1 hover:text-white"
               >
                 <Activity className="w-3 h-3 text-cyan-400" />
-                Monitor
+                Moniteur
               </button>
               <button
                 type="button"
@@ -299,7 +274,7 @@ export const DynamicIsland: React.FC = () => {
                 className="flex items-center gap-1 hover:text-white"
               >
                 <Cpu className="w-3 h-3 text-rose-400" />
-                Processes
+                Processus
               </button>
               <button
                 type="button"
@@ -310,7 +285,7 @@ export const DynamicIsland: React.FC = () => {
                 className="flex items-center gap-1 hover:text-white"
               >
                 <Lock className="w-3 h-3 text-amber-400" />
-                Lock
+                Verrouiller
               </button>
             </div>
           </div>

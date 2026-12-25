@@ -10,7 +10,7 @@ interface WaylandSurfaceWindowProps {
 
 /**
  * Mounts a native Linux Wayland toplevel surface (foot, GTK, Qt, SDL, Mesa EGL/dmabuf)
- * directly inside an unkernelOS AAA Dark Glass <WindowFrame>.
+ * inside a window of the desktop.
  */
 export const WaylandSurfaceWindow: React.FC<WaylandSurfaceWindowProps> = ({
   surfaceKey,
@@ -34,36 +34,27 @@ export const WaylandSurfaceWindow: React.FC<WaylandSurfaceWindowProps> = ({
     host.innerHTML = "";
     host.appendChild(el);
 
-    const syncGeometry = () => {
-      const rect = host.getBoundingClientRect();
-      if (rect.width >= 100 && rect.height >= 60) {
-        waylandDesktopManager.resizeWindow(
-          surfaceKey,
-          host.clientWidth,
-          host.clientHeight,
-        );
-        waylandDesktopManager.setWindowPosition(
-          surfaceKey,
-          rect.left,
-          rect.top,
-        );
-      }
-    };
-
+    const syncGeometry = () => waylandDesktopManager.fitWindow(surfaceKey, host);
     syncGeometry();
     const ro = new ResizeObserver(syncGeometry);
     ro.observe(host);
+    // And when the program changes its own size.
+    ro.observe(el);
     const frame = host.closest("[data-window-surface]");
     frame?.addEventListener("transitionend", syncGeometry);
     let geometryFrame = 0;
-    const unsubscribe = wmStore.subscribe(() => {
+    const schedule = () => {
       cancelAnimationFrame(geometryFrame);
       geometryFrame = requestAnimationFrame(syncGeometry);
-    });
+    };
+    const unsubscribe = wmStore.subscribe(schedule);
+    // The program's size limits come with, or after, its first image.
+    const unsubscribeSurface = waylandDesktopManager.subscribe(schedule);
 
     return () => {
       ro.disconnect();
       unsubscribe();
+      unsubscribeSurface();
       cancelAnimationFrame(geometryFrame);
       frame?.removeEventListener("transitionend", syncGeometry);
       if (el.parentElement === host) {
@@ -77,7 +68,7 @@ export const WaylandSurfaceWindow: React.FC<WaylandSurfaceWindowProps> = ({
     if (windowFocused && visible) {
       waylandDesktopManager.focusWindow(surfaceKey);
     } else if (!windowFocused) {
-      waylandDesktopManager.blur();
+      waylandDesktopManager.blur(surfaceKey);
     }
   }, [surfaceKey, windowFocused, visible]);
 
@@ -90,7 +81,7 @@ export const WaylandSurfaceWindow: React.FC<WaylandSurfaceWindowProps> = ({
     <div
       ref={hostRef}
       onPointerDown={() => waylandDesktopManager.focusWindow(surfaceKey)}
-      className="relative w-full h-full bg-[#090b12] overflow-hidden"
+      className="relative w-full h-full overflow-hidden bg-black"
     />
   );
 };

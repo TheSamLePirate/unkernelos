@@ -1,11 +1,11 @@
 import { Effect, Layer, ManagedRuntime, Stream, SubscriptionRef } from "effect";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { GuestFsLive, GuestFsService } from "./fs-service.ts";
 import { GithubAuthLive, GithubAuthService } from "./github-auth-service.ts";
 import { GitLive, GitService } from "./git-service.ts";
 import { SettingsLive, SettingsService } from "./settings.ts";
 import { ToolchainLive, ToolchainService } from "./toolchain-service.ts";
-import { VmLive, VmService, type OsEvent } from "./vm-service.ts";
+import { INITIAL_VM_STATE, VmLive, VmService, type OsEvent, type VmState } from "./vm-service.ts";
 
 const VmLayer = VmLive.pipe(Layer.provide(SettingsLive));
 const GuestFsLayer = GuestFsLive.pipe(Layer.provide(VmLayer));
@@ -61,6 +61,39 @@ export function useSubscriptionRef<A>(
     };
   }, []);
 
+  return value;
+}
+
+const vmStateRef = Effect.map(VmService, (v) => v.stateRef);
+
+/** The machine's state; re-renders on every change (once a second while it runs). */
+export const useVmState = (): VmState => useSubscriptionRef(vmStateRef, INITIAL_VM_STATE);
+
+/**
+ * One value picked from the machine's state; re-renders only when it changes.
+ * Pick primitives or values that keep their identity.
+ */
+export function useVm<T>(select: (s: VmState) => T): T {
+  const pick = useRef(select);
+  pick.current = select;
+  const [value, setValue] = useState<T>(() => select(INITIAL_VM_STATE));
+  useEffect(() => {
+    let cancelled = false;
+    const fiber = appRuntime.runFork(
+      Effect.gen(function* () {
+        const ref = yield* vmStateRef;
+        yield* Stream.runForEach(ref.changes, (s) =>
+          Effect.sync(() => {
+            if (!cancelled) setValue(() => pick.current(s));
+          })
+        );
+      })
+    );
+    return () => {
+      cancelled = true;
+      appRuntime.runFork(fiber.interruptAsFork(fiber.id()));
+    };
+  }, []);
   return value;
 }
 

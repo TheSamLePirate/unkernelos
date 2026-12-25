@@ -36,46 +36,23 @@ const DEFAULT_SWARM: SwarmState = {
   workers: [
     {
       id: "agent-frontend",
-      name: "Frontend",
-      role: "UI / WebGPU / CSS",
+      name: "Interface",
+      role: "Interface et styles",
       harness: "claude",
       cwd: "/home/user/workspace",
       status: "idle",
     },
     {
       id: "agent-backend",
-      name: "Backend",
-      role: "Bun API / Tests / CLI",
+      name: "Serveur",
+      role: "Serveur, données et tests",
       harness: "pi",
       cwd: "/home/user/workspace",
       status: "idle",
     },
   ],
-  tasks: [
-    {
-      id: "t-1",
-      title: "Scaffold UI & responsive layout",
-      assignee: "Frontend",
-      status: "todo",
-      createdAt: Date.now(),
-    },
-    {
-      id: "t-2",
-      title: "Build API endpoints & verify curl 200",
-      assignee: "Backend",
-      status: "todo",
-      createdAt: Date.now(),
-    },
-  ],
-  messages: [
-    {
-      id: "m-init",
-      from: "coordinator",
-      to: "all",
-      text: "Swarm bus active. Agents can post updates via `osctl call swarm.post '{\"from\":\"Frontend\",\"to\":\"all\",\"text\":\"Ready!\"}'`.",
-      timestamp: Date.now(),
-    },
-  ],
+  tasks: [],
+  messages: [],
 };
 
 class SwarmStore {
@@ -123,9 +100,9 @@ class SwarmStore {
       this.setState((s) => ({
         ...s,
         workers: [
-          { id: `w-arch-${Date.now().toString(36)}`, name: "Architect", role: "Specs & Core", harness: "claude", cwd: baseDir, status: "idle" },
-          { id: `w-build-${Date.now().toString(36)}`, name: "Builder", role: "Implementation", harness: "pi", cwd: baseDir, status: "idle" },
-          { id: `w-qa-${Date.now().toString(36)}`, name: "QA Runner", role: "Tests & Server", harness: "shell", cwd: baseDir, status: "idle" },
+          { id: `w-arch-${Date.now().toString(36)}`, name: "Architecte", role: "Plan et bases du projet", harness: "claude", cwd: baseDir, status: "idle" },
+          { id: `w-build-${Date.now().toString(36)}`, name: "Développeur", role: "Écriture du code", harness: "pi", cwd: baseDir, status: "idle" },
+          { id: `w-qa-${Date.now().toString(36)}`, name: "Tests", role: "Terminal pour les tests et le serveur", harness: "shell", cwd: baseDir, status: "idle" },
         ],
       }));
       return;
@@ -133,8 +110,8 @@ class SwarmStore {
     this.setState((s) => ({
       ...s,
       workers: [
-        { id: `w-fe-${Date.now().toString(36)}`, name: "Frontend", role: "UI / UX / WebGPU", harness: "claude", cwd: baseDir, status: "idle" },
-        { id: `w-be-${Date.now().toString(36)}`, name: "Backend", role: "API / DB / Deploy", harness: "pi", cwd: baseDir, status: "idle" },
+        { id: `w-fe-${Date.now().toString(36)}`, name: "Interface", role: "Interface et styles", harness: "claude", cwd: baseDir, status: "idle" },
+        { id: `w-be-${Date.now().toString(36)}`, name: "Serveur", role: "Serveur, données et tests", harness: "pi", cwd: baseDir, status: "idle" },
       ],
     }));
   }

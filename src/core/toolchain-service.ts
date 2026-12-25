@@ -1,3 +1,4 @@
+import { tidyVersion } from "./linux-apps/scripts.ts";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
 import { ToolchainError } from "./errors.ts";
 import { VmService } from "./vm-service.ts";
@@ -59,8 +60,8 @@ export const TOOLCHAIN_SPECS: readonly ToolSpec[] = [
     id: "git",
     name: "Git",
     category: "vcs",
-    description: "Distributed version control system + curl/ca-certificates",
-    approxSize: "~8 MB",
+    description: "Gestion de versions.",
+    approxSize: "8 Mo",
     checkCmd: "command -v git",
     versionCmd: "git --version",
     installDebian: "sudo apt-get update && sudo apt-get install -y git ca-certificates curl",
@@ -68,10 +69,10 @@ export const TOOLCHAIN_SPECS: readonly ToolSpec[] = [
   },
   {
     id: "gh",
-    name: "GitHub CLI (gh)",
+    name: "GitHub CLI",
     category: "vcs",
-    description: "Create repos, manage PRs, configure & deploy GitHub Pages",
-    approxSize: "~14 MB",
+    description: "Dépôts, demandes de fusion et pages GitHub depuis le terminal.",
+    approxSize: "14 Mo",
     checkCmd: "command -v gh",
     versionCmd: "gh --version | head -n1",
     installDebian: "sudo apt-get update && sudo apt-get install -y gh",
@@ -81,8 +82,8 @@ export const TOOLCHAIN_SPECS: readonly ToolSpec[] = [
     id: "python",
     name: "Python 3",
     category: "runtime",
-    description: "Python 3 interpreter & standard library (aarch64 native)",
-    approxSize: "~18 MB",
+    description: "L’interpréteur et sa bibliothèque standard.",
+    approxSize: "18 Mo",
     checkCmd: "command -v python3",
     versionCmd: "python3 --version",
     installDebian: "sudo apt-get update && sudo apt-get install -y python3 python3-venv",
@@ -90,10 +91,10 @@ export const TOOLCHAIN_SPECS: readonly ToolSpec[] = [
   },
   {
     id: "pip",
-    name: "pip (Python Package Installer)",
+    name: "pip",
     category: "runtime",
-    description: "Install Python packages & frameworks (FastAPI, Flask, etc.)",
-    approxSize: "~6 MB",
+    description: "Installe des paquets Python (FastAPI, Flask…).",
+    approxSize: "6 Mo",
     checkCmd: "command -v pip3 || python3 -m pip --version",
     versionCmd: "python3 -m pip --version 2>/dev/null || pip3 --version",
     installDebian: "sudo apt-get update && sudo apt-get install -y python3-pip",
@@ -101,10 +102,10 @@ export const TOOLCHAIN_SPECS: readonly ToolSpec[] = [
   },
   {
     id: "node",
-    name: "Node.js + npm",
+    name: "Node.js et npm",
     category: "runtime",
-    description: "Official aarch64 Node.js LTS & npm (via unkernel shim)",
-    approxSize: "~63 MB",
+    description: "JavaScript côté serveur et son gestionnaire de paquets.",
+    approxSize: "63 Mo",
     checkCmd: '[ -x "$HOME/.local/bin/node" ] || command -v node | grep -vq "/usr/lib/kw/bin"',
     versionCmd: "node --version",
     installDebian: "node --version && npm --version",
@@ -114,8 +115,8 @@ export const TOOLCHAIN_SPECS: readonly ToolSpec[] = [
     id: "bun",
     name: "Bun",
     category: "runtime",
-    description: "Fast JS/TS runtime, bundler & package manager (aarch64)",
-    approxSize: "~50 MB",
+    description: "JavaScript et TypeScript : exécution, paquets et tests, très rapide.",
+    approxSize: "50 Mo",
     checkCmd: '[ -x "/usr/local/bin/bun" ] || [ -x "$HOME/.local/bin/bun" ] || [ -x "$HOME/.bun/bin/bun" ]',
     versionCmd: 'PATH="/usr/local/bin:$HOME/.bun/bin:$HOME/.local/bin:$PATH" bun --version',
     installDebian: 'bun --version',
@@ -123,10 +124,10 @@ export const TOOLCHAIN_SPECS: readonly ToolSpec[] = [
   },
   {
     id: "rust",
-    name: "Rust (rustc + cargo)",
+    name: "Rust",
     category: "runtime",
-    description: "Native aarch64 Rust compiler, Cargo package manager & C linker",
-    approxSize: "~210 MB",
+    description: "Le compilateur rustc et Cargo.",
+    approxSize: "210 Mo",
     checkCmd: 'PATH="$HOME/.cargo/bin:/usr/bin:/usr/local/bin:$PATH" command -v rustc && command -v cargo',
     versionCmd: 'PATH="$HOME/.cargo/bin:/usr/bin:/usr/local/bin:$PATH" rustc --version',
     installDebian: "sudo apt-get update && sudo apt-get install -y rustc cargo gcc libc6-dev pkg-config",
@@ -134,10 +135,10 @@ export const TOOLCHAIN_SPECS: readonly ToolSpec[] = [
   },
   {
     id: "rune",
-    name: "Rust Rune GPU UI Toolkit (anomalyco/rune)",
+    name: "Rune",
     category: "graphics",
-    description: "Native Rust GPU UI framework (rune + rune-fx Liquid Metal shaders, Wayland & WASM WebGPU/WebGL2 + rune-new / rune-web-build)",
-    approxSize: "~480 MB",
+    description: "Interfaces graphiques en Rust, dessinées par la carte graphique (anomalyco/rune).",
+    approxSize: "480 Mo",
     debianOnly: true,
     checkCmd: "[ -d /opt/rune ] && [ -x /usr/local/bin/rune-new ] && [ -x /usr/local/bin/rune-web-build ]",
     versionCmd: 'echo "rune $(cat /opt/rune/VERSION 2>/dev/null || echo dev)"',
@@ -146,10 +147,10 @@ export const TOOLCHAIN_SPECS: readonly ToolSpec[] = [
   },
   {
     id: "ocaml",
-    name: "OCaml (ocaml + ocamlopt + dune)",
+    name: "OCaml et Dune",
     category: "runtime",
-    description: "Native OCaml bytecode/native compilers & Dune build system",
-    approxSize: "~95 MB",
+    description: "Le compilateur OCaml et son outil de construction.",
+    approxSize: "95 Mo",
     checkCmd: "command -v ocaml && command -v ocamlopt",
     versionCmd: "ocaml -version",
     installDebian: "sudo apt-get update && sudo apt-get install -y ocaml ocaml-dune gcc libc6-dev",
@@ -157,10 +158,10 @@ export const TOOLCHAIN_SPECS: readonly ToolSpec[] = [
   },
   {
     id: "microml",
-    name: "microML Compiler (coucou747)",
+    name: "microML et Poule",
     category: "runtime",
-    description: "Mini-OCaml compiler (typer, closures, C backend) + Poule natural-deduction proof checker",
-    approxSize: "~14 MB",
+    description: "Petit compilateur ML et vérificateur de preuves (coucou747).",
+    approxSize: "14 Mo",
     debianOnly: true,
     checkCmd: "[ -x /opt/microml/bin/microml.exe ] && [ -x /usr/local/bin/microml ]",
     versionCmd: 'echo "microML $(cat /opt/microml/VERSION)"',
@@ -169,21 +170,21 @@ export const TOOLCHAIN_SPECS: readonly ToolSpec[] = [
   },
   {
     id: "py-science",
-    name: "Python Science (NumPy + Matplotlib)",
+    name: "Python scientifique",
     category: "science",
-    description: "Vectorized math, linear algebra & inline Matplotlib PNG plots for Notebook",
-    approxSize: "~32 MB",
-    checkCmd: 'python3 -c "import numpy, matplotlib"',
+    description: "NumPy et Matplotlib, pour les calculs et les graphiques.",
+    approxSize: "32 Mo",
+    checkCmd: "[ -d /usr/lib/python3/dist-packages/matplotlib ] && [ -d /usr/lib/python3/dist-packages/numpy ]",
     versionCmd: 'python3 -c "import numpy, matplotlib; print(f\'numpy {numpy.__version__}, mpl {matplotlib.__version__}\')"',
     installDebian: "sudo apt-get update && sudo apt-get install -y python3-numpy python3-matplotlib",
     installAlpine: "sudo apk add --no-cache py3-numpy py3-matplotlib || pip3 install numpy matplotlib",
   },
   {
     id: "sqlite",
-    name: "SQLite 3 CLI",
+    name: "SQLite",
     category: "science",
-    description: "Native SQLite3 database engine powering SQL Studio & Polyglot Notebook",
-    approxSize: "~3 MB",
+    description: "La base de données dans un fichier.",
+    approxSize: "3 Mo",
     checkCmd: "command -v sqlite3",
     versionCmd: "sqlite3 --version | awk '{print $1}'",
     installDebian: "sudo apt-get update && sudo apt-get install -y sqlite3",
@@ -193,8 +194,8 @@ export const TOOLCHAIN_SPECS: readonly ToolSpec[] = [
     id: "claude",
     name: "Claude Code",
     category: "agent",
-    description: "Anthropic's autonomous coding agent CLI (~360 MB unpacked)",
-    approxSize: "~130 MB dl",
+    description: "L’agent de code d’Anthropic.",
+    approxSize: "130 Mo",
     checkCmd: '[ -x "/usr/local/bin/claude" ] || [ -x "$HOME/.local/bin/claude" ]',
     versionCmd: 'PATH="/usr/local/bin:$HOME/.local/bin:$PATH" claude --version',
     installDebian: 'claude --version',
@@ -202,10 +203,10 @@ export const TOOLCHAIN_SPECS: readonly ToolSpec[] = [
   },
   {
     id: "pi",
-    name: "Pi Coding Agent",
+    name: "Pi",
     category: "agent",
-    description: "@earendil-works/pi-coding-agent installed globally via Bun",
-    approxSize: "~15 MB",
+    description: "Agent de code léger.",
+    approxSize: "15 Mo",
     checkCmd: 'PATH="$HOME/.bun/bin:$HOME/.local/bin:$PATH" command -v pi',
     versionCmd: 'PATH="$HOME/.bun/bin:$HOME/.local/bin:$PATH" pi --version 2>/dev/null || echo "installed"',
     installDebian:
@@ -215,10 +216,10 @@ export const TOOLCHAIN_SPECS: readonly ToolSpec[] = [
   },
   {
     id: "t3code",
-    name: "T3 Code Agent Harness (pingdotgg/t3code)",
+    name: "T3 Code",
     category: "agent",
-    description: "Unified multi-agent control plane (Claude, Pi, Codex, Antigravity) with threads, subagents, diffs & cost/limits metrics",
-    approxSize: "~170 MB",
+    description: "Suit plusieurs agents de code dans une même interface.",
+    approxSize: "170 Mo",
     debianOnly: true,
     checkCmd: "command -v t3 || [ -x /opt/t3code/t3 ]",
     versionCmd: "t3 --version 2>&1 | head -n1",
@@ -227,10 +228,10 @@ export const TOOLCHAIN_SPECS: readonly ToolSpec[] = [
   },
   {
     id: "mesa",
-    name: "Mesa VirGL + OpenGL ES Tools",
+    name: "Outils OpenGL",
     category: "graphics",
-    description: "Hardware 3D acceleration (/dev/dri) + eglinfo + kmscube",
-    approxSize: "~45 MB",
+    description: "Pilotes Mesa et programmes de test de la 3D.",
+    approxSize: "45 Mo",
     debianOnly: true,
     checkCmd: "command -v eglinfo && command -v kmscube",
     versionCmd: "eglinfo -B -p gbm 2>/dev/null | grep -i renderer | head -n1 || echo 'Mesa installed'",
@@ -239,10 +240,10 @@ export const TOOLCHAIN_SPECS: readonly ToolSpec[] = [
   },
   {
     id: "wayland-apps",
-    name: "Wayland GUI Suite (foot, Thunar)",
+    name: "Fenêtres Linux",
     category: "graphics",
-    description: "Native Linux desktop apps rendered via wland compositor",
-    approxSize: "~35 MB",
+    description: "Le terminal foot, une calculatrice et des polices.",
+    approxSize: "35 Mo",
     debianOnly: true,
     checkCmd: "command -v foot",
     versionCmd: "foot --version",
@@ -337,18 +338,46 @@ export const ToolchainLive = Layer.effect(
             .pipe(Effect.either);
           const versionStr =
             ver._tag === "Right" && ver.right.stdout.trim()
-              ? ver.right.stdout.trim().split("\n")[0]!.slice(0, 64)
-              : "installed";
+              ? tidyVersion(ver.right.stdout.trim().split("\n")[0]!)
+              : "installé";
           yield* setTool(spec.id, { status: "installed", version: versionStr, error: null });
         } else {
           yield* setTool(spec.id, { status: "missing", version: null, error: null });
         }
       });
 
+    /** The whole list in one question: one process start is ~50 ms here, thirty are felt. */
     const refreshAll = () =>
       Effect.gen(function* () {
-        for (const spec of TOOLCHAIN_SPECS) {
-          yield* checkOne(spec);
+        const path = 'export PATH="$HOME/.bun/bin:$HOME/.local/bin:$PATH"';
+        // What is there first: quick, and enough to use the list.
+        const present = TOOLCHAIN_SPECS.map((t) => `( ${t.checkCmd} ) >/dev/null 2>&1 && echo ${t.id}`).join("\n");
+        const res = yield* vm.execShell(`${path}\n${present}\necho end`).pipe(Effect.either);
+        // No answer (no machine yet) says nothing about what is installed.
+        if (res._tag !== "Right" || !/^end$/m.test(res.right.stdout)) return;
+        const found = new Set(res.right.stdout.split("\n"));
+        yield* SubscriptionRef.update(stateRef, (s) => {
+          const tools = { ...s.tools };
+          for (const { id } of TOOLCHAIN_SPECS) {
+            if (tools[id].status === "installing") continue;
+            if (found.has(id)) tools[id] = { ...tools[id], status: "installed", error: null };
+            else if (tools[id].status !== "error") tools[id] = { ...tools[id], status: "missing", version: null, error: null };
+          }
+          return { ...s, tools };
+        });
+
+        // Then the versions, side by side: some tools fetch themselves when first run, none may hold the others up.
+        const { tools } = yield* SubscriptionRef.get(stateRef);
+        const ask = TOOLCHAIN_SPECS.filter((t) => tools[t.id].status === "installed" && !tools[t.id].version);
+        if (!ask.length) return;
+        const versions = ask
+          .map((t) => `( v=$(timeout 8 sh -c '${t.versionCmd.replaceAll("'", "'\\''")}' 2>/dev/null </dev/null | head -n 1 | cut -c 1-64); printf '%s\\t%s\\n' ${t.id} "$v" ) &`)
+          .join("\n");
+        const said = yield* vm.execShell(`${path}\n${versions}\nwait`).pipe(Effect.either);
+        if (said._tag !== "Right") return;
+        for (const line of said.right.stdout.split("\n")) {
+          const [id, version] = line.split("\t") as [ToolId, string | undefined];
+          if (version && TOOLCHAIN_SPECS.some((t) => t.id === id)) yield* setTool(id, { version: tidyVersion(version) });
         }
       });
 
@@ -356,11 +385,11 @@ export const ToolchainLive = Layer.effect(
       Effect.gen(function* () {
         const spec = TOOLCHAIN_SPECS.find((t) => t.id === id);
         if (!spec) {
-          return yield* Effect.fail(new ToolchainError({ tool: id, message: "Unknown tool" }));
+          return yield* Effect.fail(new ToolchainError({ tool: id, message: "Outil inconnu" }));
         }
         const distro = yield* detectDistro;
         if (spec.debianOnly && distro !== "debian") {
-          const msg = `${spec.name} requires Debian (current distro: ${distro}). Switch distro in Settings.`;
+          const msg = `${spec.name} demande le système Debian. Changez-le dans Réglages → Avancé.`;
           yield* setTool(id, { status: "error", error: msg });
           yield* log(`[error] ${msg}`);
           return yield* Effect.fail(new ToolchainError({ tool: id, message: msg }));
@@ -369,7 +398,7 @@ export const ToolchainLive = Layer.effect(
         yield* SubscriptionRef.update(stateRef, (s) => ({ ...s, busy: true }));
         yield* setTool(id, { status: "installing", error: null });
         const cmd = distro === "debian" ? spec.installDebian : spec.installAlpine;
-        yield* log(`\n$ # Installing ${spec.name} (${distro})`);
+        yield* log(`\n# Installation de ${spec.name}`);
         yield* log(`$ ${cmd}`);
 
         const result = yield* vm
@@ -379,10 +408,16 @@ export const ToolchainLive = Layer.effect(
               (e) =>
                 new ToolchainError({
                   tool: id,
-                  message: "stderr" in e ? e.stderr : `VM error: ${e._tag}`,
+                  message: "stderr" in e ? e.stderr : `La machine ne répond pas (${e._tag}).`,
                   cause: e,
                 })
-            )
+            ),
+            Effect.tapError((e) =>
+              Effect.zipRight(
+                setTool(id, { status: "error", error: e.message }),
+                SubscriptionRef.update(stateRef, (s) => ({ ...s, busy: false })),
+              ),
+            ),
           );
 
         if (result.stdout.trim()) {
@@ -397,7 +432,7 @@ export const ToolchainLive = Layer.effect(
         }
 
         if (result.exitCode !== 0) {
-          const errMsg = result.stderr.trim() || `Exit code ${result.exitCode}`;
+          const errMsg = result.stderr.trim() || `Arrêt avec le code ${result.exitCode}`;
           yield* setTool(id, { status: "error", error: errMsg });
           yield* SubscriptionRef.update(stateRef, (s) => ({ ...s, busy: false }));
           return yield* Effect.fail(new ToolchainError({ tool: id, message: errMsg }));
@@ -407,7 +442,7 @@ export const ToolchainLive = Layer.effect(
         yield* vm.syncDisk();
         yield* vm.syncCredentials();
         yield* SubscriptionRef.update(stateRef, (s) => ({ ...s, busy: false }));
-        yield* vm.notify("Toolchain Installed", `${spec.name} is ready.`, "success");
+        yield* vm.notify(spec.name, "Installé et prêt.", "success");
       });
 
     const installStack = (ids: readonly ToolId[] = CORE_DEV_STACK): Effect.Effect<void, ToolchainError> =>
@@ -416,14 +451,14 @@ export const ToolchainLive = Layer.effect(
         for (const id of ids) {
           const cur = (yield* SubscriptionRef.get(stateRef)).tools[id];
           if (cur?.status === "installed") {
-            yield* log(`[skip] ${id} already installed (${cur.version})`);
+            yield* log(`${id} est déjà là (${cur.version})`);
             continue;
           }
           yield* installTool(id).pipe(
-            Effect.catchAll((err) => log(`[warn] Failed installing ${id}: ${err.message}`))
+            Effect.catchAll((err) => log(`Échec pour ${id} : ${err.message}`))
           );
         }
-        yield* log("=== Stack installation complete ===");
+        yield* log("Terminé.");
       });
 
     return {

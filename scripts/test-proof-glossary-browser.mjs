@@ -1,13 +1,14 @@
 /** Proof-story vocabulary editing against the real app and guest Poule checker. */
 import fs from "node:fs";
-const base = process.env.PROOF_BASE_URL || "http://127.0.0.1:17891";
+const base = process.env.PROOF_BASE_URL || "http://localhost:3080";
 const port = Number(process.env.PROOF_CDP_PORT || 9336);
 const out = ".cache/proof-qa";
+fs.rmSync(`${out}/profile`, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 const chrome = Bun.spawn([
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "--headless=new", `--remote-debugging-port=${port}`,
-  "--user-data-dir=/tmp/unkernelos-proof-glossary-qa", "--no-first-run",
+  `--user-data-dir=${process.cwd()}/${out}/profile`, "--no-first-run",
   "--no-default-browser-check", "--disable-background-timer-throttling",
   "--disable-renderer-backgrounding", "about:blank",
 ], { stdout: "ignore", stderr: Bun.file(`${out}/chrome.log`) });
@@ -79,7 +80,7 @@ try {
     button('Récit').click();await wait(150);
     button('Direct',root.querySelector('[data-proof-glossary]').parentElement).click();await wait(150);
     const editor=root.querySelector('[data-proof-glossary]');
-    assert('The checked proof exposes an editable narrative vocabulary',!!editor&&root.querySelector('.font-serif').textContent.includes('il pleut'));
+    assert('The checked proof exposes an editable narrative vocabulary',!!editor&&root.querySelector('.pf-story').textContent.includes('il pleut'));
     const input=(label,text)=>{
       const el=editor.querySelector('[aria-label="'+label+'"]');
       Object.getOwnPropertyDescriptor(el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(el,text);
@@ -88,7 +89,7 @@ try {
     editor.querySelector('[aria-label="Modifier la définition de p"]').click();await wait(50);
     input('Lecture usuelle','le soleil brille');input('Définition rigoureuse','le ciel est lumineux');
     button('Enregistrer',editor).click();await wait(150);
-    assert('Editing a definition updates the actual narrative immediately',root.querySelector('.font-serif').textContent.includes('le soleil brille')&&!root.querySelector('.font-serif').textContent.includes('il pleut'));
+    assert('Editing a definition updates the actual narrative immediately',root.querySelector('.pf-story').textContent.includes('le soleil brille')&&!root.querySelector('.pf-story').textContent.includes('il pleut'));
     assert('Edited definitions are saved in the Poule source',localStorage.getItem('unkernelos.poule.source.v1').includes('le soleil brille — le ciel est lumineux'));
     const code=localStorage.getItem('unkernelos.poule.source.v1');
     assert('The checked theorem is not rewritten',code.includes('theorem identite : p() -> p() = fun (h : p()) => h'));
@@ -96,7 +97,7 @@ try {
     input('Symbole et paramètres','pair(n)');input('Lecture usuelle','{n} est pair');input('Définition rigoureuse','{n} est divisible par 2');
     button('Enregistrer',editor).click();await wait(150);
     assert('Users can write a new parameterized definition',!!editor.querySelector('[aria-label="Modifier la définition de pair"]')&&localStorage.getItem('unkernelos.poule.source.v1').includes('(*@ pair(n) : {n} est pair — {n} est divisible par 2 *)'));
-    assert('Unused definitions remain available for other narratives',editor.textContent.includes('non utilisé dans ce récit'));
+    assert('Unused definitions remain available for other narratives',editor.textContent.includes('Pas encore utilisé dans ce récit'));
     button('Ajouter une définition',editor).click();await wait(50);
     input('Symbole et paramètres','p');input('Lecture usuelle','duplicate');
     button('Enregistrer',editor).click();await wait(50);
@@ -114,13 +115,13 @@ try {
     assert('Removing a definition can be undone',!!editor.querySelector('[aria-label="Modifier la définition de pair"]'));
     editor.querySelector('[aria-label="Modifier la définition de p"]').click();await wait(50);
     input('Lecture usuelle','unsaved cancelled text');button('Annuler',editor).click();await wait(50);
-    assert('Cancelling preserves the saved definition',root.querySelector('.font-serif').textContent.includes('le soleil brille')&&!localStorage.getItem('unkernelos.poule.source.v1').includes('unsaved cancelled text'));
+    assert('Cancelling preserves the saved definition',root.querySelector('.pf-story').textContent.includes('le soleil brille')&&!localStorage.getItem('unkernelos.poule.source.v1').includes('unsaved cancelled text'));
     const saved=localStorage.getItem('unkernelos.poule.source.v1');
     await call('wm.close',{windowId:id});await call('wm.open',{appId:'proof-studio'});await wait(1400);
     const reopened=document.querySelector('[data-app-content]');
     assert('Definitions survive closing and reopening Proof Studio',localStorage.getItem('unkernelos.poule.source.v1')===saved);
     button('Récit',reopened).click();await wait(100);button('Direct',reopened.querySelector('[data-proof-glossary]').parentElement).click();await wait(100);
-    assert('Reopened narrative uses the edited definitions',reopened.querySelector('.font-serif').textContent.includes('le soleil brille')&&!!reopened.querySelector('[aria-label="Modifier la définition de pair"]'));
+    assert('Reopened narrative uses the edited definitions',reopened.querySelector('.pf-story').textContent.includes('le soleil brille')&&!!reopened.querySelector('[aria-label="Modifier la définition de pair"]'));
     assert('Poule still proves the annotated theorem',!!reopened.querySelector('button[title^="Prouvé"]'));
     return out;
   })()`);

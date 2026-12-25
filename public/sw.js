@@ -3,7 +3,7 @@
 // while providing PWA app-shell caching and leaving /vm/ strictly untouched for vm-sw.js.
 "use strict";
 
-const CACHE_NAME = "unkernelos-pwa-v1";
+const CACHE_NAME = "unkernelos-pwa-v2";
 const BASE = new URL("./", self.location.href).pathname.replace(/\/?$/, "/");
 const VM_PREFIX = `${BASE}vm/`;
 const DISTRO_PREFIX = `${BASE}distros/`;
@@ -18,7 +18,6 @@ const IS_SAFARI =
 const COEP_VALUE = IS_SAFARI ? "require-corp" : "credentialless";
 
 const SHELL_ASSETS = [
-  `${BASE}`,
   `${BASE}index.html`,
   `${BASE}manifest.webmanifest`,
   `${BASE}icon.svg`,
@@ -81,6 +80,9 @@ self.addEventListener("fetch", (event) => {
   // Authentication and control must always reach the running native service.
   if (url.pathname.startsWith("/__companion/") || url.pathname === "/mcp" || url.pathname.startsWith("/mcp/")) return;
 
+  // The development server's modules change all the time.
+  if (/^\/(src|node_modules|@vite|@fs|@id|@react-refresh)/.test(url.pathname)) return;
+
   // Never interfere with guest preview Service Worker scope (/vm/)
   if (url.pathname.startsWith(VM_PREFIX)) return;
 
@@ -95,42 +97,51 @@ self.addEventListener("fetch", (event) => {
   // Navigation requests: network-first with offline cache fallback + COOP/COEP headers
   if (req.mode === "navigate") {
     event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
-          }
+      (async () => {
+        const res = await fetch(req).catch(() => null);
+        if (res) {
+          if (res.ok && (url.pathname === BASE || url.pathname === `${BASE}index.html`)) event.waitUntil(keepPage(res.clone()));
           return withIsolationHeaders(res);
-        })
-        .catch(async () => {
-          const cached = (await caches.match(req)) || (await caches.match(`${BASE}index.html`));
-          return cached ? withIsolationHeaders(cached) : new Response("Offline", { status: 503 });
-        })
+        }
+        const cached = await caches.match(`${BASE}index.html`);
+        return cached ? withIsolationHeaders(cached) : new Response("Hors ligne", { status: 503 });
+      })()
     );
     return;
   }
 
-  // Hashed static assets (JS/CSS/WASM/icons): stale-while-revalidate + COOP/COEP headers
   event.respondWith(
     (async () => {
-      const cached = await caches.match(req);
-      const netPromise = fetch(req)
-        .then((res) => {
-          if (res.ok && res.status === 200) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
-          }
-          return res;
-        })
-        .catch(() => null);
-
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(req);
+      // Vite puts a hash of the content in these names: a copy never gets old.
+      if (cached && HASHED.test(url.pathname)) return withIsolationHeaders(cached);
+      const net = fetch(req).then((res) => {
+        if (res.status === 200) event.waitUntil(cache.put(req, res.clone()).catch(() => {}));
+        return res;
+      });
       if (cached) {
-        event.waitUntil(netPromise);
+        event.waitUntil(net.catch(() => {}));
         return withIsolationHeaders(cached);
       }
-      const fresh = await netPromise;
-      return fresh ? withIsolationHeaders(fresh) : new Response("Network error", { status: 504 });
+      return withIsolationHeaders(await net);
     })()
   );
 });
+
+const HASHED = new RegExp(`^${BASE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}assets/.+-[\\w-]{8}\\.\\w+$`);
+
+/** Keeps the page for offline use; when it changed, drops the files the new version no longer has. */
+async function keepPage(res) {
+  const cache = await caches.open(CACHE_NAME);
+  const page = `${BASE}index.html`;
+  const body = await res.clone().text();
+  const before = await cache.match(page).then((r) => r?.text());
+  await cache.put(page, res);
+  if (before === undefined || before === body) return;
+  for (const old of await cache.keys()) {
+    if (!HASHED.test(new URL(old.url).pathname)) continue;
+    const head = await fetch(old.url, { method: "HEAD", cache: "no-store" }).catch(() => null);
+    if (head?.status === 404) await cache.delete(old);
+  }
+}

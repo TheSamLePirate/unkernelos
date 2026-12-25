@@ -196,10 +196,9 @@
   scrollbar-width: none;
 }
 
-/* Custom sleek scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -207,12 +206,22 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+  background: color-mix(in srgb, currentColor 22%, transparent);
+  border: 1px solid transparent;
   border-radius: 999px;
+  background-clip: padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.28);
+  background-color: color-mix(in srgb, currentColor 40%, transparent);
+}
+
+/* Nothing meant to be read is smaller than 11px, whatever an app asks for. */
+:is(
+  .text-\[7px\], .text-\[7\.5px\], .text-\[8px\], .text-\[8\.5px\], .text-\[9px\],
+  .text-\[9\.5px\], .text-\[10px\], .text-\[10\.5px\]
+) {
+  font-size: 11px;
 }
 
 /* Animations */
@@ -382,22 +391,6 @@ html[data-color-profile="monochrome-ink"] #root {
   animation: pulse-glow 2.4s ease-in-out infinite;
 }
 
-@keyframes boot-shimmer-slide {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(220%); }
-}
-
-.boot-shimmer {
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.45) 50%,
-    transparent 100%
-  );
-  width: 45%;
-  animation: boot-shimmer-slide 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
 /* Dynamic theme fallback wallpaper if WebGPU is disabled */
 .wallpaper-fallback {
   background: var(--wallpaper-fallback-bg);
@@ -407,7 +400,10 @@ html[data-color-profile="monochrome-ink"] #root {
   .animate-window-in,
   .animate-overlay-fade,
   .animate-dock-bounce,
-  .animate-pulse-glow {
+  .animate-pulse-glow,
+  [class*="fx-open-"],
+  .fx-chroma-active,
+  .os-edge-breath {
     animation: none !important;
   }
 }

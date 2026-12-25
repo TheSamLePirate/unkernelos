@@ -5,28 +5,15 @@ import {
 } from "../../core/app-surface-registry.tsx";
 import { Effect } from "effect";
 import {
-  Bold,
-  CheckSquare,
-  Code,
-  Columns2,
-  Download,
-  Eye,
-  FileText,
-  Heading1,
-  Heading2,
-  Italic,
-  List,
-  PenLine,
-  Plus,
-  Quote,
-  RefreshCw,
-  Save,
-  Search,
-  Trash2,
+  ArrowLeft, Bold, CheckSquare, Code, Columns2, Download, Eye, FilePlus2, Heading, Italic, List, MoreHorizontal, PencilLine, Quote, Trash2,
 } from "lucide-react";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { appRuntime, GuestFsService, VmService } from "../../core/runtime.ts";
+import { useIsMobile } from "../../core/use-viewport.ts";
 import { wmStore } from "../../wm/wm-store.ts";
+import { ActionMenu, below } from "../horizon/ActionMenu.tsx";
+import { askConfirm, askText } from "../horizon/ask.ts";
+import { Tool } from "../horizon/Tool.tsx";
 
 interface NoteEntry {
   readonly name: string;
@@ -36,22 +23,16 @@ interface NoteEntry {
 
 const NOTES_DIR = "/home/user/notes";
 
-const WELCOME_NOTE = `# Welcome to unkernelOS Notes Studio
+const WELCOME_NOTE = `# Bienvenue dans vos notes
 
-Your Markdown notes are stored directly inside **\`~/notes/\`** on your persistent Linux \`/data\` ext4 disk.
+Écrivez ici, tout s’enregistre seul.
 
-## Highlights
-- [x] Real-time split Markdown editor & live preview
-- [x] Persisted across reloads via IndexedDB ext4
-- [ ] Write architecture specs, prompts, or meeting notes
+## Quelques exemples
+- [x] Ouvrir l’app Notes
+- [ ] Cocher cette case
+- [ ] Créer ma première note
 
-> Tip: Press **⌘S** to save and flush to disk immediately.
-
-\`\`\`ts
-// Example snippet
-const os = "unkernelOS AAA WebOS";
-console.log(\`Running on \${os}\`);
-\`\`\`
+> Un titre commence par #, une liste par un tiret, et **le gras** s’entoure de deux étoiles.
 `;
 
 function renderInline(text: string): React.ReactNode {
@@ -63,7 +44,7 @@ function renderInline(text: string): React.ReactNode {
       return (
         <code
           key={i}
-          className="px-1.5 py-0.5 rounded bg-white/10 text-cyan-300 font-mono text-[11px]"
+          className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[0.88em] text-zinc-100"
         >
           {tok.slice(1, -1)}
         </code>
@@ -85,7 +66,7 @@ function renderInline(text: string): React.ReactNode {
     }
     if (tok.startsWith("~~") && tok.endsWith("~~")) {
       return (
-        <del key={i} className="line-through text-zinc-500">
+        <del key={i} className="line-through text-zinc-400">
           {tok.slice(2, -2)}
         </del>
       );
@@ -98,7 +79,7 @@ function renderInline(text: string): React.ReactNode {
           href={linkM[2]}
           target="_blank"
           rel="noreferrer"
-          className="text-violet-400 hover:underline"
+          className="text-(--hz-accent) underline underline-offset-2"
         >
           {linkM[1]}
         </a>
@@ -121,7 +102,6 @@ const MarkdownPreview: React.FC<{
 
     // Fenced code block
     if (line.trim().startsWith("```")) {
-      const lang = line.trim().slice(3).trim();
       const codeLines: string[] = [];
       i++;
       while (i < lines.length && !lines[i]!.trim().startsWith("```")) {
@@ -131,14 +111,9 @@ const MarkdownPreview: React.FC<{
       blocks.push(
         <div
           key={`code-${i}`}
-          className="my-3 rounded-xl bg-black/55 border border-white/10 overflow-hidden"
+          className="my-3 overflow-hidden rounded-lg bg-(--hz-app-well)"
         >
-          {lang && (
-            <div className="px-3 py-1 bg-white/[0.04] border-b border-white/8 text-[10px] font-mono uppercase text-zinc-400">
-              {lang}
-            </div>
-          )}
-          <pre className="p-3 text-xs font-mono text-cyan-200 overflow-x-auto leading-relaxed">
+          <pre className="overflow-x-auto p-3 font-mono text-[13px] leading-relaxed text-zinc-200">
             {codeLines.join("\n")}
           </pre>
         </div>,
@@ -149,7 +124,7 @@ const MarkdownPreview: React.FC<{
 
     if (/^###\s+/.test(line)) {
       blocks.push(
-        <h3 key={i} className="text-sm font-semibold text-white mt-4 mb-1.5">
+        <h3 key={i} className="mt-5 mb-1.5 text-base font-semibold text-zinc-50">
           {renderInline(line.replace(/^###\s+/, ""))}
         </h3>,
       );
@@ -157,7 +132,7 @@ const MarkdownPreview: React.FC<{
       blocks.push(
         <h2
           key={i}
-          className="text-base font-semibold text-white mt-5 mb-2 pb-1 border-b border-white/10"
+          className="mt-6 mb-2 text-lg font-semibold text-zinc-50"
         >
           {renderInline(line.replace(/^##\s+/, ""))}
         </h2>,
@@ -166,7 +141,7 @@ const MarkdownPreview: React.FC<{
       blocks.push(
         <h1
           key={i}
-          className="text-xl font-bold text-white mt-2 mb-3 tracking-tight"
+          className="mt-1 mb-3 text-2xl font-semibold tracking-tight text-zinc-50"
         >
           {renderInline(line.replace(/^#\s+/, ""))}
         </h1>,
@@ -175,7 +150,7 @@ const MarkdownPreview: React.FC<{
       blocks.push(
         <blockquote
           key={i}
-          className="my-2 pl-3 border-l-2 border-violet-400/70 text-xs text-zinc-300 italic bg-violet-500/8 py-1.5 pr-2 rounded-r-lg"
+          className="my-3 border-l-2 border-(--hz-accent) pl-3 text-zinc-300"
         >
           {renderInline(line.replace(/^>\s?/, ""))}
         </blockquote>,
@@ -187,15 +162,15 @@ const MarkdownPreview: React.FC<{
       blocks.push(
         <label
           key={i}
-          className="flex items-start gap-2 my-1 text-xs text-zinc-200 cursor-pointer"
+          className="my-1 flex cursor-pointer items-start gap-2.5 pointer-coarse:min-h-9"
         >
           <input
             type="checkbox"
             checked={checked}
             onChange={() => onToggleCheckbox(lineIdx)}
-            className="mt-0.5 accent-violet-500"
+            className="mt-1 h-4 w-4 shrink-0 accent-(--hz-accent) pointer-coarse:h-5 pointer-coarse:w-5"
           />
-          <span className={checked ? "line-through text-zinc-500" : ""}>
+          <span className={checked ? "line-through text-zinc-400" : ""}>
             {renderInline(text)}
           </span>
         </label>,
@@ -204,9 +179,9 @@ const MarkdownPreview: React.FC<{
       blocks.push(
         <div
           key={i}
-          className="flex items-start gap-2 my-1 text-xs text-zinc-300 pl-1"
+          className="my-1 flex items-start gap-2.5 pl-1"
         >
-          <span className="text-violet-400">•</span>
+          <span className="text-(--hz-accent)">•</span>
           <span>{renderInline(line.replace(/^[-*]\s+/, ""))}</span>
         </div>,
       );
@@ -214,7 +189,7 @@ const MarkdownPreview: React.FC<{
       blocks.push(<hr key={i} className="my-4 border-white/10" />);
     } else if (line.trim()) {
       blocks.push(
-        <p key={i} className="my-1.5 text-xs text-zinc-300 leading-relaxed">
+        <p key={i} className="my-2">
           {renderInline(line)}
         </p>,
       );
@@ -222,7 +197,7 @@ const MarkdownPreview: React.FC<{
     i++;
   }
 
-  return <div className="p-5 overflow-y-auto h-full select-text">{blocks}</div>;
+  return <div className="h-full overflow-y-auto p-5 text-[15px] leading-relaxed text-zinc-200 select-text"><div className="mx-auto max-w-[68ch]">{blocks}</div></div>;
 };
 
 export const NotesStudioApp: React.FC = () => {
@@ -232,11 +207,16 @@ export const NotesStudioApp: React.FC = () => {
   const [savedContent, setSavedContent] = useState("");
   const [view, setView] = useState<"split" | "edit" | "preview">("split");
   const [filter, setFilter] = useState("");
+  /** On a narrow screen, the list and the note take turns. */
+  const [reading, setReading] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const phone = useIsMobile();
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const session = React.useContext(WindowSessionContext);
   const revision = useSurfaceRevision(
+    phone && !reading,
     activeNote?.path,
     content,
     savedContent,
@@ -249,7 +229,7 @@ export const NotesStudioApp: React.FC = () => {
       detail: activeNote?.name,
     },
     document: activeNote?.path,
-    title: activeNote?.name,
+    title: phone && !reading ? undefined : activeNote?.name.replace(/\.md$/, ""),
     revision,
     status: "live",
     state: {
@@ -281,7 +261,7 @@ export const NotesStudioApp: React.FC = () => {
             (e) => !e.isDir && e.name.endsWith(".md"),
           );
           if (mdFiles.length === 0) {
-            yield* fs.writeFileText(`${NOTES_DIR}/welcome.md`, WELCOME_NOTE);
+            yield* fs.writeFileText(`${NOTES_DIR}/Bienvenue.md`, WELCOME_NOTE);
             entries = yield* fs.listDir(NOTES_DIR);
           }
           return entries
@@ -302,6 +282,7 @@ export const NotesStudioApp: React.FC = () => {
   }, [activeNote]);
 
   const openNote = async (n: NoteEntry) => {
+    await flush();
     const res = await appRuntime.runPromise(
       Effect.either(
         Effect.flatMap(GuestFsService, (fs) => fs.readFileText(n.path)),
@@ -320,63 +301,98 @@ export const NotesStudioApp: React.FC = () => {
     void loadNotes();
   }, []);
 
+  const write = (path: string, text: string) =>
+    appRuntime.runPromise(
+      Effect.either(
+        Effect.gen(function* () {
+          yield* (yield* GuestFsService).writeFileText(path, text);
+          yield* (yield* VmService).syncDisk();
+        }),
+      ),
+    );
+
   const saveNote = async () => {
     if (!activeNote) return;
     setSaving(true);
-    const res = await appRuntime.runPromise(
-      Effect.either(
-        Effect.gen(function* () {
-          const fs = yield* GuestFsService;
-          const vm = yield* VmService;
-          yield* fs.writeFileText(activeNote.path, content);
-          yield* vm.syncDisk();
-        }),
-      ),
-    );
+    const res = await write(activeNote.path, content);
     setSaving(false);
-    if (res._tag === "Right") {
-      setSavedContent(content);
-      wmStore.pushToast("Note Saved", activeNote.name, "success");
-    } else {
-      wmStore.pushToast("Save Failed", res.left.message, "error");
-    }
+    failed.current = res._tag === "Left" ? content : null;
+    if (res._tag === "Right") setSavedContent(content);
+    else wmStore.pushToast("Note non enregistrée", res.left.message, "error");
     return res._tag === "Right";
   };
 
+  // Notes save themselves: shortly after typing stops, before another note opens, and when the window closes.
+  const failed = useRef<string | null>(null);
+  const pending = useRef<{ path: string; text: string } | null>(null);
+  pending.current = activeNote && content !== savedContent ? { path: activeNote.path, text: content } : null;
+  const flush = async () => {
+    const p = pending.current;
+    if (p) await write(p.path, p.text);
+  };
+  useEffect(() => {
+    if (!activeNote || content === savedContent || saving || failed.current === content) return;
+    const id = setTimeout(() => void saveNote(), 1200);
+    return () => clearTimeout(id);
+  }, [content, savedContent, activeNote, saving]);
+  useEffect(() => () => void flush(), []);
+
   const createNote = async () => {
-    const raw = window.prompt(
-      "New note filename:",
-      `note-${new Date().toISOString().slice(0, 10)}.md`,
-    );
-    if (!raw?.trim()) return;
-    const name = raw.trim().endsWith(".md") ? raw.trim() : `${raw.trim()}.md`;
+    const raw = await askText({ title: "Nouvelle note", action: "Créer", value: `Note du ${new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}` });
+    if (!raw) return;
+    const title = raw.replace(/\.md$/, "").replace(/\//g, "-");
+    const name = `${title}.md`;
     const path = `${NOTES_DIR}/${name}`;
-    const initial = `# ${name.replace(/\.md$/, "")}\n\n`;
-    await appRuntime.runPromise(
-      Effect.either(
-        Effect.gen(function* () {
-          const fs = yield* GuestFsService;
-          yield* fs.mkdir(NOTES_DIR);
-          yield* fs.writeFileText(path, initial);
-        }),
-      ),
-    );
+    const same = notes.find((n) => n.path === path);
+    if (!same) {
+      const res = await write(path, `# ${title}\n\n`);
+      if (res._tag === "Left") {
+        wmStore.pushToast("Note non créée", res.left.message, "error");
+        return;
+      }
+      await loadNotes();
+    }
+    await openNote(same ?? { name, path, mtime: "" });
+    setReading(true);
+  };
+
+  const renameNote = async (n: NoteEntry) => {
+    const old = n.name.replace(/\.md$/, "");
+    const raw = await askText({ title: "Renommer la note", action: "Renommer", value: old });
+    const name = `${raw?.replace(/\.md$/, "").replace(/\//g, "-")}.md`;
+    if (!raw || name === n.name) return;
+    if (notes.some((x) => x.name === name)) {
+      wmStore.pushToast("Ce nom est déjà pris", name.replace(/\.md$/, ""), "error");
+      return;
+    }
+    await flush();
+    setSavedContent(content);
+    const path = `${NOTES_DIR}/${name}`;
+    const res = await appRuntime.runPromise(Effect.either(Effect.flatMap(GuestFsService, (fs) => fs.rename(n.path, path))));
+    if (res._tag === "Left") {
+      wmStore.pushToast("Note non renommée", res.left.message, "error");
+      return;
+    }
+    pending.current = null;
     await loadNotes();
-    const entry: NoteEntry = { name, path, mtime: "just now" };
-    setActiveNote(entry);
-    setContent(initial);
-    setSavedContent(initial);
+    await openNote({ name, path, mtime: n.mtime });
   };
 
   const deleteNote = async (n: NoteEntry) => {
-    if (!window.confirm(`Delete ${n.name}?`)) return;
-    await appRuntime.runPromise(
+    if (!(await askConfirm({ title: `Supprimer « ${n.name.replace(/\.md$/, "")} » ?`, text: "Cette note sera effacée définitivement.", action: "Supprimer", danger: true }))) return;
+    pending.current = null;
+    const res = await appRuntime.runPromise(
       Effect.either(Effect.flatMap(GuestFsService, (fs) => fs.remove(n.path))),
     );
+    if (res._tag === "Left") {
+      wmStore.pushToast("Note non supprimée", res.left.message, "error");
+      return;
+    }
     if (activeNote?.path === n.path) {
       setActiveNote(null);
       setContent("");
       setSavedContent("");
+      setReading(false);
     }
     await loadNotes();
   };
@@ -423,239 +439,109 @@ export const NotesStudioApp: React.FC = () => {
   );
   const dirty = content !== savedContent;
 
+  const formats = [
+    ["Titre", Heading, "## ", ""],
+    ["Gras", Bold, "**", "**"],
+    ["Italique", Italic, "*", "*"],
+    ["Liste", List, "- ", ""],
+    ["Case à cocher", CheckSquare, "- [ ] ", ""],
+    ["Citation", Quote, "> ", ""],
+    ["Code", Code, "```\n", "\n```"],
+  ] as const;
+
   return (
-    <div
-      data-horizon-app="notes"
-      className="flex w-full h-full bg-[#090b12]/96 overflow-hidden"
-    >
-      {/* Left Notes List */}
-      <aside className="w-56 shrink-0 bg-black/35 border-r border-white/10 p-3 flex flex-col gap-2.5">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-white flex items-center gap-1.5">
-            <FileText className="w-3.5 h-3.5 text-amber-400" />
-            ~/notes
-          </span>
+    <div data-horizon-app="notes" className="@container h-full w-full hz-app text-zinc-200">
+      <div className="flex h-full">
+        <aside className={`${reading ? "hidden" : "flex"} w-full shrink-0 flex-col gap-2 p-3 @2xl:flex @2xl:w-60 @2xl:border-r @2xl:border-white/10`}>
           <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => void loadNotes()}
-              className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white"
-              title="Refresh"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => void createNote()}
-              className="p-1 rounded bg-violet-500/25 hover:bg-violet-500/40 text-violet-200"
-              title="New Note"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
+            <input
+              type="search"
+              aria-label="Chercher une note"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder="Chercher"
+              className="h-9 min-w-0 flex-1 rounded-lg border border-white/15 bg-(--hz-app-well) px-3 text-[13px] outline-none placeholder:text-zinc-400 focus:border-(--hz-accent) pointer-coarse:h-11 pointer-coarse:text-base"
+            />
+            <Tool label="Nouvelle note" press={() => void createNote()}><FilePlus2 /></Tool>
           </div>
-        </div>
-
-        <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-black/50 border border-white/10">
-          <Search className="w-3 h-3 text-zinc-500" />
-          <input
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            placeholder="Filter notes..."
-            className="flex-1 bg-transparent text-[11px] text-zinc-200 outline-none"
-          />
-        </div>
-
-        <div className="flex-1 overflow-y-auto space-y-1">
-          {filteredNotes.map((n) => {
-            const active = activeNote?.path === n.path;
-            return (
-              <div
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {filteredNotes.map((n) => (
+              <button
                 key={n.path}
-                onClick={() => void openNote(n)}
-                className={`group flex items-center justify-between px-2.5 py-2 rounded-xl cursor-pointer transition ${
-                  active
-                    ? "bg-violet-500/22 border border-violet-400/35 text-white"
-                    : "bg-white/[0.02] hover:bg-white/8 text-zinc-300"
-                }`}
+                type="button"
+                aria-current={activeNote?.path === n.path || undefined}
+                onClick={() => { void openNote(n); setReading(true); }}
+                className="flex min-h-10 w-full items-center rounded-lg px-3 text-left text-[13px] hover:bg-white/6 @2xl:aria-[current]:bg-white/12 pointer-coarse:min-h-13 pointer-coarse:text-base"
               >
-                <div className="min-w-0">
-                  <div className="text-xs font-medium truncate">
-                    {n.name.replace(/\.md$/, "")}
-                  </div>
-                  <div className="text-[10px] text-zinc-500 font-mono">
-                    {n.mtime || n.name}
+                <span className="truncate">{n.name.replace(/\.md$/, "")}</span>
+              </button>
+            ))}
+            {filteredNotes.length === 0 && filter && <p className="px-3 py-2 text-[13px] text-zinc-400">Aucune note à ce nom.</p>}
+          </div>
+        </aside>
+
+        {activeNote ? (
+          <div className={`${reading ? "flex" : "hidden"} min-w-0 flex-1 flex-col @2xl:flex`}>
+            <div className="flex shrink-0 items-center gap-1 border-b border-white/10 px-2 py-1">
+              <span className="@2xl:hidden"><Tool label="Toutes les notes" press={() => { void flush(); setReading(false); }}><ArrowLeft /></Tool></span>
+              <span className="min-w-0 truncate px-1.5 text-sm font-medium">{activeNote.name.replace(/\.md$/, "")}</span>
+              <span className="text-xs text-zinc-400" role="status">{saving ? "Enregistrement…" : dirty ? "Modifiée" : "Enregistrée"}</span>
+              <span className="flex-1" />
+              <Tool label={view === "preview" ? "Modifier" : "Lire"} press={() => setView(view === "preview" ? "split" : "preview")}>{view === "preview" ? <PencilLine /> : <Eye />}</Tool>
+              {view !== "preview" && (
+                <span className="hidden @4xl:block"><Tool label="Aperçu à côté" on={view === "split"} press={() => setView(view === "split" ? "edit" : "split")}><Columns2 /></Tool></span>
+              )}
+              <Tool label="Plus d’actions" press={(e) => setMenu(below(e))}><MoreHorizontal /></Tool>
+            </div>
+            <div className="flex min-h-0 flex-1 divide-x divide-white/10">
+              {view !== "preview" && (
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <textarea
+                    ref={editorRef}
+                    aria-label="Texte de la note"
+                    value={content}
+                    onChange={(e) => setContent(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+                        e.preventDefault();
+                        void saveNote();
+                      }
+                    }}
+                    placeholder="Écrivez votre note…"
+                    className="min-h-0 w-full flex-1 resize-none bg-transparent p-5 text-[15px] leading-relaxed outline-none select-text pointer-coarse:text-base"
+                  />
+                  <div role="toolbar" aria-label="Mise en forme" className="flex shrink-0 overflow-x-auto border-t border-white/10 px-2 py-1">
+                    {formats.map(([label, Icon, before, after]) => (
+                      <Tool key={label} label={label} press={() => insertSnippet(before, after)}><Icon /></Tool>
+                    ))}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void deleteNote(n);
-                  }}
-                  className="opacity-0 group-hover:opacity-100 p-1 text-zinc-500 hover:text-rose-400"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </aside>
-
-      {/* Right Editor + Preview */}
-      <div className="flex-1 min-w-0 flex flex-col min-h-0">
-        {/* Markdown Toolbar */}
-        <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-black/40 border-b border-white/10 shrink-0">
-          <div className="flex items-center gap-0.5">
-            <button
-              type="button"
-              onClick={() => insertSnippet("# ")}
-              className="p-1.5 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white"
-              title="Heading 1"
-            >
-              <Heading1 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => insertSnippet("## ")}
-              className="p-1.5 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white"
-              title="Heading 2"
-            >
-              <Heading2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => insertSnippet("**", "**")}
-              className="p-1.5 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white"
-              title="Bold"
-            >
-              <Bold className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => insertSnippet("*", "*")}
-              className="p-1.5 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white"
-              title="Italic"
-            >
-              <Italic className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => insertSnippet("```\n", "\n```")}
-              className="p-1.5 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white"
-              title="Code Block"
-            >
-              <Code className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => insertSnippet("- ")}
-              className="p-1.5 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white"
-              title="List"
-            >
-              <List className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => insertSnippet("- [ ] ")}
-              className="p-1.5 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white"
-              title="Checklist"
-            >
-              <CheckSquare className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => insertSnippet("> ")}
-              className="p-1.5 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white"
-              title="Quote"
-            >
-              <Quote className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <div className="flex items-center bg-white/5 p-0.5 rounded-lg border border-white/10">
-              <button
-                type="button"
-                onClick={() => setView("edit")}
-                className={`p-1 rounded ${view === "edit" ? "bg-white/15 text-white" : "text-zinc-400"}`}
-                title="Editor Only"
-              >
-                <PenLine className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setView("split")}
-                className={`p-1 rounded ${view === "split" ? "bg-white/15 text-white" : "text-zinc-400"}`}
-                title="Split View"
-              >
-                <Columns2 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setView("preview")}
-                className={`p-1 rounded ${view === "preview" ? "bg-white/15 text-white" : "text-zinc-400"}`}
-                title="Preview Only"
-              >
-                <Eye className="w-3.5 h-3.5" />
-              </button>
+              )}
+              {view !== "edit" && (
+                <div className={`min-w-0 flex-1 ${view === "split" ? "hidden @4xl:block" : ""}`}>
+                  <MarkdownPreview content={content} onToggleCheckbox={toggleCheckboxLine} />
+                </div>
+              )}
             </div>
-
-            <button
-              type="button"
-              onClick={downloadNote}
-              disabled={!activeNote}
-              className="p-1.5 rounded-lg bg-white/8 hover:bg-white/14 text-zinc-300 disabled:opacity-40"
-              title="Export .md"
-            >
-              <Download className="w-3.5 h-3.5" />
-            </button>
-
-            <button
-              type="button"
-              disabled={!activeNote || !dirty || saving}
-              onClick={() => void saveNote()}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-violet-600 hover:bg-violet-500 text-white disabled:opacity-40 transition"
-            >
-              <Save className="w-3 h-3" />
-              {saving ? "Saving..." : dirty ? "Save*" : "Saved"}
-            </button>
           </div>
-        </div>
-
-        {/* Content Area */}
-        <div
-          className={`hz-notes-content flex-1 min-h-0 grid ${
-            view === "split"
-              ? "grid-cols-2 divide-x divide-white/10"
-              : "grid-cols-1"
-          }`}
-        >
-          {(view === "edit" || view === "split") && (
-            <textarea
-              ref={editorRef}
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              onKeyDown={(e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
-                  e.preventDefault();
-                  void saveNote();
-                }
-              }}
-              placeholder="Write Markdown..."
-              className="w-full h-full p-5 bg-[#0b0d16] text-xs font-mono text-zinc-100 leading-relaxed outline-none resize-none select-text"
-            />
-          )}
-          {(view === "preview" || view === "split") && (
-            <div className="min-h-0 overflow-hidden bg-[#080a12]">
-              <MarkdownPreview
-                content={content}
-                onToggleCheckbox={toggleCheckboxLine}
-              />
-            </div>
-          )}
-        </div>
+        ) : (
+          <div className="hidden flex-1 items-center justify-center @2xl:flex">
+            <button type="button" onClick={() => void createNote()} className="hz-btn hz-btn-primary">Nouvelle note</button>
+          </div>
+        )}
       </div>
+      {menu && activeNote && (
+        <ActionMenu
+          label={activeNote.name.replace(/\.md$/, "")}
+          at={menu}
+          close={() => setMenu(null)}
+          actions={[
+            { label: "Renommer", icon: PencilLine, run: () => void renameNote(activeNote) },
+            { label: "Télécharger", icon: Download, run: downloadNote },
+            { label: "Supprimer", icon: Trash2, danger: true, run: () => void deleteNote(activeNote) },
+          ]}
+        />
+      )}
     </div>
   );
 };

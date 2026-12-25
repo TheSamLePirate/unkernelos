@@ -1,289 +1,249 @@
-import {
-  ArrowUpRight,
-  Circle,
-  Download,
-  Eraser,
-  Grid,
-  Pen,
-  Square,
-  Trash2,
-  Type,
-  Undo2,
-} from "lucide-react";
+import { ArrowUpRight, Circle, Download, Eraser, Grid3x3, Palette, Pen, Redo2, Square, Trash2, Type, Undo2, type LucideIcon } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
 import { wmStore } from "../../wm/wm-store.ts";
+import { askText } from "../horizon/ask.ts";
+import { IconButton, Popover } from "./shared/tool.tsx";
 
 type DrawTool = "pen" | "rect" | "circle" | "arrow" | "text" | "eraser";
-
+interface Point { readonly x: number; readonly y: number }
 interface DrawElement {
   readonly id: string;
   readonly tool: DrawTool;
+  /** A colour, or "ink": the text colour of the current appearance. */
   readonly color: string;
   readonly width: number;
-  readonly points: readonly { x: number; y: number }[];
+  readonly points: readonly Point[];
   readonly text?: string;
 }
 
-const PALETTE = ["#f4f4f5", "#8b5cf6", "#22d3ee", "#10b981", "#f59e0b", "#f43f5e", "#ec4899"];
+const TOOLS: readonly (readonly [DrawTool, LucideIcon, string])[] = [
+  ["pen", Pen, "Crayon"],
+  ["arrow", ArrowUpRight, "Flèche"],
+  ["rect", Square, "Rectangle"],
+  ["circle", Circle, "Cercle"],
+  ["text", Type, "Texte"],
+  ["eraser", Eraser, "Gomme"],
+];
+const COLORS: readonly (readonly [string, string])[] = [
+  ["ink", "Encre"],
+  ["#4f93b5", "Bleu"],
+  ["#4a9a78", "Vert"],
+  ["#d09a3c", "Ocre"],
+  ["#cf5f4c", "Rouge"],
+  ["#8a78c2", "Violet"],
+];
+const SAVED = "unkernel:whiteboard:v1";
+
+const load = (): DrawElement[] => {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(SAVED) ?? "[]");
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+};
+
+const paint = (ctx: CanvasRenderingContext2D, el: DrawElement, ink: string): void => {
+  const a = el.points[0];
+  const b = el.points.at(-1);
+  if (!a || !b) return;
+  ctx.globalCompositeOperation = el.tool === "eraser" ? "destination-out" : "source-over";
+  ctx.strokeStyle = ctx.fillStyle = el.color === "ink" ? ink : el.color;
+  ctx.lineWidth = el.tool === "eraser" ? el.width * 5 : el.width;
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.beginPath();
+  if (el.tool === "text") {
+    ctx.font = `600 ${14 + el.width * 2}px Inter, sans-serif`;
+    ctx.fillText(el.text ?? "", a.x, a.y);
+    return;
+  }
+  if (el.tool === "rect") ctx.rect(a.x, a.y, b.x - a.x, b.y - a.y);
+  else if (el.tool === "circle") ctx.arc(a.x, a.y, Math.hypot(b.x - a.x, b.y - a.y), 0, Math.PI * 2);
+  else if (el.tool === "arrow") {
+    const angle = Math.atan2(b.y - a.y, b.x - a.x);
+    const head = 10 + el.width * 2;
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.lineTo(b.x - head * Math.cos(angle - 0.45), b.y - head * Math.sin(angle - 0.45));
+    ctx.moveTo(b.x, b.y);
+    ctx.lineTo(b.x - head * Math.cos(angle + 0.45), b.y - head * Math.sin(angle + 0.45));
+  } else {
+    // Through the middles, so that a quick line stays round.
+    ctx.moveTo(a.x, a.y);
+    for (let i = 1; i < el.points.length - 1; i++) {
+      const p = el.points[i]!;
+      const q = el.points[i + 1]!;
+      ctx.quadraticCurveTo(p.x, p.y, (p.x + q.x) / 2, (p.y + q.y) / 2);
+    }
+    ctx.lineTo(b.x, b.y);
+  }
+  ctx.stroke();
+};
 
 export const WhiteboardApp: React.FC = () => {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
   const [tool, setTool] = useState<DrawTool>("pen");
-  const [color, setColor] = useState("#22d3ee");
-  const [strokeWidth, setStrokeWidth] = useState(3);
-  const [showGrid, setShowGrid] = useState(true);
-  const [elements, setElements] = useState<DrawElement[]>([]);
-  const drawingRef = useRef<DrawElement | null>(null);
+  const [color, setColor] = useState("ink");
+  const [width, setWidth] = useState(3);
+  const [grid, setGrid] = useState(true);
+  const [elements, setElements] = useState<DrawElement[]>(load);
+  /** What "undo" and "redo" return to. */
+  const [past, setPast] = useState<DrawElement[][]>([]);
+  const [future, setFuture] = useState<DrawElement[][]>([]);
+  const drawing = useRef<DrawElement | null>(null);
 
-  const renderAll = (list: DrawElement[], active: DrawElement | null) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    const rect = canvas.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(1, Math.floor(rect.width * dpr));
-    const h = Math.max(1, Math.floor(rect.height * dpr));
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-    }
-
-    ctx.save();
-    ctx.scale(dpr, dpr);
-    ctx.fillStyle = "#080a12";
-    ctx.fillRect(0, 0, rect.width, rect.height);
-
-    if (showGrid) {
-      ctx.strokeStyle = "rgba(255,255,255,0.045)";
-      ctx.lineWidth = 1;
-      for (let x = 0; x < rect.width; x += 28) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, rect.height);
-        ctx.stroke();
-      }
-      for (let y = 0; y < rect.height; y += 28) {
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(rect.width, y);
-        ctx.stroke();
-      }
-    }
-
-    const all = active ? [...list, active] : list;
-    for (const el of all) {
-      if (el.points.length === 0) continue;
-      ctx.strokeStyle = el.tool === "eraser" ? "#080a12" : el.color;
-      ctx.fillStyle = el.color;
-      ctx.lineWidth = el.tool === "eraser" ? el.width * 5 : el.width;
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-
-      const p0 = el.points[0]!;
-      const p1 = el.points[el.points.length - 1]!;
-
-      if (el.tool === "pen" || el.tool === "eraser") {
-        ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y);
-        for (let i = 1; i < el.points.length; i++) {
-          ctx.lineTo(el.points[i]!.x, el.points[i]!.y);
-        }
-        ctx.stroke();
-      } else if (el.tool === "rect") {
-        ctx.strokeRect(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y);
-      } else if (el.tool === "circle") {
-        const r = Math.hypot(p1.x - p0.x, p1.y - p0.y);
-        ctx.beginPath();
-        ctx.arc(p0.x, p0.y, r, 0, Math.PI * 2);
-        ctx.stroke();
-      } else if (el.tool === "arrow") {
-        ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y);
-        ctx.lineTo(p1.x, p1.y);
-        ctx.stroke();
-        const angle = Math.atan2(p1.y - p0.y, p1.x - p0.x);
-        const head = 12;
-        ctx.beginPath();
-        ctx.moveTo(p1.x, p1.y);
-        ctx.lineTo(p1.x - head * Math.cos(angle - 0.45), p1.y - head * Math.sin(angle - 0.45));
-        ctx.moveTo(p1.x, p1.y);
-        ctx.lineTo(p1.x - head * Math.cos(angle + 0.45), p1.y - head * Math.sin(angle + 0.45));
-        ctx.stroke();
-      } else if (el.tool === "text" && el.text) {
-        ctx.font = "600 15px Inter, sans-serif";
-        ctx.fillText(el.text, p0.x, p0.y);
-      }
-    }
-    ctx.restore();
+  const change = (next: DrawElement[]) => {
+    setPast([...past.slice(-60), elements]);
+    setFuture([]);
+    setElements(next);
   };
+  const undo = () => {
+    const last = past.at(-1);
+    if (!last) return;
+    setPast(past.slice(0, -1));
+    setFuture([...future, elements]);
+    setElements(last);
+  };
+  const redo = () => {
+    const next = future.at(-1);
+    if (!next) return;
+    setFuture(future.slice(0, -1));
+    setPast([...past, elements]);
+    setElements(next);
+  };
+
+  const draw = () => {
+    const el = canvas.current;
+    const ctx = el?.getContext("2d");
+    if (!el || !ctx) return;
+    const ratio = Math.min(devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.floor(el.clientWidth * ratio));
+    const h = Math.max(1, Math.floor(el.clientHeight * ratio));
+    if (el.width !== w || el.height !== h) {
+      el.width = w;
+      el.height = h;
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.clearRect(0, 0, w, h);
+    ctx.scale(ratio, ratio);
+    const ink = getComputedStyle(el).color;
+    for (const item of elements) paint(ctx, item, ink);
+    if (drawing.current) paint(ctx, drawing.current, ink);
+  };
+  const latest = useRef(draw);
+  latest.current = draw;
 
   useEffect(() => {
-    renderAll(elements, drawingRef.current);
-  }, [elements, showGrid]);
+    draw();
+    try {
+      localStorage.setItem(SAVED, JSON.stringify(elements));
+    } catch {
+      // Storage is full: the drawing stays on screen, and can be exported.
+    }
+  }, [elements]);
+  useEffect(() => {
+    const redraw = () => latest.current();
+    const size = new ResizeObserver(redraw);
+    size.observe(canvas.current!);
+    const appearance = new MutationObserver(redraw);
+    appearance.observe(document.documentElement, { attributeFilter: ["data-horizon-appearance"] });
+    return () => {
+      size.disconnect();
+      appearance.disconnect();
+    };
+  }, []);
 
-  const getPos = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  const at = (e: React.PointerEvent | PointerEvent): Point => {
+    const r = canvas.current!.getBoundingClientRect();
+    // The window may be shown smaller than its real size.
+    const zoom = r.width / canvas.current!.clientWidth || 1;
+    return { x: Math.round(((e.clientX - r.left) / zoom) * 10) / 10, y: Math.round(((e.clientY - r.top) / zoom) * 10) / 10 };
   };
-
-  const onMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const pos = getPos(e);
+  const down = async (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0 || !e.isPrimary) return;
+    const p = at(e);
+    const item: DrawElement = { id: crypto.randomUUID(), tool, color, width, points: [p] };
     if (tool === "text") {
-      const txt = window.prompt("Label text:");
-      if (txt?.trim()) {
-        setElements((prev) => [
-          ...prev,
-          { id: Math.random().toString(36).slice(2), tool: "text", color, width: strokeWidth, points: [pos], text: txt.trim() },
-        ]);
-      }
+      const text = await askText({ title: "Écrire sur le tableau", action: "Placer" });
+      if (text?.trim()) change([...elements, { ...item, text: text.trim() }]);
       return;
     }
-    drawingRef.current = {
-      id: Math.random().toString(36).slice(2),
-      tool,
-      color,
-      width: strokeWidth,
-      points: [pos],
-    };
-    renderAll(elements, drawingRef.current);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drawing.current = item;
+    draw();
   };
-
-  const onMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!drawingRef.current) return;
-    const pos = getPos(e);
-    const cur = drawingRef.current;
-    drawingRef.current = {
-      ...cur,
-      points: cur.tool === "pen" || cur.tool === "eraser" ? [...cur.points, pos] : [cur.points[0]!, pos],
-    };
-    renderAll(elements, drawingRef.current);
+  const move = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const item = drawing.current;
+    if (!item || !e.isPrimary) return;
+    const free = item.tool === "pen" || item.tool === "eraser";
+    const steps = free ? e.nativeEvent.getCoalescedEvents?.() ?? [] : [];
+    const added = steps.length ? steps.map(at) : [at(e)];
+    drawing.current = { ...item, points: free ? [...item.points, ...added] : [item.points[0]!, added.at(-1)!] };
+    draw();
   };
-
-  const onMouseUp = () => {
-    if (!drawingRef.current) return;
-    const finished = drawingRef.current;
-    drawingRef.current = null;
-    setElements((prev) => [...prev, finished]);
+  const up = () => {
+    const item = drawing.current;
+    drawing.current = null;
+    if (item) change([...elements, item]);
   };
 
   const exportPng = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const url = canvas.toDataURL("image/png");
+    const from = canvas.current!;
+    const out = document.createElement("canvas");
+    out.width = from.width;
+    out.height = from.height;
+    const ctx = out.getContext("2d")!;
+    ctx.fillStyle = getComputedStyle(from).getPropertyValue("--hz-app-well");
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(from, 0, 0);
     const a = document.createElement("a");
-    a.href = url;
-    a.download = `unkernelos-sketch-${Date.now()}.png`;
+    a.href = out.toDataURL("image/png");
+    a.download = `tableau-${new Date().toISOString().slice(0, 10)}.png`;
     a.click();
-    wmStore.pushToast("Exported", "Whiteboard PNG downloaded", "success");
+    wmStore.pushToast("Image enregistrée", "Le tableau est dans vos téléchargements.", "success");
   };
 
+  const style = (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="flex" role="group" aria-label="Couleur">
+        {COLORS.map(([value, name]) => (
+          <button key={value} type="button" className="wb-color" aria-label={name} title={name} aria-pressed={color === value} onClick={() => setColor(value)}>
+            <span style={{ background: value === "ink" ? "var(--hz-ink)" : value }} />
+          </button>
+        ))}
+      </div>
+      <input className="!w-24" type="range" min={1} max={12} value={width} aria-label="Épaisseur du trait" title="Épaisseur du trait" onChange={(e) => setWidth(Number(e.target.value))} />
+    </div>
+  );
+
   return (
-    <div className="flex flex-col w-full h-full bg-[#080a12] overflow-hidden select-none">
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-black/45 border-b border-white/10 shrink-0">
-        <div className="flex items-center gap-1">
-          {(
-            [
-              ["pen", Pen, "Pen"],
-              ["arrow", ArrowUpRight, "Arrow"],
-              ["rect", Square, "Box"],
-              ["circle", Circle, "Circle"],
-              ["text", Type, "Text"],
-              ["eraser", Eraser, "Eraser"],
-            ] as const
-          ).map(([id, Icon, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTool(id)}
-              title={label}
-              className={`p-1.5 rounded-lg border transition ${
-                tool === id
-                  ? "bg-violet-500/30 border-violet-400/50 text-white"
-                  : "bg-white/[0.03] border-white/8 text-zinc-400 hover:text-white"
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-            </button>
-          ))}
-
-          <div className="h-4 w-px bg-white/10 mx-1" />
-
-          <div className="flex items-center gap-1">
-            {PALETTE.map((hex) => (
-              <button
-                key={hex}
-                type="button"
-                onClick={() => setColor(hex)}
-                className={`w-4 h-4 rounded-full border transition ${
-                  color === hex ? "scale-125 border-white" : "border-white/25"
-                }`}
-                style={{ background: hex }}
-              />
-            ))}
-          </div>
-
-          <input
-            type="range"
-            min={1}
-            max={10}
-            value={strokeWidth}
-            onChange={(e) => setStrokeWidth(Number(e.target.value))}
-            className="w-16 ml-2 accent-cyan-400"
-            title="Stroke width"
-          />
+    <div
+      className="tl hz-app select-none"
+      onKeyDown={(e) => {
+        if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z") return;
+        e.preventDefault();
+        (e.shiftKey ? redo : undo)();
+      }}
+    >
+      <div className="tl-bar justify-between @max-[520px]/tl:flex-wrap">
+        <div className="flex" role="group" aria-label="Outil">
+          {TOOLS.map(([id, icon, label]) => <IconButton key={id} label={label} icon={icon} on={tool === id} onClick={() => setTool(id)} />)}
+          <span className="tl-narrow"><Popover label="Couleur et épaisseur" icon={Palette}>{style}</Popover></span>
         </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setShowGrid((v) => !v)}
-            className={`p-1.5 rounded-lg border ${
-              showGrid ? "bg-white/12 border-white/25 text-white" : "border-white/8 text-zinc-400"
-            }`}
-            title="Toggle Grid"
-          >
-            <Grid className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            disabled={elements.length === 0}
-            onClick={() => setElements((prev) => prev.slice(0, -1))}
-            className="p-1.5 rounded-lg bg-white/8 hover:bg-white/14 text-zinc-300 disabled:opacity-35"
-            title="Undo"
-          >
-            <Undo2 className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            disabled={elements.length === 0}
-            onClick={() => setElements([])}
-            className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 disabled:opacity-35"
-            title="Clear Canvas"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={exportPng}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/35 text-xs text-cyan-200"
-          >
-            <Download className="w-3.5 h-3.5" />
-            PNG
-          </button>
+        <div className="tl-wide">{style}</div>
+        <div className="flex">
+          <IconButton label="Annuler (Ctrl+Z)" icon={Undo2} disabled={!past.length} onClick={undo} />
+          <IconButton label="Rétablir (Ctrl+Maj+Z)" icon={Redo2} disabled={!future.length} onClick={redo} />
+          <IconButton label="Tout effacer" icon={Trash2} disabled={!elements.length} onClick={() => change([])} />
+          <IconButton label="Grille" icon={Grid3x3} on={grid} onClick={() => setGrid(!grid)} />
+          <IconButton label="Enregistrer en image" icon={Download} disabled={!elements.length} onClick={exportPng} />
         </div>
       </div>
-
-      <canvas
-        ref={canvasRef}
-        onMouseDown={onMouseDown}
-        onMouseMove={onMouseMove}
-        onMouseUp={onMouseUp}
-        onMouseLeave={onMouseUp}
-        className="flex-1 w-full h-full cursor-crosshair block"
-      />
+      <div className="wb-board" data-grid={grid || undefined}>
+        <canvas ref={canvas} tabIndex={0} aria-label="Tableau : dessinez ici" onPointerDown={(e) => void down(e)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+        {!elements.length && <p>Dessinez ici, au doigt ou à la souris. Le tableau est gardé dans ce navigateur.</p>}
+      </div>
     </div>
   );
 };

@@ -82,7 +82,7 @@ class NetworkTrafficStore {
       port: init.port,
       path: init.path,
       status: 0,
-      statusText: "Pending",
+      statusText: "En attente",
       durationMs: 0,
       reqSize: init.reqSize ?? new TextEncoder().encode(body).byteLength,
       resSize: 0,

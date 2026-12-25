@@ -1,16 +1,9 @@
 import { Effect } from "effect";
-import {
-  Database,
-  Download,
-  Play,
-  Plus,
-  RefreshCw,
-  Sparkles,
-  Table2,
-} from "lucide-react";
+import { ArrowLeft, Database, Download, FileCode2, Play, Plus, RefreshCw, Table2 } from "lucide-react";
 import React, { useCallback, useEffect, useState } from "react";
 import { appRuntime, VmService } from "../../core/runtime.ts";
-import { wmStore } from "../../wm/wm-store.ts";
+import { askConfirm } from "../horizon/ask.ts";
+import { Tool } from "../horizon/Tool.tsx";
 
 interface TableMeta {
   readonly name: string;
@@ -27,30 +20,19 @@ interface QueryResult {
 
 const DEFAULT_DB = "/home/user/workspace/demo.db";
 
-const SEED_SQL = `
-CREATE TABLE IF NOT EXISTS projects (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL,
-  stack TEXT NOT NULL,
-  status TEXT NOT NULL,
-  created_at TEXT DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS deployments (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  project_id INTEGER NOT NULL,
-  url TEXT NOT NULL,
-  duration_sec INTEGER NOT NULL,
-  deployed_at TEXT DEFAULT CURRENT_TIMESTAMP
-);
-INSERT INTO projects (name, stack, status) VALUES
-  ('unkernelos', 'Bun + Effect-TS + WebGPU', 'live'),
-  ('ai-dashboard', 'React 19 + Tailwind v4', 'building'),
-  ('edge-api', 'TypeScript + SQLite', 'live');
-INSERT INTO deployments (project_id, url, duration_sec) VALUES
-  (1, 'https://thesamlepirate.github.io/unkernelos/', 54),
-  (2, 'https://example.github.io/ai-dashboard/', 31),
-  (3, 'https://example.github.io/edge-api/', 28);
+const SAMPLE_SQL = `
+CREATE TABLE IF NOT EXISTS livres (id INTEGER PRIMARY KEY, titre TEXT NOT NULL, auteur TEXT NOT NULL, annee INTEGER);
+CREATE TABLE IF NOT EXISTS prets (id INTEGER PRIMARY KEY, livre_id INTEGER NOT NULL REFERENCES livres(id), a_qui TEXT NOT NULL, rendu INTEGER DEFAULT 0);
+INSERT OR IGNORE INTO livres VALUES
+  (1, 'Le Petit Prince', 'Antoine de Saint-Exupéry', 1943),
+  (2, 'Les Misérables', 'Victor Hugo', 1862),
+  (3, 'L''Étranger', 'Albert Camus', 1942),
+  (4, 'Vingt mille lieues sous les mers', 'Jules Verne', 1870);
+INSERT OR IGNORE INTO prets VALUES (1, 2, 'Camille', 1), (2, 4, 'Sacha', 0);
 `;
+const FIRST_QUERY = "SELECT * FROM livres ORDER BY annee;";
+const NEW_TABLE = "CREATE TABLE taches (\n  id INTEGER PRIMARY KEY,\n  titre TEXT NOT NULL,\n  fait INTEGER DEFAULT 0\n);\nINSERT INTO taches (titre) VALUES ('Ma première tâche');\nSELECT * FROM taches;";
+const DESTRUCTIVE = /\b(drop|delete|truncate)\b/i;
 
 const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
@@ -58,7 +40,10 @@ export const DatabaseStudioApp: React.FC = () => {
   const [dbPath, setDbPath] = useState(DEFAULT_DB);
   const [discoveredDbs, setDiscoveredDbs] = useState<string[]>([]);
   const [tables, setTables] = useState<TableMeta[]>([]);
-  const [sql, setSql] = useState("SELECT p.id, p.name, p.stack, p.status, d.url\nFROM projects p\nLEFT JOIN deployments d ON d.project_id = p.id\nORDER BY p.id;");
+  const [sql, setSql] = useState("");
+  /** On a narrow screen, the tables and the query take turns. */
+  const [showQuery, setShowQuery] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [result, setResult] = useState<QueryResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
@@ -113,6 +98,8 @@ print(json.dumps({"exists": True, "tables": out}))
   }, [dbPath]);
 
   const executeSql = useCallback(async (queryText = sql, path = dbPath) => {
+    if (DESTRUCTIVE.test(queryText) && !(await askConfirm({ title: "Supprimer des données ?", text: "Cette requête efface des données. C’est définitif.", action: "Exécuter", danger: true }))) return;
+    setShowQuery(true);
     setRunning(true);
     setError(null);
     const t0 = performance.now();
@@ -124,20 +111,23 @@ os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
 con = sqlite3.connect(p)
 cur = con.cursor()
 try:
-  stmts = [s.strip() for s in q.split(";") if s.strip()]
-  if len(stmts) > 1:
-    cur.executescript(q)
-    con.commit()
-    print(json.dumps({"columns": ["status"], "rows": [[f"Executed {len(stmts)} SQL statements."]], "rowCount": len(stmts)}))
-  else:
-    cur.execute(q)
-    if cur.description:
-      cols = [d[0] for d in cur.description]
-      rows = [list(r) for r in cur.fetchmany(500)]
-      print(json.dumps({"columns": cols, "rows": rows, "rowCount": len(rows)}, default=str))
-    else:
-      con.commit()
-      print(json.dumps({"columns": ["affected_rows"], "rows": [[cur.rowcount]], "rowCount": cur.rowcount}))
+  buf, cols, rows, changed = "", [], [], 0
+  for part in (q + ";").split(";"):
+    buf += part + ";"
+    if not sqlite3.complete_statement(buf):
+      continue
+    if buf.strip(" ;\\n\\t\\r"):
+      cur.execute(buf)
+      if cur.description:
+        cols = [d[0] for d in cur.description]
+        rows = [list(r) for r in cur.fetchmany(500)]
+      elif cur.rowcount > 0:
+        changed += cur.rowcount
+    buf = ""
+  if buf.strip(" ;\\n\\t\\r"):
+    raise ValueError("Requête incomplète : un guillemet ou une parenthèse reste ouvert.")
+  con.commit()
+  print(json.dumps({"columns": cols, "rows": rows, "rowCount": len(rows) if cols else changed}, default=str))
 except Exception as e:
   print(json.dumps({"error": str(e)}))
   sys.exit(1)
@@ -179,15 +169,26 @@ except Exception as e:
         appRuntime.runFork(Effect.flatMap(VmService, (v) => v.syncDisk()));
       }
     } catch {
-      setError(res.right.stderr || res.right.stdout || "SQLite execution error");
+      setError(res.right.stderr || res.right.stdout || "La requête n’a pas pu s’exécuter.");
     }
   }, [sql, dbPath, inspectSchema, discoverDbs]);
 
-  const seedDemoDb = async () => {
+  const openSample = async () => {
     setDbPath(DEFAULT_DB);
-    await executeSql(SEED_SQL, DEFAULT_DB);
-    wmStore.pushToast("Demo SQLite DB Ready", DEFAULT_DB, "success");
-    await executeSql("SELECT * FROM projects;", DEFAULT_DB);
+    await executeSql(SAMPLE_SQL, DEFAULT_DB);
+    setSql(FIRST_QUERY);
+    await executeSql(FIRST_QUERY, DEFAULT_DB);
+  };
+  const showTable = (name: string) => {
+    const q = `SELECT * FROM "${name}" LIMIT 100;`;
+    setSql(q);
+    void executeSql(q, dbPath);
+  };
+  const openDb = (path: string) => {
+    setDbPath(path);
+    setResult(null);
+    setError(null);
+    void inspectSchema(path);
   };
 
   useEffect(() => {
@@ -206,203 +207,118 @@ except Exception as e:
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "query-result.csv";
+    a.download = "resultat.csv";
     a.click();
     URL.revokeObjectURL(url);
   };
 
   return (
-    <div className="flex w-full h-full bg-[#090b12]/96 overflow-hidden">
-      {/* Sidebar: Databases & Tables */}
-      <aside className="w-60 shrink-0 bg-black/35 border-r border-white/10 p-3 flex flex-col gap-3 overflow-y-auto">
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-white flex items-center gap-1.5">
-              <Database className="w-3.5 h-3.5 text-cyan-400" />
-              SQLite Database
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                void discoverDbs();
-                void inspectSchema(dbPath);
-              }}
-              className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-            </button>
+    <div className="@container h-full w-full hz-app text-zinc-200">
+      <div className="flex h-full">
+        <aside className={`${showQuery ? "hidden" : "flex"} w-full shrink-0 flex-col gap-4 overflow-y-auto p-3 @2xl:flex @2xl:w-64 @2xl:border-r @2xl:border-white/10`}>
+          <div className="flex items-center gap-1">
+            <input
+              aria-label="Fichier de la base"
+              value={dbPath}
+              onChange={(e) => setDbPath(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && openDb(dbPath)}
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              className="h-9 min-w-0 flex-1 rounded-lg border border-white/15 bg-(--hz-app-well) px-2.5 font-mono text-xs outline-none focus:border-(--hz-accent) pointer-coarse:h-11"
+            />
+            <Tool label="Actualiser" press={() => { void discoverDbs(); void inspectSchema(dbPath); }}><RefreshCw /></Tool>
           </div>
-          <input
-            value={dbPath}
-            onChange={(e) => setDbPath(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && void inspectSchema(dbPath)}
-            className="w-full px-2.5 py-1.5 rounded-xl bg-black/50 border border-white/12 text-[11px] font-mono text-zinc-100 outline-none"
-          />
-          <button
-            type="button"
-            onClick={() => void seedDemoDb()}
-            className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-xl text-[11px] font-medium bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/35 text-violet-200 transition"
-          >
-            <Sparkles className="w-3 h-3" />
-            Create / Seed Demo DB
-          </button>
-        </div>
-
-        {discoveredDbs.length > 0 && (
-          <div className="space-y-1">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-              Found on Disk
-            </div>
-            {discoveredDbs.map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => {
-                  setDbPath(p);
-                  void inspectSchema(p);
-                }}
-                className={`w-full text-left px-2 py-1 rounded-lg text-[11px] font-mono truncate transition ${
-                  dbPath === p ? "bg-cyan-500/20 text-cyan-200" : "text-zinc-400 hover:bg-white/8"
-                }`}
-              >
-                {p.replace("/home/user/", "~/")}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className="space-y-1.5 flex-1">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-            Tables ({tables.length})
-          </div>
-          {tables.length === 0 ? (
-            <p className="text-[11px] text-zinc-500 italic">
-              No tables yet. Click &ldquo;Create / Seed Demo DB&rdquo; or run a CREATE TABLE query.
-            </p>
-          ) : (
-            tables.map((t) => (
-              <div
-                key={t.name}
-                className="p-2 rounded-xl bg-white/[0.03] border border-white/8 space-y-1"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    const q = `SELECT * FROM "${t.name}" LIMIT 100;`;
-                    setSql(q);
-                    void executeSql(q, dbPath);
-                  }}
-                  className="w-full flex items-center justify-between text-xs font-mono text-white hover:text-cyan-300 transition"
-                >
-                  <span className="flex items-center gap-1.5 truncate">
-                    <Table2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    {t.name}
-                  </span>
-                  <span className="text-[10px] text-zinc-500">{t.rows}</span>
+          {discoveredDbs.length > 1 && (
+            <section>
+              <h3 className="px-2.5 pb-1 text-xs text-zinc-400">Vos bases</h3>
+              {discoveredDbs.map((p) => (
+                <button key={p} type="button" title={p} aria-current={dbPath === p || undefined} onClick={() => openDb(p)} className="flex min-h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left text-[13px] hover:bg-white/6 aria-[current]:bg-white/12 pointer-coarse:min-h-11">
+                  <Database className="h-4 w-4 shrink-0 text-zinc-400" />
+                  <span className="truncate">{p.split("/").pop()}</span>
                 </button>
-                <div className="flex flex-wrap gap-1 pt-0.5">
-                  {t.columns.map((c) => (
-                    <span
-                      key={c.name}
-                      className="px-1.5 py-0.5 rounded bg-black/40 text-[9px] font-mono text-zinc-400"
-                    >
-                      {c.name}:{c.type}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            ))
+              ))}
+            </section>
           )}
-        </div>
-      </aside>
+          {tables.length > 0 ? (
+            <section>
+              <h3 className="px-2.5 pb-1 text-xs text-zinc-400">Tables</h3>
+              {tables.map((t) => (
+                <button key={t.name} type="button" title={t.columns.map((c) => `${c.name} (${c.type})`).join(", ")} onClick={() => showTable(t.name)} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/6">
+                  <Table2 className="h-4 w-4 shrink-0 text-(--hz-accent)" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] pointer-coarse:text-[15px]">{t.name}</span>
+                    <span className="block truncate text-xs text-zinc-400">{t.columns.map((c) => c.name).join(", ")}</span>
+                  </span>
+                  <span className="text-xs text-zinc-400 tabular-nums">{t.rows}</span>
+                </button>
+              ))}
+            </section>
+          ) : (
+            <div className="space-y-3 px-1">
+              <p className="text-[13px] leading-relaxed text-zinc-300">Une base range des données dans des tables, comme un tableur. Cette base est vide.</p>
+              <button type="button" onClick={() => void openSample()} disabled={running} className="hz-btn hz-btn-primary w-full">Ouvrir un exemple</button>
+            </div>
+          )}
+          <button type="button" onClick={() => { setSql(NEW_TABLE); setShowQuery(true); }} className="hz-btn w-full"><Plus size={16} /> Nouvelle table</button>
+        </aside>
 
-      {/* Main SQL Editor + Data Grid */}
-      <div className="flex-1 min-w-0 flex flex-col min-h-0">
-        <div className="p-3 bg-black/30 border-b border-white/10 space-y-2 shrink-0">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-zinc-300 font-mono">SQL Query Editor</span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() =>
-                  setSql("CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT, body TEXT);\nINSERT INTO notes (title, body) VALUES ('Hello', 'From unkernelOS SQL Studio');")
+        <div className={`${showQuery ? "flex" : "hidden"} min-w-0 flex-1 flex-col @2xl:flex`}>
+          <div className="shrink-0 border-b border-white/10 p-3">
+            <textarea
+              aria-label="Requête SQL"
+              value={sql}
+              onChange={(e) => setSql(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  void executeSql();
                 }
-                className="flex items-center gap-1 px-2 py-1 rounded-lg bg-white/6 hover:bg-white/12 text-[11px] text-zinc-300"
-              >
-                <Plus className="w-3 h-3" />
-                Template
+              }}
+              rows={5}
+              placeholder="Écrivez une requête SQL, ou touchez une table pour la voir."
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              className="w-full resize-none rounded-lg border border-white/15 bg-(--hz-app-well) p-3 font-mono text-[13px] leading-relaxed outline-none focus:border-(--hz-accent) select-text"
+            />
+            <div className="mt-2 flex items-center gap-2">
+              <span className="@2xl:hidden"><Tool label="Retour aux tables" press={() => setShowQuery(false)}><ArrowLeft /></Tool></span>
+              <button type="button" disabled={running || !sql.trim()} title="⌘ Entrée" onClick={() => void executeSql()} className="hz-btn hz-btn-primary">
+                <Play size={15} /> {running ? "En cours…" : "Exécuter"}
               </button>
-              <button
-                type="button"
-                disabled={running || !sql.trim()}
-                onClick={() => void executeSql()}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-cyan-500 to-violet-600 text-white hover:brightness-110 disabled:opacity-45 transition"
-              >
-                <Play className="w-3.5 h-3.5" />
-                {running ? "Running..." : "Run SQL (⌘↵)"}
-              </button>
+              <span className="ml-auto truncate text-xs text-zinc-400" role="status" title={result ? `${result.durationMs} ms` : undefined}>
+                {result && !error ? (result.columns.length ? `${result.rowCount} ligne${result.rowCount > 1 ? "s" : ""}` : result.rowCount ? `${result.rowCount} ligne${result.rowCount > 1 ? "s" : ""} modifiée${result.rowCount > 1 ? "s" : ""}` : "Terminé") : ""}
+              </span>
+              {result && result.rows.length > 0 && (
+                <>
+                  <Tool label="Copier en JSON" press={() => { void navigator.clipboard.writeText(JSON.stringify(result.rows.map((r) => Object.fromEntries(result.columns.map((c, i) => [c, r[i]]))), null, 2)).then(() => setCopied(true)); setTimeout(() => setCopied(false), 1200); }} on={copied}><FileCode2 /></Tool>
+                  <Tool label="Télécharger pour un tableur" hint="CSV" press={exportCsv}><Download /></Tool>
+                </>
+              )}
             </div>
           </div>
-
-          <textarea
-            value={sql}
-            onChange={(e) => setSql(e.target.value)}
-            onKeyDown={(e) => {
-              if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                e.preventDefault();
-                void executeSql();
-              }
-            }}
-            rows={5}
-            spellCheck={false}
-            className="w-full p-3 rounded-2xl bg-[#0b0d16] border border-white/12 focus:border-cyan-400/60 font-mono text-xs text-cyan-100 outline-none resize-none select-text"
-          />
-        </div>
-
-        {/* Results Grid */}
-        <div className="flex-1 min-h-0 flex flex-col bg-[#070910]">
-          <div className="flex items-center justify-between px-3 py-1.5 bg-black/40 border-b border-white/8 text-[11px] font-mono text-zinc-400 shrink-0">
-            <span>
-              {result
-                ? `${result.rowCount} row(s) · ${result.durationMs} ms`
-                : "Query Results"}
-            </span>
-            {result && result.rows.length > 0 && (
-              <button
-                type="button"
-                onClick={exportCsv}
-                className="flex items-center gap-1 text-cyan-300 hover:underline"
-              >
-                <Download className="w-3 h-3" />
-                Export CSV
-              </button>
-            )}
-          </div>
-
-          <div className="flex-1 overflow-auto p-3">
+          <div className="min-h-0 flex-1 overflow-auto bg-(--hz-app-well)">
             {error && (
-              <div className="p-3 rounded-xl bg-rose-500/12 border border-rose-400/30 text-xs font-mono text-rose-200">
+              <p role="alert" className="m-3 rounded-lg border border-(--hz-danger)/40 bg-(--hz-danger)/10 p-3 text-[13px] text-zinc-100">
                 {error}
-              </div>
+              </p>
             )}
-
-            {result && (
-              <table className="w-full text-left border-collapse font-mono text-xs select-text">
+            {result && result.columns.length > 0 && !error && (
+              <table className="min-w-full border-collapse text-left text-[13px] select-text">
                 <thead>
-                  <tr className="border-b border-white/12 text-[10px] uppercase text-cyan-300 bg-white/[0.03]">
-                    {result.columns.map((c) => (
-                      <th key={c} className="py-2 px-2.5">
-                        {c}
-                      </th>
+                  <tr>
+                    {result.columns.map((c, i) => (
+                      <th key={i} className="sticky top-0 border-b border-white/15 bg-(--hz-app-pop) px-3 py-2 font-medium whitespace-nowrap text-zinc-300">{c}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {result.rows.map((row, rIdx) => (
-                    <tr key={rIdx} className="border-b border-white/[0.05] hover:bg-white/[0.03]">
-                      {row.map((cell, cIdx) => (
-                        <td key={cIdx} className="py-1.5 px-2.5 text-zinc-200 max-w-xs truncate">
-                          {cell === null ? <span className="text-zinc-600 italic">NULL</span> : String(cell)}
+                  {result.rows.map((row, i) => (
+                    <tr key={i} className="border-b border-white/6 hover:bg-white/4">
+                      {row.map((cell, j) => (
+                        <td key={j} title={cell === null ? undefined : String(cell)} className={`max-w-xs truncate px-3 py-2 ${typeof cell === "number" ? "tabular-nums" : ""}`}>
+                          {cell === null ? <span className="text-zinc-400">vide</span> : String(cell)}
                         </td>
                       ))}
                     </tr>

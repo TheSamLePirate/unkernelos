@@ -28,13 +28,14 @@ interface Props {
   /** 1-based lines whose number is shown in red. */
   readonly errorLines?: readonly number[];
   readonly fontSize?: number;
+  readonly label?: string;
 }
 
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 const MARKER_CLASS: Record<EditorMarker["kind"], string> = {
-  error: "underline decoration-wavy decoration-rose-400 decoration-2 underline-offset-4 bg-rose-500/15 rounded-sm",
-  focus: "bg-amber-300/20 rounded-sm outline outline-1 outline-amber-300/40",
+  error: "underline decoration-wavy decoration-(--hz-danger) decoration-2 underline-offset-4 bg-(--hz-danger-soft) rounded-sm",
+  focus: "bg-(--hz-soft) rounded-sm outline outline-1 outline-(--hz-accent)",
 };
 
 /** Text with transparent glyphs and highlighted marker ranges, layered under the textarea. */
@@ -55,7 +56,7 @@ function markersHtml(src: string, markers: readonly EditorMarker[]): string {
 }
 
 export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEditor(
-  { value, onChange, lang, onRun, onCursor, markers = [], errorLines = [], fontSize = 12.5 },
+  { value, onChange, lang, onRun, onCursor, markers = [], errorLines = [], fontSize = 13, label = "Code" },
   ref
 ) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -131,14 +132,14 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
   const layerClass = "absolute inset-0 m-0 p-3 font-mono leading-[1.6] whitespace-pre overflow-hidden pointer-events-none";
 
   return (
-    <div className="relative flex-1 min-h-0 flex">
+    <div className="tl-code relative flex-1 min-h-0 flex bg-(--hz-app-well)">
       <div
         ref={gutterRef}
         style={textStyle}
-        className="w-10 shrink-0 py-3 pr-2 text-right font-mono leading-[1.6] text-zinc-600 bg-black/25 border-r border-white/6 overflow-hidden select-none"
+        className="w-10 shrink-0 py-3 pr-2 text-right font-mono leading-[1.6] text-(--hz-dim) border-r border-(--hz-line) overflow-hidden select-none"
       >
         {Array.from({ length: lineCount }, (_, i) => (
-          <div key={i} className={errorSet.has(i + 1) ? "text-rose-400 font-semibold" : undefined}>
+          <div key={i} className={errorSet.has(i + 1) ? "text-(--hz-danger) font-semibold" : undefined}>
             {i + 1}
           </div>
         ))}
@@ -161,7 +162,7 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
           }}
           aria-hidden="true"
           style={textStyle}
-          className={`${layerClass} text-zinc-100`}
+          className={`${layerClass} text-(--hz-ink)`}
           dangerouslySetInnerHTML={{ __html: sourceHtml }}
         />
         <textarea
@@ -175,12 +176,13 @@ export const CodeEditor = forwardRef<CodeEditorHandle, Props>(function CodeEdito
           onKeyDown={onKeyDown}
           onKeyUp={reportCursor}
           onClick={reportCursor}
+          aria-label={label}
           spellCheck={false}
           autoCapitalize="off"
           autoCorrect="off"
           wrap="off"
           style={textStyle}
-          className="absolute inset-0 w-full h-full m-0 p-3 font-mono leading-[1.6] whitespace-pre bg-transparent text-transparent caret-amber-300 resize-none outline-none selection:bg-amber-400/25"
+          className="absolute inset-0 w-full h-full m-0 p-3 font-mono leading-[1.6] whitespace-pre bg-transparent text-transparent caret-(--hz-accent) resize-none selection:bg-(--hz-soft)"
         />
       </div>
     </div>

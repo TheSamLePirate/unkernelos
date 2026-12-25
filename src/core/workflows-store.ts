@@ -28,8 +28,8 @@ const STORAGE_KEY = "unkernelos:workflows:v1";
 const DEFAULT_WORKFLOWS: WorkflowDef[] = [
   {
     id: "wf-dev-split",
-    name: "Auto-Dev Workspace Layout",
-    description: "Arranges Code IDE + Live Web Preview side-by-side and sends a ready toast",
+    name: "Poste de développement",
+    description: "Range l’éditeur et le navigateur côte à côte",
     trigger: "manual",
     enabled: true,
     steps: [
@@ -37,14 +37,14 @@ const DEFAULT_WORKFLOWS: WorkflowDef[] = [
       {
         kind: "os-api",
         method: "system.notify",
-        params: { title: "Dev Layout Ready", message: "IDE + Web Preview tiled side-by-side.", level: "success" },
+        params: { title: "Poste prêt", message: "L’éditeur et le navigateur sont côte à côte.", level: "success" },
       },
     ],
   },
   {
     id: "wf-disk-sync",
-    name: "Linux Disk Health & IndexedDB Sync",
-    description: "Checks persistent ext4 free space and flushes all dirty blocks to IndexedDB",
+    name: "Vérifier et enregistrer le disque",
+    description: "Montre la place libre, puis enregistre tout dans ce navigateur",
     trigger: "manual",
     enabled: true,
     steps: [
@@ -53,20 +53,20 @@ const DEFAULT_WORKFLOWS: WorkflowDef[] = [
       {
         kind: "os-api",
         method: "system.notify",
-        params: { title: "Disk Synced", message: "Persistent ext4 disk flushed to IndexedDB.", level: "info" },
+        params: { title: "Disque enregistré", message: "Vos fichiers sont enregistrés dans ce navigateur.", level: "info" },
       },
     ],
   },
   {
     id: "wf-env-audit",
-    name: "Workspace & Toolchain Audit",
-    description: "Inspects active project git status, Bun/Node/Claude/Pi versions & listening ports",
+    name: "État du projet et des outils",
+    description: "Vérifie Git dans le projet ouvert et les outils installés",
     trigger: "manual",
     enabled: true,
     steps: [
       {
         kind: "shell",
-        command: `export PATH="/run/kw/bin:$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:$PATH"; echo "CWD: $(pwd)"; git status -sb 2>/dev/null || echo "Not a git repo"; for t in bun node python3 git gh claude pi osctl; do printf "%-8s %s\\n" "$t:" "$(command -v $t || echo missing)"; done`,
+        command: `export PATH="/run/kw/bin:$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:$PATH"; echo "Dossier : $(pwd)"; git status -sb 2>/dev/null || echo "Ce dossier n’est pas suivi par Git"; for t in bun node python3 git gh claude pi osctl; do printf "%-8s %s\\n" "$t:" "$(command -v $t || echo absent)"; done`,
       },
       { kind: "os-api", method: "system.info", params: {} },
     ],
@@ -178,7 +178,7 @@ class WorkflowsStore {
 
   public async run(id: string): Promise<{ ok: boolean; output: string }> {
     const wf = this.workflows.find((w) => w.id === id);
-    if (!wf) throw new Error(`Workflow '${id}' not found`);
+    if (!wf) throw new Error(`Automatisation « ${id} » introuvable`);
 
     const logs: string[] = [];
     let ok = true;
@@ -196,19 +196,19 @@ class WorkflowsStore {
           )
         );
         if (res._tag === "Right") {
-          logs.push(`[Step ${i + 1} shell exit=${res.right.exitCode}]\n${res.right.stdout || res.right.stderr || "(ok)"}`);
+          logs.push(`Étape ${i + 1} : ${res.right.exitCode === 0 ? "réussie" : `échec (code ${res.right.exitCode})`}\n${(res.right.stdout + res.right.stderr).trim() || "Aucun texte affiché."}`);
           if (res.right.exitCode !== 0) ok = false;
         } else {
           ok = false;
-          logs.push(`[Step ${i + 1} shell ERROR] ${String(res.left)}`);
+          logs.push(`Étape ${i + 1} : échec\n${String(res.left)}`);
         }
       } else if (step.kind === "os-api" && step.method && this.osExecutor) {
         try {
           const r = await this.osExecutor(step.method, step.params ?? {}, { source: "ui" });
-          logs.push(`[Step ${i + 1} ${step.method}]\n${JSON.stringify(r, null, 2)}`);
+          logs.push(`Étape ${i + 1} : réussie\n${JSON.stringify(r, null, 2)}`);
         } catch (err) {
           ok = false;
-          logs.push(`[Step ${i + 1} ${step.method} ERROR] ${err instanceof Error ? err.message : String(err)}`);
+          logs.push(`Étape ${i + 1} (${step.method}) : échec\n${err instanceof Error ? err.message : String(err)}`);
         }
       }
     }

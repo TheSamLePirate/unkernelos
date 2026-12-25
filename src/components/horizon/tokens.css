@@ -1,0 +1,236 @@
+/*
+ * The visual system of the shell. One accent (sand by default, or the theme's),
+ * petrol surfaces, thin lines. Text: 11 is the floor, 13 the default.
+ */
+@property --hz-card-x { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --hz-card-y { syntax: "<length>"; inherits: false; initial-value: 0px; }
+
+/* Many apps paint their own dark interface: window contents keep the dark colours
+ * unless the app is built on these tokens (.hz-app, .uk, .fg). */
+:root,
+:root[data-horizon-appearance="light"][data-horizon] .horizon-windowbody {
+  --hz-ink: #edf1ef;
+  --hz-muted: #b0bdc0;
+  --hz-dim: #93a4a9;
+  /* Themes give translucent glass; -solid is the same colour with nothing showing through. */
+  --hz-bg: var(--glass-bg);
+  --hz-panel: var(--glass-bg-elevated);
+  --hz-bg-solid: linear-gradient(var(--glass-bg), var(--glass-bg)), #0c171d;
+  --hz-panel-solid: linear-gradient(var(--glass-bg-elevated), var(--glass-bg-elevated)), #101c23;
+  --hz-raised: #ffffff0f;
+  --hz-raised-hover: #ffffff1c;
+  --hz-line: #ffffff1f;
+  /* Themes choose the hue; surfaces are dark, so it is kept light enough to read. */
+  --hz-accent: oklch(from var(--accent-primary) max(l, 0.7) c h);
+  --hz-on-accent: #10191d;
+  --hz-focus: var(--hz-accent);
+  --hz-soft: color-mix(in srgb, var(--hz-accent) 14%, transparent);
+  --hz-shadow: rgba(0, 5, 10, 0.52);
+  --hz-ok: #86d9b7;
+  --hz-warn: #e2b777;
+  --hz-danger: #f0a392;
+  --hz-danger-soft: #d2674f2b;
+  --hz-app: #0f1b21;
+  --hz-app-well: #0b1419;
+  --hz-app-pop: #17252c;
+  --hz-code-blue: #9cc4d4;
+  --hz-code-green: #a5d6bf;
+  --hz-code-red: #f0bba9;
+}
+:root {
+  --hz-text-xs: 11px;
+  --hz-text-s: 12px;
+  --hz-text-m: 13px;
+  --hz-text-l: 15px;
+  --hz-text-xl: 20px;
+  --hz-text-2xl: 30px;
+
+  --hz-r-s: 8px;
+  --hz-r-m: 12px;
+  --hz-r-l: 18px;
+  --hz-radius: 14px;
+
+  --hz-fast: 140ms;
+  --hz-move: 320ms;
+  --hz-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --hz-nav-h: calc(58px + env(safe-area-inset-bottom));
+  --hz-rail-w: calc(68px + env(safe-area-inset-left));
+}
+:root[data-horizon-appearance="light"][data-horizon],
+:root[data-horizon-appearance="light"][data-horizon] :is(.hz-app, .uk, .fg) {
+  --hz-ink: #162b31;
+  --hz-muted: #43595f;
+  --hz-dim: #556a6f;
+  --hz-bg: #eef2ee;
+  --hz-panel: #f7f9f5;
+  --hz-bg-solid: #eef2ee;
+  --hz-panel-solid: #f7f9f5;
+  --hz-raised: #1630360d;
+  --hz-raised-hover: #1630361a;
+  --hz-line: #16303629;
+  --hz-accent: oklch(from var(--accent-primary) 0.47 calc(c * 1.25) h);
+  --hz-on-accent: #fffdf6;
+  --hz-shadow: rgba(12, 30, 32, 0.2);
+  --hz-ok: #1f7a58;
+  --hz-warn: #855510;
+  --hz-danger: #a03a22;
+  --hz-danger-soft: #a03a221a;
+  --hz-app: #f4f7f3;
+  --hz-app-well: #fbfcfa;
+  --hz-app-pop: #e3eae5;
+  --hz-code-blue: #245f78;
+  --hz-code-green: #1f6e50;
+  --hz-code-red: #97391f;
+}
+.hz-app { background: var(--hz-app); color: var(--hz-ink); }
+/* In the light, Tailwind's greys and white veils turn into ink on paper. */
+:root[data-horizon-appearance="light"][data-horizon] :is(.hz-app, .uk, .fg) {
+  color-scheme: light;
+  color: var(--hz-ink);
+}
+/* The dark vignette of OsEyeCandyLayer reads as dirt on a light screen. */
+:root[data-horizon-appearance="light"][data-horizon] .z-\[86\] { opacity: 0.2; }
+:root[data-horizon-appearance="light"][data-horizon] .fg { background: var(--hz-app); }
+:root[data-horizon-appearance="light"][data-horizon] .hz-app {
+  --color-white: #163036;
+  --color-zinc-50: #162b31;
+  --color-zinc-100: #162b31;
+  --color-zinc-200: #1f363c;
+  --color-zinc-300: #35494f;
+  --color-zinc-400: #556a6f;
+  --color-zinc-500: #556a6f;
+}
+:root[data-shell="phone"] {
+  --hz-text-xs: 12px;
+  --hz-text-s: 13px;
+  --hz-text-m: 15px;
+  --hz-text-l: 16px;
+}
+
+/* App icons: flat tiles in the colours of the landscape. */
+.hz-app-icon {
+  --h: #44606b;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  color: #f4f7f4;
+  background: linear-gradient(170deg, color-mix(in srgb, var(--h) 88%, #fff), var(--h));
+  box-shadow: inset 0 0 0 1px #ffffff1f;
+}
+.hz-app-icon[data-hue="sand"] { --h: #d3bd92; color: #1a2529; }
+.hz-app-icon[data-hue="lake"] { --h: #3f7389; }
+.hz-app-icon[data-hue="moss"] { --h: #4d7a68; }
+.hz-app-icon[data-hue="clay"] { --h: #99614f; }
+.hz-app-icon[data-hue="dusk"] { --h: #635c86; }
+.hz-app-icon[data-hue="slate"] { --h: #3a4e5a; }
+
+/* Controls shared by every shell surface. */
+.hz-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--hz-line);
+  border-radius: var(--hz-r-s);
+  background: var(--hz-raised);
+  color: var(--hz-ink);
+  font-size: var(--hz-text-m);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--hz-fast);
+}
+.hz-btn:hover { background: var(--hz-raised-hover); }
+.hz-btn:disabled { opacity: 0.5; cursor: default; }
+.hz-btn-primary { border-color: transparent; background: var(--hz-accent); color: var(--hz-on-accent); font-weight: 600; }
+.hz-btn-primary:hover { background: color-mix(in srgb, var(--hz-accent) 88%, var(--hz-ink)); }
+.hz-icon-btn {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--hz-r-s);
+  background: none;
+  color: var(--hz-muted);
+  cursor: pointer;
+}
+.hz-icon-btn:hover { background: var(--hz-raised-hover); color: var(--hz-ink); }
+.hz-unread {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--hz-accent);
+}
+@media (pointer: coarse) {
+  .hz-btn { min-height: 44px; }
+  .hz-icon-btn { width: 44px; height: 44px; }
+}
+
+/* The landscape. */
+.horizon-background {
+  --sky-a: #17303d;
+  --sky-b: #2d5561;
+  --glow: #a9b89b;
+  --far-a: #4a6a69;
+  --far-b: #1c333b;
+  --near-a: #21383f;
+  --near-b: #0d1c24;
+  --front: #08151c;
+  --sun: #ead7ac;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.horizon-background[data-sky="dawn"] { --sky-a: #1a3341; --sky-b: #47595d; --glow: #d6a37c; --far-a: #6b6d66; --sun: #f2cd9c; }
+.horizon-background[data-sky="dusk"] { --sky-a: #152a38; --sky-b: #46535a; --glow: #cf9166; --far-a: #665e58; --sun: #eebf86; }
+.horizon-background[data-sky="night"] { --sky-a: #0b1a23; --sky-b: #1a3642; --glow: #3f6a70; --far-a: #31505a; --far-b: #142831; --near-a: #182c35; --sun: #d9e2dc; }
+:root[data-horizon-appearance="light"][data-horizon] .horizon-background {
+  --sky-a: #d5e2df;
+  --sky-b: #e6ece4;
+  --glow: #f1e3c2;
+  --far-a: #c0d2cc;
+  --far-b: #b0c7c2;
+  --near-a: #a6bfba;
+  --near-b: #8dada9;
+  --front: #7a9b98;
+  --sun: #fff4d8;
+}
+:root[data-horizon-appearance="light"][data-horizon] .horizon-stars { display: none; }
+.horizon-sky {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 60% 42% at 74% 62%, color-mix(in srgb, var(--glow) 55%, transparent), transparent),
+    linear-gradient(180deg, var(--sky-a), var(--sky-b) 70%);
+}
+.horizon-stars { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.55; }
+.horizon-stars path { fill: none; stroke: #e6eeea; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.horizon-sun {
+  position: absolute;
+  width: clamp(76px, 9vmin, 116px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--sun);
+  opacity: 0.86;
+  box-shadow: 0 0 90px 24px color-mix(in srgb, var(--sun) 26%, transparent);
+  transition: transform 500ms var(--hz-ease);
+}
+.horizon-sun[data-body="moon"] { width: clamp(52px, 6vmin, 78px); opacity: 0.8; box-shadow: 0 0 70px 14px color-mix(in srgb, var(--sun) 16%, transparent); }
+.horizon-landscape { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hz-far-a { stop-color: var(--far-a); }
+.hz-far-b { stop-color: var(--far-b); }
+.hz-near-a { stop-color: var(--near-a); }
+.hz-near-b { stop-color: var(--near-b); }
+.hz-front { fill: var(--front); }

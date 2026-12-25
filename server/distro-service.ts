@@ -48,6 +48,20 @@ export const DistroRegistryLive = Layer.sync(DistroRegistryService, () => {
     if (pending) return pending;
 
     const promise = (async () => {
+      // The full image (scripts/build-debian-dev.sh, or a copy of the published one) wins over the base one.
+      const full = path.join(process.cwd(), ".cache", "custom-distros", `${name}-full.erofs`);
+      const custom = await stat(full).catch(() => null);
+      if (custom) {
+        const entry: DistroEntry = {
+          name,
+          path: full,
+          size: custom.size,
+          etag: computeEtag(custom.size, custom.mtimeMs),
+          url: `/distros/${name}.erofs`,
+        };
+        entries.set(name, entry);
+        return entry;
+      }
       console.log(`[unkernelOS] Ensuring distro image "${name}" (cache: ${CACHE_DIR})...`);
       const filePath = await fetchDistro(name, {
         cacheDir: CACHE_DIR,

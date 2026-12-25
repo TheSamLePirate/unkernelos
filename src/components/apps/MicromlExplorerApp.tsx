@@ -1,20 +1,5 @@
 import { Effect } from "effect";
-import {
-  AlertTriangle,
-  ArrowRight,
-  Binary,
-  Check,
-  ChevronDown,
-  Cpu,
-  Download,
-  ExternalLink,
-  GitCompare,
-  Layers,
-  Loader2,
-  Play,
-  Tags,
-  X,
-} from "lucide-react";
+import { Check, Download, ExternalLink, Loader2, Play, X } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   highlight,
@@ -29,13 +14,14 @@ import {
   type PassId,
 } from "../../core/microml.ts";
 import { runMicroml } from "../../core/microml-runner.ts";
-import { appRuntime, useSubscriptionRef } from "../../core/runtime.ts";
+import { appRuntime, useSubscriptionRef, useVm } from "../../core/runtime.ts";
 import { ToolchainService, type ToolchainSnapshot } from "../../core/toolchain-service.ts";
-import { VmService, type VmState } from "../../core/vm-service.ts";
 import { useWm, wmStore } from "../../wm/wm-store.ts";
+import { formatBytes } from "./settings/kit.tsx";
 import { CodeEditor, type EditorMarker } from "./shared/CodeEditor.tsx";
+import { Empty, IconButton, Note, PaneSwitch, Segmented } from "./shared/tool.tsx";
 
-type StageId = PassId | "c";
+type StageId = PassId | "c" | "result";
 
 interface StageDef {
   readonly id: StageId;
@@ -45,12 +31,13 @@ interface StageDef {
 }
 
 const STAGES: readonly StageDef[] = [
+  { id: "result", title: "Résultat", short: "Résultat", description: "Le programme est exécuté deux fois : par l’interprète de microML, puis compilé par gcc. Les deux doivent dire la même chose." },
   ...MICROML_PASSES.map((p) => ({ id: p.id, title: p.title, short: p.short, description: p.description })),
   {
     id: "c",
-    title: "Generated C",
+    title: "Code C",
     short: "C",
-    description: "C source emitted against the microML runtime (rt.h), compiled with gcc and linked with libruntime.a.",
+    description: "Le programme traduit en C, puis compilé par gcc avec la bibliothèque de microML.",
   },
 ];
 
@@ -85,9 +72,6 @@ function locToRange(src: string, loc: MicromlLocation): [number, number] | null 
   return [Math.min(start, src.length), Math.min(end, src.length)];
 }
 
-const fmtBytes = (n: number) => (n >= 1024 ? `${(n / 1024).toFixed(1)} KB` : `${n} B`);
-
-const VM_PLACEHOLDER = { phase: "idle" } as VmState;
 const TOOLCHAIN_PLACEHOLDER = { tools: {}, logs: [], busy: false } as unknown as ToolchainSnapshot;
 
 export const MicromlExplorerApp: React.FC = () => {
@@ -96,16 +80,15 @@ export const MicromlExplorerApp: React.FC = () => {
   const [ranSource, setRanSource] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [vmError, setVmError] = useState<string | null>(null);
-  const [stage, setStage] = useState<StageId>("typer");
+  const [stage, setStage] = useState<StageId>("result");
+  const [pane, setPane] = useState<"list" | "detail">("list");
   const [showDiff, setShowDiff] = useState(true);
   const [showNames, setShowNames] = useState(true);
-  const [examplesOpen, setExamplesOpen] = useState(false);
 
-  const vm = useSubscriptionRef(Effect.map(VmService, (v) => v.stateRef), VM_PLACEHOLDER);
   const toolchain = useSubscriptionRef(Effect.map(ToolchainService, (t) => t.stateRef), TOOLCHAIN_PLACEHOLDER);
   const micromlTool = toolchain.tools?.microml;
   const installing = micromlTool?.status === "installing";
-  const vmReady = vm.phase === "running";
+  const vmReady = useVm((v) => v.phase === "running");
 
   const { micromlDraft } = useWm();
 
@@ -121,7 +104,7 @@ export const MicromlExplorerApp: React.FC = () => {
     if (res._tag === "Left") {
       const e = res.left as { _tag?: string; message?: string; stderr?: string };
       setVmError(
-        e._tag === "KernelNotRunningError" ? "Linux is not running yet — boot the VM first." : e.stderr || e.message || String(e._tag)
+        e._tag === "KernelNotRunningError" ? "Linux n’est pas encore démarré." : e.stderr || e.message || String(e._tag)
       );
       return;
     }
@@ -168,7 +151,6 @@ export const MicromlExplorerApp: React.FC = () => {
     const ex = MICROML_EXAMPLES.find((e) => e.id === id);
     if (!ex) return;
     updateSource(ex.source);
-    setExamplesOpen(false);
     if (vmReady) void run(ex.source);
   };
 
@@ -188,24 +170,24 @@ export const MicromlExplorerApp: React.FC = () => {
     [errorRange]
   );
   const errorLines = useMemo(() => (errorLine ? [errorLine] : []), [errorLine]);
-  const lineCount = source.split("\n").length;
 
   // ---- stage status --------------------------------------------------------
   const errorIdx = error?.stage ? STAGES.findIndex((s) => s.id === error.stage) : -1;
   const stageStatus = (id: StageId, idx: number): "ok" | "error" | "skipped" | "idle" => {
     if (!result || !result.installed) return "idle";
     if (error) {
+      if (id === "result") return "skipped";
       if (errorIdx < 0) return id === "parsing" ? "error" : "skipped";
       if (idx < errorIdx) return "ok";
       if (idx === errorIdx) return "error";
       return "skipped";
     }
+    if (id === "result") return result.nativeRun ? "ok" : "idle";
     if (id === "c") return result.compile?.ok ? "ok" : result.compile ? "error" : "idle";
     return result.stages[id as PassId] !== undefined ? "ok" : "idle";
   };
 
   const stageDef = STAGES.find((s) => s.id === stage)!;
-  const stageIdx = STAGES.findIndex((s) => s.id === stage);
   const passDef = MICROML_PASSES.find((p) => p.id === stage);
   const stageText = stage === "c" ? (result?.cSource ?? "") : (result?.stages[stage as PassId] ?? "");
   const prevPass = passDef
@@ -233,427 +215,146 @@ export const MicromlExplorerApp: React.FC = () => {
 
   const notInstalled = result !== null && !result.installed;
 
+  const code = "m-0 min-h-full p-3 font-mono text-[length:var(--hz-text-s)] leading-[1.6] whitespace-pre";
   return (
-    <div className="flex flex-col w-full h-full bg-[#07080d] text-zinc-200 overflow-hidden">
-      {/* Header */}
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-white/10 bg-gradient-to-r from-amber-500/10 via-transparent to-violet-500/10 shrink-0">
-        <div className="flex items-center gap-2 min-w-0 mr-auto">
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center shadow-lg shadow-orange-500/20 shrink-0">
-            <Layers className="w-4 h-4 text-white" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-[13px] font-semibold text-white leading-tight">microML Explorer</div>
-            <div className="text-[10.5px] text-zinc-400 truncate">
-              Mini-OCaml compiler by{" "}
-              <button
-                type="button"
-                onClick={() => window.open(MICROML_REPO_URL, "_blank", "noopener")}
-                className="text-amber-300 hover:underline"
-              >
-                {MICROML_AUTHOR}
-              </button>
-              {result?.version ? <span className="font-mono"> · {result.version}</span> : null}
-            </div>
-          </div>
-        </div>
-
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setExamplesOpen((v) => !v)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/6 border border-white/10 text-[11.5px] hover:bg-white/10"
-          >
-            Examples <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
-          </button>
-          {examplesOpen && (
-            <button
-              type="button"
-              aria-label="Close examples"
-              onClick={() => setExamplesOpen(false)}
-              className="fixed inset-0 z-20 cursor-default"
-            />
-          )}
-          {examplesOpen && (
-            <div className="absolute right-0 top-full mt-1.5 w-72 z-30 rounded-xl bg-[#10131c] border border-white/12 shadow-2xl p-1.5">
-              {MICROML_EXAMPLES.map((ex) => (
-                <button
-                  key={ex.id}
-                  type="button"
-                  onClick={() => loadExample(ex.id)}
-                  className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-white/8"
-                >
-                  <div className="text-[12px] text-white">{ex.title}</div>
-                  <div className="text-[10.5px] text-zinc-400">{ex.blurb}</div>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => window.open(MICROML_REPO_URL, "_blank", "noopener")}
-          title="Open microML on GitHub"
-          className="p-1.5 rounded-lg bg-white/6 border border-white/10 hover:bg-white/10"
-        >
-          <ExternalLink className="w-3.5 h-3.5 text-zinc-300" />
-        </button>
-        <button
-          type="button"
-          disabled={running || !vmReady}
-          onClick={() => void run(source)}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-orange-600 text-white text-[12px] font-semibold shadow-lg shadow-orange-600/25 disabled:opacity-50"
-        >
-          {running ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
-          Compile & run
-          <kbd className="hidden sm:inline ml-1 px-1 rounded bg-black/25 text-[10px] font-mono">⌘↵</kbd>
+    <div className="tl hz-app">
+      <div className="tl-bar">
+        <select className="tl-field !w-auto min-w-0 max-w-64" aria-label="Exemples" value="" onChange={(e) => loadExample(e.target.value)}>
+          <option value="" disabled>Exemples</option>
+          {MICROML_EXAMPLES.map((ex) => <option key={ex.id} value={ex.id} title={ex.blurb}>{ex.title}</option>)}
+        </select>
+        <span className="tl-grow tl-small tl-cut tl-wide" title={result?.version ?? undefined}>Un petit OCaml, par {MICROML_AUTHOR}</span>
+        <IconButton className="@max-[760px]/tl:ml-auto" label="Voir microML sur GitHub" icon={ExternalLink} onClick={() => window.open(MICROML_REPO_URL, "_blank", "noopener")} />
+        <button type="button" className="hz-btn hz-btn-primary" title="Ctrl+Entrée" disabled={running || !vmReady} onClick={() => { setPane("detail"); void run(source); }}>
+          {running ? <Loader2 size={15} className="tl-spin" /> : <Play size={15} />}Exécuter
         </button>
       </div>
 
-      {/* Pipeline rail */}
-      <div className="flex items-center gap-1 px-3 py-2 border-b border-white/8 bg-black/30 overflow-x-auto shrink-0">
-        <span className="text-[10px] uppercase tracking-wider text-zinc-500 mr-1 shrink-0">Source</span>
-        {STAGES.map((s, idx) => {
-          const st = stageStatus(s.id, idx);
-          const active = s.id === stage;
-          return (
-            <React.Fragment key={s.id}>
-              <ArrowRight className={`w-3 h-3 shrink-0 ${st === "ok" ? "text-amber-400/70" : "text-zinc-700"}`} />
-              <button
-                type="button"
-                onClick={() => setStage(s.id)}
-                title={s.description}
-                className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-medium shrink-0 transition ${
-                  active
-                    ? "bg-amber-500/20 border-amber-400/50 text-amber-100"
-                    : st === "error"
-                      ? "bg-rose-500/10 border-rose-400/40 text-rose-200 hover:bg-rose-500/20"
-                      : st === "skipped"
-                        ? "bg-white/[0.02] border-white/6 text-zinc-600"
-                        : "bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/8"
-                }`}
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    running
-                      ? "bg-amber-300 animate-pulse"
-                      : st === "ok"
-                        ? "bg-emerald-400"
-                        : st === "error"
-                          ? "bg-rose-400"
-                          : "bg-zinc-600"
-                  }`}
-                />
-                <span className="font-mono text-[9.5px] text-zinc-500">{idx + 1}</span>
-                {s.short}
-              </button>
-            </React.Fragment>
-          );
-        })}
-        <ArrowRight className={`w-3 h-3 shrink-0 ${nativeRun ? "text-amber-400/70" : "text-zinc-700"}`} />
-        <span
-          className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] shrink-0 ${
-            nativeRun ? "text-emerald-300" : "text-zinc-600"
-          }`}
-        >
-          <Binary className="w-3.5 h-3.5" /> {nativeRun ? fmtBytes(nativeRun.sizeBytes) : "binary"}
-        </span>
-      </div>
-
-      {/* Main */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
-        {/* Editor */}
-        <div className="lg:w-[44%] h-[42%] lg:h-auto min-h-0 flex flex-col border-b lg:border-b-0 lg:border-r border-white/8">
-          <div className="flex items-center gap-2 px-3 py-1.5 text-[10.5px] text-zinc-500 border-b border-white/6 bg-black/20 shrink-0">
-            <span className="font-mono">main.ml</span>
-            {stale && <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">edited · ⌘↵ to recompile</span>}
-            <span className="ml-auto">{lineCount} lines</span>
-          </div>
-          <CodeEditor
-            value={source}
-            onChange={updateSource}
-            lang="ml"
-            onRun={() => void run(source)}
-            markers={markers}
-            errorLines={errorLines}
-          />
+      <div className="tl-panes" data-even data-pane={pane}>
+        <section className="tl-pane" aria-label="Programme">
+          <CodeEditor label="Programme microML" value={source} onChange={updateSource} lang="ml" onRun={() => void run(source)} markers={markers} errorLines={errorLines} />
           {error && !stale && (
-            <div className="shrink-0 m-2 rounded-xl border border-rose-400/35 bg-rose-500/10 px-3 py-2">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-rose-200">
-                <AlertTriangle className="w-3.5 h-3.5" />
-                {error.stage ? `${STAGES.find((s) => s.id === error.stage)?.title ?? error.stage} error` : "Compilation error"}
-                {error.loc && (
-                  <span className="font-mono font-normal text-rose-300/80">
-                    line {error.loc.line}:{error.loc.col}
-                  </span>
-                )}
-              </div>
-              <pre className="mt-1 text-[11px] font-mono text-rose-100/90 whitespace-pre-wrap">{error.message}</pre>
+            <div className="p-2.5">
+              <Note tone="bad">
+                <strong>Erreur{error.stage ? `, étape « ${STAGES.find((s) => s.id === error.stage)?.title ?? error.stage} »` : ""}{error.loc ? `, ligne ${error.loc.line}` : ""}</strong>
+                <pre className="tl-mono max-h-40 overflow-auto whitespace-pre-wrap text-[length:var(--hz-text-s)]">{error.message}</pre>
+              </Note>
             </div>
           )}
-        </div>
+        </section>
 
-        {/* Stage viewer */}
-        <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-          <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-white/6 bg-black/20 shrink-0">
-            <div className="min-w-0 mr-auto">
-              <div className="text-[12px] font-semibold text-white">
-                <span className="font-mono text-zinc-500 mr-1.5">{stageIdx + 1}</span>
-                {stageDef.title}
-                {diffStats && (diffStats.add > 0 || diffStats.del > 0) && (
-                  <span className="ml-2 font-mono text-[10.5px]">
-                    <span className="text-emerald-400">+{diffStats.add}</span>{" "}
-                    <span className="text-rose-400">−{diffStats.del}</span>
-                    <span className="text-zinc-500"> vs {prevPass?.short}</span>
-                  </span>
+        <section className="tl-pane" aria-label="Étapes de la compilation">
+          <div className="tl-bar !px-3">
+            <div className="tl-tabs" role="tablist" aria-label="Étapes">
+              {STAGES.map((s, i) => {
+                const st = stageStatus(s.id, i);
+                return (
+                  <button key={s.id} type="button" role="tab" aria-selected={s.id === stage} title={s.description} onClick={() => setStage(s.id)}>
+                    {st === "error" && <span className="tl-dot mr-1.5" data-bad aria-label="Erreur" />}{s.short}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="grid gap-2 border-b border-(--hz-line) px-3.5 py-2.5">
+            <p className="tl-small">{stageDef.description}</p>
+            {(diffAvailable || (passDef && stage !== "parsing" && Object.keys(result?.nameMap ?? {}).length > 0)) && (
+              <div className="tl-actions gap-x-5">
+                {diffAvailable && (
+                  <label className="tl-check"><input type="checkbox" checked={showDiff} onChange={(e) => setShowDiff(e.target.checked)} />
+                    Changements{diffStats && <span className="tl-small tl-num" title={`Depuis « ${prevPass?.title} »`}>+{diffStats.add} −{diffStats.del}</span>}
+                  </label>
+                )}
+                {passDef && stage !== "parsing" && Object.keys(result?.nameMap ?? {}).length > 0 && (
+                  <label className="tl-check" title="Au lieu de v1, v2…"><input type="checkbox" checked={showNames} onChange={(e) => setShowNames(e.target.checked)} />Noms d’origine</label>
                 )}
               </div>
-              <div className="text-[10.5px] text-zinc-400">{stageDef.description}</div>
-            </div>
-            {diffAvailable && (
-              <button
-                type="button"
-                onClick={() => setShowDiff((v) => !v)}
-                className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-[10.5px] ${
-                  showDiff ? "bg-emerald-500/15 border-emerald-400/35 text-emerald-200" : "bg-white/5 border-white/10 text-zinc-400"
-                }`}
-              >
-                <GitCompare className="w-3 h-3" /> Diff
-              </button>
-            )}
-            {stage !== "parsing" && stage !== "c" && Object.keys(result?.nameMap ?? {}).length > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowNames((v) => !v)}
-                title="Show source names instead of vN"
-                className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-[10.5px] ${
-                  showNames ? "bg-violet-500/15 border-violet-400/35 text-violet-200" : "bg-white/5 border-white/10 text-zinc-400"
-                }`}
-              >
-                <Tags className="w-3 h-3" /> Names
-              </button>
             )}
           </div>
 
-          <div className="flex-1 min-h-0 overflow-auto">
+          <div className="tl-scroll tl-code">
             {!vmReady ? (
-              <EmptyState
-                icon={<Cpu className="w-6 h-6 text-zinc-500" />}
-                title="Linux is not running"
-                body="microML runs natively inside the Debian VM. Boot it from the Dock or Control Center, then compile."
-              />
+              <Empty title="Linux démarre">Le programme sera compilé dès que la machine sera prête.</Empty>
             ) : notInstalled ? (
-              <EmptyState
-                icon={<Download className="w-6 h-6 text-amber-400" />}
-                title="microML is not installed in this VM"
-                body="It ships in the pre-built Debian image. On another image, install it here: ocaml + dune + menhir, then a pinned build of coucou747/microML (~14 MB, Debian only)."
-                action={
-                  <button
-                    type="button"
-                    disabled={installing}
-                    onClick={install}
-                    className="mt-3 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 text-black text-[12px] font-semibold disabled:opacity-60"
-                  >
-                    {installing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                    {installing ? "Installing…" : "Install microML"}
-                  </button>
-                }
-                footer={
-                  installing || micromlTool?.status === "error" ? (
-                    <pre className="mt-3 max-h-32 overflow-auto text-left text-[10px] font-mono text-zinc-400 bg-black/40 rounded-lg p-2 w-full">
-                      {micromlTool?.error ?? toolchain.logs.slice(-8).join("\n")}
-                    </pre>
-                  ) : null
-                }
-              />
+              <Empty icon={Download} title="microML n’est pas installé" actions={
+                <button type="button" className="hz-btn" disabled={installing} onClick={install}>
+                  {installing ? <Loader2 size={15} className="tl-spin" /> : <Download size={15} />}{installing ? "Installation…" : "Installer microML"}
+                </button>
+              }>
+                Environ 14 Mo, avec les outils OCaml nécessaires.
+                {(installing || micromlTool?.status === "error") && <span className="tl-out mt-3 block max-h-32 text-left">{micromlTool?.error ?? toolchain.logs.slice(-8).join("\n")}</span>}
+              </Empty>
             ) : vmError ? (
-              <EmptyState icon={<X className="w-6 h-6 text-rose-400" />} title="Could not run microML" body={vmError} />
+              <Empty title="microML n’a pas pu s’exécuter">{vmError}</Empty>
             ) : !result ? (
-              <EmptyState
-                icon={<Loader2 className="w-6 h-6 text-amber-400 animate-spin" />}
-                title="Compiling…"
-                body="Running every pass inside Linux."
-              />
+              <Empty title="Compilation…">Toutes les étapes s’exécutent dans Linux.</Empty>
+            ) : stage === "result" ? (
+              error ? <Empty title="Le programme ne compile pas">L’erreur est indiquée sous le programme.</Empty> : (
+                <div className="tl-page !gap-5">
+                  {agree !== null && <Note tone={agree ? "ok" : "bad"}>{agree ? "Les deux exécutions donnent le même résultat." : "Les deux exécutions ne donnent pas le même résultat."}{typeCompared > 0 && ` Types identiques à ceux d’OCaml : ${typeAgree} sur ${typeCompared}.`}</Note>}
+                  <Run title="Interprété" detail="microml --eval" run={evalRun} />
+                  <Run title="Compilé" detail={nativeRun ? `gcc -O0, ${formatBytes(nativeRun.sizeBytes)}` : "gcc -O0"} run={nativeRun} />
+                </div>
+              )
             ) : stage === "typer" ? (
               <TypesView result={result} showNames={showNames} />
             ) : stage === "c" ? (
-              <CView result={result} />
+              <CView result={result} code={code} />
             ) : stageText ? (
               diff ? (
-                <pre className="m-0 py-2 font-mono text-[12px] leading-[1.6]">
+                <pre className="m-0 w-max min-w-full py-2 font-mono text-[length:var(--hz-text-s)] leading-[1.6]">
                   {diff.map((d, i) => (
-                    <div
-                      key={i}
-                      className={`flex px-3 ${
-                        d.kind === "add" ? "bg-emerald-500/12" : d.kind === "del" ? "bg-rose-500/10 opacity-60" : ""
-                      }`}
-                    >
-                      <span
-                        className={`w-4 shrink-0 select-none ${
-                          d.kind === "add" ? "text-emerald-400" : d.kind === "del" ? "text-rose-400" : "text-zinc-700"
-                        }`}
-                      >
-                        {d.kind === "add" ? "+" : d.kind === "del" ? "−" : " "}
-                      </span>
-                      <span
-                        className={`whitespace-pre ${d.kind === "del" ? "line-through decoration-rose-400/50" : ""}`}
-                        dangerouslySetInnerHTML={{ __html: highlight(d.text, lang, hlOpts) || " " }}
-                      />
+                    <div key={i} className="flex px-3" style={d.kind === "add" ? { background: "color-mix(in srgb, var(--hz-ok) 14%, transparent)" } : d.kind === "del" ? { background: "var(--hz-danger-soft)" } : undefined}>
+                      <span className="tl-dim w-4 shrink-0 select-none">{d.kind === "add" ? "+" : d.kind === "del" ? "−" : " "}</span>
+                      <span className="whitespace-pre" dangerouslySetInnerHTML={{ __html: highlight(d.text, lang, hlOpts) || " " }} />
                     </div>
                   ))}
                 </pre>
-              ) : (
-                <pre
-                  className="m-0 p-3 font-mono text-[12px] leading-[1.6] whitespace-pre text-zinc-100"
-                  dangerouslySetInnerHTML={{ __html: highlight(stageText, lang, hlOpts) }}
-                />
-              )
+              ) : <pre className={code} dangerouslySetInnerHTML={{ __html: highlight(stageText, lang, hlOpts) }} />
             ) : (
-              <EmptyState
-                icon={<AlertTriangle className="w-6 h-6 text-zinc-500" />}
-                title={error ? "Not reached" : "No output"}
-                body={error ? "Compilation stopped at an earlier pass." : "This pass printed nothing for this program."}
-              />
+              <Empty title={error ? "Étape non atteinte" : "Rien à montrer"}>{error ? "La compilation s’est arrêtée avant." : "Cette étape n’a rien produit pour ce programme."}</Empty>
             )}
           </div>
-        </div>
+        </section>
       </div>
-
-      {/* Run results */}
-      {result?.installed && !error && (
-        <div className="shrink-0 grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 p-2 border-t border-white/10 bg-black/35">
-          <RunCard title="Interpreter" subtitle="microml --eval" run={evalRun} />
-          <RunCard
-            title="Native"
-            subtitle={nativeRun ? `gcc -O0 · ${fmtBytes(nativeRun.sizeBytes)}` : "gcc -O0"}
-            run={nativeRun}
-          />
-          <div
-            className={`flex sm:flex-col items-center justify-center gap-1.5 px-4 py-2 rounded-xl border text-center ${
-              agree === null
-                ? "border-white/10 text-zinc-500"
-                : agree
-                  ? "border-emerald-400/35 bg-emerald-500/10 text-emerald-200"
-                  : "border-rose-400/40 bg-rose-500/10 text-rose-200"
-            }`}
-          >
-            {agree === null ? <Loader2 className="w-4 h-4" /> : agree ? <Check className="w-5 h-5" /> : <X className="w-5 h-5" />}
-            <div className="text-[11px] font-semibold">{agree === null ? "—" : agree ? "Outputs agree" : "Divergence!"}</div>
-            {typeCompared > 0 && (
-              <div className="text-[10px] text-zinc-400">
-                types vs OCaml {typeAgree}/{typeCompared}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      <PaneSwitch value={pane} options={[{ value: "list", label: "Programme" }, { value: "detail", label: "Résultat" }]} onChange={setPane} />
     </div>
   );
 };
 
-const EmptyState: React.FC<{
-  icon: React.ReactNode;
-  title: string;
-  body: string;
-  action?: React.ReactNode;
-  footer?: React.ReactNode;
-}> = ({ icon, title, body, action, footer }) => (
-  <div className="h-full flex flex-col items-center justify-center text-center px-6 py-8">
-    {icon}
-    <div className="mt-2 text-[13px] font-semibold text-zinc-200">{title}</div>
-    <div className="mt-1 max-w-md text-[11.5px] text-zinc-400 leading-relaxed">{body}</div>
-    {action}
-    {footer}
-  </div>
-);
-
-const RunCard: React.FC<{ title: string; subtitle: string; run: MicromlRun | null }> = ({ title, subtitle, run }) => (
-  <div className="min-w-0 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
-    <div className="flex items-center gap-2 text-[11px]">
-      <span className="font-semibold text-white">{title}</span>
-      <span className="text-zinc-500 font-mono truncate">{subtitle}</span>
-      {run && (
-        <span
-          className={`ml-auto font-mono text-[10px] ${run.exitCode === 0 ? "text-emerald-400" : "text-rose-400"}`}
-        >
-          {run.timedOut ? "timeout" : `exit ${run.exitCode}`} · {run.ms} ms
-        </span>
-      )}
+const Run: React.FC<{ title: string; detail: string; run: MicromlRun | null }> = ({ title, detail, run }) => (
+  <section className="tl-section">
+    <div className="tl-between">
+      <h3>{title} <span className="tl-small font-normal">{detail}</span></h3>
+      {run && <span className={`tl-num ${run.exitCode === 0 ? "tl-small" : "tl-bad"}`}>{run.timedOut ? "Trop long, arrêté" : run.exitCode ? `Échec, code ${run.exitCode}` : `${run.ms} ms`}</span>}
     </div>
-    <pre className="mt-1 max-h-16 overflow-auto font-mono text-[12px] text-amber-100 whitespace-pre-wrap break-all">
-      {run ? run.stdout || <span className="text-zinc-600">(no output)</span> : <span className="text-zinc-600">…</span>}
-      {run?.stderr ? <span className="block text-rose-300 text-[11px]">{run.stderr}</span> : null}
-    </pre>
-  </div>
+    <pre className="tl-out">{run ? run.stdout || "(rien d’affiché)" : "…"}{run?.stderr ? <span className="tl-bad block">{run.stderr}</span> : null}</pre>
+  </section>
 );
 
 const TypesView: React.FC<{ result: MicromlExploreResult; showNames: boolean }> = ({ result, showNames }) => {
-  const [raw, setRaw] = useState(false);
+  const [view, setView] = useState<"table" | "raw">("table");
   return (
-    <div className="p-3 space-y-3">
-      <div className="flex items-center gap-2">
-        <div className="text-[11px] text-zinc-400">
-          {result.ocamlOk === false
-            ? "OCaml rejects this program (microML accepts a few non-OCaml forms), so only microML's types are shown."
-            : "Top-level bindings: microML's inferred type next to real OCaml's (ocamlc -i), α-renamed for comparison."}
-        </div>
-        <button
-          type="button"
-          onClick={() => setRaw((v) => !v)}
-          className="ml-auto shrink-0 px-2 py-1 rounded-lg border border-white/10 bg-white/5 text-[10.5px] text-zinc-300"
-        >
-          {raw ? "Table" : "Raw dump"}
-        </button>
+    <div className="tl-page !gap-3 !px-3.5 !pt-3">
+      <div className="tl-between">
+        <p className="tl-small">{result.ocamlOk === false ? "OCaml refuse ce programme, seuls les types de microML sont affichés." : "À gauche microML, à droite OCaml."}</p>
+        <Segmented label="Présentation" value={view} options={[{ value: "table", label: "Tableau" }, { value: "raw", label: "Sortie brute" }]} onChange={setView} />
       </div>
-      {raw ? (
-        <pre
-          className="m-0 font-mono text-[12px] leading-[1.6] whitespace-pre"
-          dangerouslySetInnerHTML={{
-            __html: highlight(result.stages.typer ?? "", "ml", { nameMap: result.nameMap, showNames }),
-          }}
-        />
+      {view === "raw" ? (
+        <pre className="tl-out !whitespace-pre" dangerouslySetInnerHTML={{ __html: highlight(result.stages.typer ?? "", "ml", { nameMap: result.nameMap, showNames }) }} />
       ) : result.types.length === 0 ? (
-        <div className="text-[11.5px] text-zinc-500">No top-level bindings were typed.</div>
+        <p className="tl-muted">Ce programme ne définit rien de typé.</p>
       ) : (
-        <div className="rounded-xl border border-white/10 overflow-hidden">
-          <table className="w-full text-[12px]">
-            <thead className="bg-white/[0.04] text-[10px] uppercase tracking-wider text-zinc-500">
-              <tr>
-                <th className="text-left px-3 py-1.5 font-medium">Binding</th>
-                <th className="text-left px-3 py-1.5 font-medium">microML</th>
-                <th className="text-left px-3 py-1.5 font-medium">OCaml</th>
-                <th className="px-2 py-1.5" />
-              </tr>
-            </thead>
+        <div className="overflow-x-auto">
+          <table className="w-full font-mono text-[length:var(--hz-text-s)] [&_td]:border-t [&_td]:border-(--hz-line) [&_:is(td,th)]:px-2 [&_:is(td,th)]:py-2 [&_:is(td,th)]:text-left [&_:is(td,th)]:align-top">
+            <thead className="tl-small"><tr><th className="font-medium">Nom</th><th className="font-medium">microML</th><th className="font-medium">OCaml</th><th /></tr></thead>
             <tbody>
               {result.types.map((t, i) => (
-                <tr key={`${t.vname}-${i}`} className="border-t border-white/6 align-top">
-                  <td className="px-3 py-1.5 font-mono whitespace-nowrap">
-                    <span className="text-violet-200">{t.name ?? t.vname}</span>
-                    {t.name && <span className="ml-1 text-[10px] text-zinc-600">{t.vname}</span>}
-                  </td>
-                  <td
-                    className="px-3 py-1.5 font-mono"
-                    dangerouslySetInnerHTML={{ __html: highlight(t.microml, "ml") }}
-                  />
-                  <td className="px-3 py-1.5 font-mono">
-                    {t.ocaml ? (
-                      <span dangerouslySetInnerHTML={{ __html: highlight(t.ocaml, "ml") }} />
-                    ) : (
-                      <span className="text-zinc-600">—</span>
-                    )}
-                  </td>
-                  <td className="px-2 py-1.5 text-center">
-                    {t.agrees === true ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-400 inline" />
-                    ) : t.agrees === false ? (
-                      <span
-                        title="microML and OCaml infer different types"
-                        className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 text-[10px] font-semibold"
-                      >
-                        ≠
-                      </span>
-                    ) : null}
-                  </td>
+                <tr key={`${t.vname}-${i}`}>
+                  <td className="whitespace-nowrap" title={t.vname}>{t.name ?? t.vname}</td>
+                  <td dangerouslySetInnerHTML={{ __html: highlight(t.microml, "ml") }} />
+                  <td>{t.ocaml ? <span dangerouslySetInnerHTML={{ __html: highlight(t.ocaml, "ml") }} /> : "—"}</td>
+                  <td>{t.agrees === true ? <Check size={15} className="tl-ok inline" aria-label="Identiques" /> : t.agrees === false ? <span className="tl-warn" title="microML et OCaml trouvent des types différents">≠</span> : null}</td>
                 </tr>
               ))}
             </tbody>
@@ -661,43 +362,23 @@ const TypesView: React.FC<{ result: MicromlExploreResult; showNames: boolean }> 
         </div>
       )}
       {result.ocamlOk === false && result.ocamlOutput && (
-        <details className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
-          <summary className="text-[11px] text-zinc-400 cursor-pointer">What OCaml says</summary>
-          <pre className="mt-1.5 text-[11px] font-mono text-zinc-300 whitespace-pre-wrap">{result.ocamlOutput}</pre>
-        </details>
+        <details><summary>Ce que dit OCaml</summary><pre className="tl-out mt-2">{result.ocamlOutput}</pre></details>
       )}
     </div>
   );
 };
 
-const CView: React.FC<{ result: MicromlExploreResult }> = ({ result }) => (
-  <div className="flex flex-col min-h-full">
+const CView: React.FC<{ result: MicromlExploreResult; code: string }> = ({ result, code }) => (
+  <>
     {result.compile && (
-      <div
-        className={`flex items-center gap-2 px-3 py-1.5 text-[11px] border-b border-white/6 ${
-          result.compile.ok ? "text-emerald-300" : "text-rose-300"
-        }`}
-      >
-        {result.compile.ok ? <Check className="w-3.5 h-3.5" /> : <X className="w-3.5 h-3.5" />}
-        {result.compile.ok ? "Compiled & linked" : "C compilation failed"} in {result.compile.ms} ms
-        {result.nativeRun && <span className="text-zinc-500">· {fmtBytes(result.nativeRun.sizeBytes)} aarch64 ELF</span>}
-        <span className="ml-auto text-zinc-500">{(result.cSource ?? "").split("\n").length} lines of C</span>
-      </div>
+      <p className="tl-small flex flex-wrap items-center gap-2 border-b border-(--hz-line) px-3.5 py-2">
+        {result.compile.ok ? <Check size={15} className="tl-ok" /> : <X size={15} className="tl-bad" />}
+        {result.compile.ok ? "Compilé" : "La compilation en C a échoué"} en {result.compile.ms} ms{result.nativeRun && `, ${formatBytes(result.nativeRun.sizeBytes)}`}
+      </p>
     )}
-    {result.compile?.log && (
-      <pre className="m-2 p-2 rounded-lg bg-rose-500/10 border border-rose-400/25 text-[11px] font-mono text-rose-100 whitespace-pre-wrap">
-        {result.compile.log}
-      </pre>
-    )}
-    {result.cSource ? (
-      <pre
-        className="m-0 p-3 font-mono text-[12px] leading-[1.6] whitespace-pre text-zinc-100"
-        dangerouslySetInnerHTML={{ __html: highlight(result.cSource, "c") }}
-      />
-    ) : (
-      <div className="p-6 text-center text-[11.5px] text-zinc-500">
-        {result.error ? "Not reached: compilation stopped at an earlier pass." : "No C was generated."}
-      </div>
-    )}
-  </div>
+    {result.compile?.log && <pre className="tl-out m-2.5">{result.compile.log}</pre>}
+    {result.cSource
+      ? <pre className={code} dangerouslySetInnerHTML={{ __html: highlight(result.cSource, "c") }} />
+      : <Empty title={result.error ? "Étape non atteinte" : "Aucun code C"}>{result.error ? "La compilation s’est arrêtée avant." : undefined}</Empty>}
+  </>
 );
