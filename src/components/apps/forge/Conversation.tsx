@@ -221,7 +221,7 @@ export const Conversation: React.FC<{
         {timeline.items.length === 0 && !busy && session.loaded && (
           <div className="fg-blank">
             <h2>Que faut-il changer ?</h2>
-            <p>{project.foreign ? "" : "L'app tourne déjà à côté. "}Décrivez ce que vous voulez, l'agent écrit le code et vous voyez le résultat.</p>
+            <p>{project.foreign ? "" : "L'app tourne déjà. "}Décrivez ce que vous voulez, l'agent écrit le code et vous voyez le résultat.</p>
             {template.ideas.length > 0 && (
               <ul>{template.ideas.map((idea) => <li key={idea}><button onClick={() => onDraft(idea)}>{idea}</button></li>)}</ul>
             )}

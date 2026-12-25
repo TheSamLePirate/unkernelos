@@ -218,6 +218,7 @@
 .horizon-stars { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.55; }
 .horizon-stars path { fill: none; stroke: #e6eeea; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .horizon-sun {
+  left: var(--sun-x);
   position: absolute;
   width: clamp(76px, 9vmin, 116px);
   aspect-ratio: 1;
@@ -226,6 +227,10 @@
   opacity: 0.86;
   box-shadow: 0 0 90px 24px color-mix(in srgb, var(--sun) 26%, transparent);
   transition: transform 500ms var(--hz-ease);
+}
+/* On a phone the home links fill the left of the screen: keep the sun clear of them. */
+@media (max-width: 767px) {
+  .horizon-sun { left: calc(60% + var(--sun-x) * 0.3); }
 }
 .horizon-sun[data-body="moon"] { width: clamp(52px, 6vmin, 78px); opacity: 0.8; box-shadow: 0 0 70px 14px color-mix(in srgb, var(--sun) 16%, transparent); }
 .horizon-landscape { position: absolute; inset: 0; width: 100%; height: 100%; }
