@@ -97,12 +97,19 @@ jobs:
         run: bun run build
 
       - name: Bundle distro images into dist/distros
+        env:
+          HOME_URL: ${{ vars.VITE_HOME_URL }}
         run: |
           mkdir -p dist/distros
           find .cache/distros -name "alpine.erofs" -exec cp {} dist/distros/alpine.erofs \;
           # In parts: Pages takes 30 s to answer for a 950 MB file nobody asked for lately.
           bun scripts/split-image.ts .cache/custom-distros/debian-full.erofs dist/distros debian
           node scripts/record-start.ts .cache/custom-distros/debian-full.erofs dist/distros/debian.json
+          # A mirror sends its visitors here for the parts: this host is faster, and the mirror has them too.
+          if [ -n "$HOME_URL" ]; then
+            jq -c --arg at "https://${GITHUB_REPOSITORY_OWNER@L}.github.io/${GITHUB_REPOSITORY#*/}/distros/" '.cdn = $at + .dir' dist/distros/debian.json > /tmp/debian.json
+            mv /tmp/debian.json dist/distros/debian.json
+          fi
           ls -lh dist/distros/ dist/assets/
           SIZE=$(find dist -type f -printf '%s\n' | awk '{ s += $1 } END { printf "%d", s / 1000000 }')
           echo "Site: ${SIZE} MB"

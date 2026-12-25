@@ -125,6 +125,7 @@ Ajoutez ensuite [`deploy/Caddyfile`](../deploy/Caddyfile) à votre configuration
 
 - `mirror.py` compare chaque fichier à son empreinte SHA-256, et ne change de version que si tout est juste. La version d'avant reste servie aux onglets déjà ouverts.
 - Si vous avez votre relais, ajoutez le domaine à `WISP_ORIGINS`.
+- Les morceaux de l'image Linux, 950 Mo, viennent de GitHub Pages, plus rapide que la plupart des serveurs. Si GitHub ne répond pas, le vôtre les envoie. Cela commence avec le réglage suivant.
 - Quand la nouvelle adresse marche : `gh variable set VITE_HOME_URL --body "https://os.example.org/"`, puis redéployez. L'ancienne y envoie les nouveaux visiteurs, et prévient ceux qui ont déjà des fichiers.
 
 ## Ailleurs que GitHub Pages
