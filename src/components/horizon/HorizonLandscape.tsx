@@ -37,7 +37,7 @@ export const HorizonLandscape = React.memo(function HorizonLandscape({ rise = 1 
       <div
         className="horizon-sun"
         data-body={sky.body}
-        style={{ left: `${sky.x}%`, top: `${sky.y}%`, transform: `translate(-50%, -50%) translateY(${below.toFixed(2)}vh)` }}
+        style={{ "--sun-x": `${sky.x}%`, top: `${sky.y}%`, transform: `translate(-50%, -50%) translateY(${below.toFixed(2)}vh)` } as React.CSSProperties}
       />
       <svg className="horizon-landscape" viewBox="0 0 1800 1000" preserveAspectRatio="xMidYMid slice">
         <defs>
