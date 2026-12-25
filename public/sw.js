@@ -210,14 +210,15 @@ async function keepPieces(cache, image, meta, bytes, from) {
 }
 
 /**
- * What the server has: `{ size, key, tag, dir, part, start, tools }` for an image
- * in parts (scripts/split-image.ts, record-start.ts), null for a whole one. Throws without a connection.
+ * What the server has: `{ size, key, tag, dir, cdn, part, start, tools }` for an image
+ * in parts (scripts/split-image.ts, record-start.ts), null for a whole one. `cdn`: the same
+ * parts on a faster host, set when this site is a mirror (deploy-pages.yml). Throws without a connection.
  */
 async function askVersion(image) {
   const res = await fetch(image.replace(/\.erofs$/, ".json"), { cache: "no-cache" });
   const index = res.ok ? await res.json().catch(() => null) : null;
   if (!index?.dir || !(index.size > 0) || !(index.part > 0) || index.part % PIECE) return null;
-  return { size: index.size, key: index.id, tag: `"${index.id}"`, dir: new URL(index.dir, image).href, part: index.part, start: index.start ?? [], tools: index.tools ?? [] };
+  return { size: index.size, key: index.id, tag: `"${index.id}"`, dir: new URL(index.dir, image).href, cdn: index.cdn && new URL(index.cdn, image).href, part: index.part, start: index.start ?? [], tools: index.tools ?? [] };
 }
 
 /** Pieces on their way, by key: whoever needs one waits for it instead of asking again. */
@@ -225,22 +226,40 @@ const coming = new Map();
 
 /** Waits before asking again for a part that failed [ms]. */
 const RETRIES = [300, 1200];
+/** The faster host has this long to start answering [ms]. A part nobody asked for lately can take longer. */
+const CDN_WAIT = 3000;
+/** Parts in a row it was too slow for. */
+let cdnLate = 0;
+/** Until then it is left alone: it failed, or stays silent [ms]. */
+let cdnRests = 0;
 
 /**
  * Bytes [from, to) of a part. Asks again when it fails: Linux takes a failed read
  * for a broken disk ("Input/output error"), and one lost answer is enough for that.
+ * The faster host, if any, is asked once; this site has the rest of the tries.
  */
-async function fetchPart(url, from, to, mode) {
+async function fetchPart(meta, name, from, to, mode) {
   for (let i = 0; ; i++) {
+    const far = i === 0 && meta.cdn && Date.now() > cdnRests;
+    const url = `${far ? meta.cdn : meta.dir}/${name}`;
     try {
-      const r = await fetch(url, { headers: { range: `bytes=${from}-${to - 1}` }, cache: i ? "reload" : mode });
+      const late = far ? new AbortController() : null;
+      const timer = late && setTimeout(() => late.abort(), CDN_WAIT);
+      const r = await fetch(url, { headers: { range: `bytes=${from}-${to - 1}` }, cache: i ? "reload" : mode, signal: late?.signal });
+      clearTimeout(timer);
+      if (far) cdnLate = 0;
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const all = await r.arrayBuffer();
       const bytes = r.status === 200 ? all.slice(from, to) : all;
       if (bytes.byteLength !== to - from) throw new Error("short part");
       return bytes;
     } catch (e) {
-      if (i === RETRIES.length || navigator.onLine === false) throw e;
+      if (navigator.onLine === false) throw e;
+      if (far) {
+        if (e.name !== "AbortError" || ++cdnLate >= 3) cdnRests = Date.now() + 60_000;
+        continue;
+      }
+      if (i === RETRIES.length) throw e;
       await new Promise((done) => setTimeout(done, RETRIES[i]));
     }
   }
@@ -258,7 +277,7 @@ async function readParts(event, cache, image, meta, from, end) {
     const to = Math.min(end, start + meta.part);
     out.push({
       at,
-      bytes: fetchPart(`${meta.dir}/${n}.bin`, at - start, to - start, mode),
+      bytes: fetchPart(meta, `${n}.bin`, at - start, to - start, mode),
     });
     next = to;
   }
@@ -333,6 +352,10 @@ async function readImage(event, image, from, last) {
       if (now && now.key !== meta?.key) {
         if (cache) await startVersion(cache, image, now).catch(() => {});
         else metas.set(image, now);
+      } else if (now) {
+        // Same image, maybe other places to read it from.
+        metas.set(image, now);
+        if (cache) await cache.put(metaKey(image), new Response(JSON.stringify(now))).catch(() => {});
       }
       if (now) meta = now;
       else if (meta?.dir) meta = null;

@@ -50,7 +50,7 @@
 | Service | Quand | Ce qu'il reçoit |
 |---|---|---|
 | notre serveur (`os.samlepirate.org`, chez OVH en France) | toujours | votre adresse IP ; les visites ne sont pas enregistrées |
-| GitHub Pages | à l'ancienne adresse | votre adresse IP |
+| GitHub Pages | toujours : l'image de Linux en vient | votre adresse IP |
 | les deux relais | Linux relié à Internet | voir ci-dessus |
 | Anthropic, OpenAI, Google, OpenRouter | quand vous utilisez leur IA | vos demandes et les fichiers que l'agent lit |
 | api.github.com | connexion et publication | votre jeton et le code publié |
