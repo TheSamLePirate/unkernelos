@@ -12,7 +12,7 @@ Debian 13 (arm64) avec Git, GitHub CLI, Node.js, Bun, Python (NumPy, Matplotlib)
 
 ## Applications Linux
 
-Le Catalogue en propose 29. Une app à fenêtre s'ouvre comme les autres, sur le bureau.
+Le Catalogue en propose 32. Une app à fenêtre s'ouvre comme les autres, sur le bureau.
 
 ![Le Catalogue](images/catalogue.webp)
 
@@ -20,7 +20,7 @@ Le Catalogue en propose 29. Une app à fenêtre s'ouvre comme les autres, sur le
 |---|---|
 | Navigateurs | Firefox, Chromium |
 | Code | Zed, Neovim, lazygit, Go, uv, Mousepad |
-| IA | Claude Code, OpenCode, Codex, un modèle local (Qwen3 0,6 B) |
+| IA | Claude Code, Codex, Antigravity, Grok Build, Pi ([les agents](agents.md)), OpenCode, un modèle local (Qwen3 0,6 B) |
 | Terminal | htop, btop, tmux, Midnight Commander |
 | Serveurs | SQLite, PostgreSQL, Valkey, nginx |
 | Images et vidéo | mpv, GIMP, Inkscape |

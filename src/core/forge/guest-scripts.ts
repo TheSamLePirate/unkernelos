@@ -149,7 +149,7 @@ antigravity)
 grok)
   tidy .grok ! -name sessions ! -name agent-host
   [ -d "$HOME/.grok/runtime" ] || { ${UNPACK_GROK}; }
-  lend .grok auth.json
+  lend .grok 'auth*.json'
   # An account it finds is used before a key.
   if [ "$AUTH" = key ]; then export GROK_AUTH_PATH=/dev/null/none; KEYS="XAI_API_KEY GROK_AUTH_PATH"; else unset XAI_API_KEY; fi
   # It reads the project's AGENTS.md only in a trusted folder: Forge asked the person before (forge-store.ts, trust).

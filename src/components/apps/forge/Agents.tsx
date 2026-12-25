@@ -192,7 +192,7 @@ export const AgentOptions: React.FC<{ id: AgentId }> = ({ id }) => {
     <div className="fg-options">
       <label className="fg-label">Modèle
         <select value={own ? "?" : choice.model} onChange={(e) => { setTyping(e.target.value === "?"); if (e.target.value !== "?") save({ model: e.target.value, ...(list.find((m) => m.id === e.target.value)?.efforts?.includes(choice.effort) === false ? { effort: "" } : {}) }); }}>
-          <option value="">Celui de {def.name}</option>
+          <option value="">Par défaut</option>
           {list.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
           <option value="?">Autre modèle…</option>
         </select>
@@ -276,7 +276,7 @@ export const AgentPanel: React.FC<{ id: AgentId; brief?: boolean; onDone?: () =>
   };
   const ways: { id: string; label: string; on: boolean; use: Partial<AgentChoice>; out: () => Promise<unknown> }[] = [
     ...(account ? (id === "pi" ? signedIn.pi! : [""]) : []).map((p) => ({
-      id: `a${p}`,
+      id: `compte ${p}`,
       label: id === "pi" ? (def.logins.find((l) => l.id === p)?.name ?? `Compte ${p}`) : def.logins[0]!.name,
       on: access?.way === "account" && access.provider === p,
       use: { auth: "account" as const, ...(id === "pi" ? { provider: p, model: "" } : {}) },
@@ -308,7 +308,7 @@ export const AgentPanel: React.FC<{ id: AgentId; brief?: boolean; onDone?: () =>
           {ways.map((w) => (
             <div key={w.id}>
               <label><input type="radio" name={group} checked={w.on} onChange={() => void saveCredentials(choose(creds, id, w.use)).then(() => agentStore.accountChanged(id))} />{w.label}</label>
-              <button type="button" className="fg-link" onClick={() => void w.out()}>{w.id.startsWith("a") ? "Se déconnecter" : "Oublier cette clé"}</button>
+              <button type="button" className="fg-link" onClick={() => void w.out()}>{w.use.auth === "account" ? "Se déconnecter" : "Oublier cette clé"}</button>
             </div>
           ))}
           {!adding && <button type="button" className="fg-link" onClick={() => setAdding(true)}>Ajouter un compte ou une clé</button>}

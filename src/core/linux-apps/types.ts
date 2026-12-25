@@ -19,6 +19,7 @@ export interface AppDownload {
   /** Relative to the home directory. */
   readonly path: string;
   readonly size: number;
+  /** SHA-256, or SHA-512 when that is what the publisher gives. */
   readonly sha256: string;
 }
 

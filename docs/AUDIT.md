@@ -64,6 +64,8 @@ Ces chiffres ont fait **baisser** la gravité de plusieurs lenteurs repérées �
 | Moyenne | Un appel de mini-app échouait à 30 secondes alors que l'action continuait. | Il attend la réponse. |
 | Moyenne | Un projet lancé par Forge avait les clés, les autres projets et le bureau à portée. | Il tourne [à part](forge.md#à-part-du-reste), et s'affiche depuis une autre adresse. |
 | Faible | L'app Git lançait sept commandes à la suite pour lire l'état d'un projet. | Une seule. |
+| <a id="e8"></a>**E8**, élevée | Changer de compte IA dans Forge pouvait ne rien changer. | Chaque [agent](agents.md#se-connecter) dit avec quoi il travaille, compte ou clé, et suit votre choix. |
+| Élevée | Pi ne répondait plus dans Forge sans modèle choisi : sa version 1.11 refuse `--provider` seul. | Corrigé, et vu désormais par [l'épreuve quotidienne](agents.md#la-veille). |
 | Moyenne | Pas de fichier de licence. | [MIT](../LICENSE). |
 
 C1, C2, C3 et E10 ont leurs tests (`test/host-fs`, `fs-scripts`, `git-pages`) et ont été essayés dans l'application, C2 et E10 avec un vrai compte GitHub.
@@ -81,7 +83,6 @@ C1, C2, C3 et E10 ont leurs tests (`test/host-fs`, `fs-scripts`, `git-pages`) et
 | <a id="e5"></a>**E5** | **Le modèle « Serveur Bun » peut être publié comme un site**, qui ne marche pas, avec « Votre app est en ligne ». Il a un `index.html`, seul critère regardé après un retour à l'accueil. | `forge/guest-scripts.ts:87`, `forge-store.ts:243` | reproduit | Garder `publishable` dans `meta.json`. Couvrir le vrai modèle dans les tests. |
 | <a id="e6"></a>**E6** | **Relancer un modèle du Catalogue réécrit le projet modifié.** Dossier fixe, aucun test, pas d'historique Git. | `StoreApp.tsx:48` | code | Ouvrir le dossier existant, ou prendre `nom-2`. |
 | <a id="e7"></a>**E7** | **Désinstaller PostgreSQL efface les bases**, alors que la question promet « Vos documents et vos réglages restent ». | `linux-apps/scripts.ts:160` (`apt-get purge`) | code et sources du paquet | `remove` pour les services, ou le dire. |
-| <a id="e8"></a>**E8** | **Changer de compte IA dans Forge peut ne rien changer.** Un jeton d'abonnement expiré passe toujours avant la nouvelle clé ; Pi prend toujours OpenAI avant Gemini. | `forge/Connect.tsx:104`, `forge-store.ts:131` | code | Vider l'ancien jeton, enregistrer le fournisseur choisi. |
 | <a id="e9"></a>**E9** | **Pas de versions pour un projet sans dépôt Git** (modèles du Catalogue, dossiers faits à la main), sous le texte « Une version est gardée après chaque demande ». | `forge/guest-scripts.ts:45` | code | Créer le dépôt avant la première demande. |
 | <a id="e10"></a>**E10** | **L'app Git publie sans chercher de clés**, dans un dépôt public par défaut. Ouverte sur `~/workspace`, elle propose de publier **tous** les projets. | `git-service.ts:543`, `GitApp.tsx:58` | code | Même correction que C2. |
 | <a id="e11"></a>**E11** | **Du travail non enregistré se perd sans question** : fermeture par le menu du dock ou en bureau classique, onglet non affiché de l'Éditeur, autre fichier ouvert dans Fichiers, fermeture de la page. | `ContextMenu.tsx:46`, `WindowFrame.tsx:100`, `CodeIdeApp.tsx:407`, `FileExplorerApp.tsx:345` | code | Une seule fonction de fermeture dans `wm-store`, `dirty` calculé sur tous les onglets, `beforeunload`. |
@@ -269,6 +270,6 @@ C1, C2, C3 et E10 ont leurs tests (`test/host-fs`, `fs-scripts`, `git-pages`) et
 
 - Un vrai téléphone ou une vraie tablette, un lecteur d'écran, Safari et Firefox.
 - La caméra, le micro, l'USB, le port série, le Bluetooth, Tailscale.
-- Les 29 applications du Catalogue une par une ; SuperTuxKart jamais.
+- Les 32 applications du Catalogue une par une ; SuperTuxKart jamais.
 - Pi avec une vraie clé, et le Companion macOS en marche.
 - La consommation sur batterie.

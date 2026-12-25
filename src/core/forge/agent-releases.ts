@@ -66,7 +66,7 @@ export async function latestRelease(id: AgentId, net: Net): Promise<AgentRelease
   }
   if (id === "antigravity") {
     const m = JSON.parse(await net.text(ANTIGRAVITY)) as { version: string; url: string; sha512: string };
-    return checked({ version: m.version, url: m.url, size: await net.size(m.url), hash: m.sha512 }, ["storage.googleapis.com", "edgedl.me.gvt1.com"]);
+    return checked({ version: m.version, url: m.url, size: await net.size(m.url), hash: m.sha512 }, ["storage.googleapis.com"]);
   }
   const version = (await net.text(`${GROK}/latest`)).trim();
   if (!VERSION.test(version)) throw new Error("Version inattendue.");

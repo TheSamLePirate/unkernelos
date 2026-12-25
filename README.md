@@ -14,9 +14,9 @@
 
 | | |
 |---|---|
-| **Créer une app en la décrivant** | [Forge](docs/forge.md) fait travailler Claude Code ou Pi avec votre compte, montre le résultat en direct et garde une version après chaque demande. |
+| **Créer une app en la décrivant** | [Forge](docs/forge.md) fait travailler Claude Code, Codex, Antigravity, Grok ou Pi avec votre compte, montre le résultat en direct et garde une version après chaque demande. |
 | **La mettre en ligne** | Un bouton construit l'app, cherche les clés oubliées, envoie le code sur votre GitHub et ouvre le site, avec un code QR pour le téléphone. |
-| **Se servir d'un vrai Linux** | Debian 13 avec Git, Node, Bun, Python, Rust, C, OCaml, SQLite, Claude Code… et 29 [applications Linux](docs/linux.md#applications-linux) à installer en un clic, de Firefox à LibreOffice. |
+| **Se servir d'un vrai Linux** | Debian 13 avec Git, Node, Bun, Python, Rust, C, OCaml, SQLite, Claude Code… et 32 [applications Linux](docs/linux.md#applications-linux) à installer en un clic, de Firefox à LibreOffice. |
 | **Travailler comme sur un bureau** | 33 [apps intégrées](docs/applications.md), fenêtres, espaces de travail, recherche, thèmes, et une interface à part pour le [téléphone](docs/bureau.md#sur-téléphone). |
 | **Continuer sans connexion** | Linux et Forge redémarrent hors ligne ; seuls l'IA, GitHub et les installations demandent Internet. |
 | **Laisser un agent piloter** | 113 actions accessibles par [`osctl`, MCP ou JavaScript](docs/api.md). |
@@ -24,7 +24,7 @@
 ## Ce qu'il faut
 
 - **Un navigateur récent** : Chrome ou Edge 137, Firefox 153, Safari 27, ou plus récent.
-- **Pour Forge** : un compte Claude (Pro ou Max), ou une clé Anthropic, OpenAI, Gemini ou OpenRouter.
+- **Pour Forge** : un compte Claude, ChatGPT, Google, Grok ou GitHub Copilot, ou une clé Anthropic, OpenAI, Gemini, xAI ou OpenRouter ([les agents](docs/agents.md)).
 - **Pour publier** : un compte GitHub gratuit.
 
 Vos fichiers restent dans votre navigateur. Pensez à les [sauvegarder](docs/linux.md#sauvegarder), et lisez [ce qui est protégé et ce qui ne l'est pas](docs/confidentialite.md) avant d'y mettre des données sensibles.

@@ -54,9 +54,10 @@
 | notre serveur (`os.samlepirate.org`, chez OVH en France) | toujours | votre adresse IP ; les visites ne sont pas enregistrées |
 | GitHub Pages | toujours : l'image de Linux en vient | votre adresse IP |
 | les deux relais | Linux relié à Internet | voir ci-dessus |
-| Anthropic, OpenAI, Google, OpenRouter | quand vous utilisez leur IA | vos demandes et les fichiers que l'agent lit |
+| Anthropic, OpenAI, Google, xAI (et `cursor.com`, pour les comptes Grok), OpenRouter, GitHub Copilot | quand vous utilisez leur IA | vos demandes et les fichiers que l'agent lit |
 | api.github.com | connexion et publication | votre jeton et le code publié |
 | npm, PyPI, Hugging Face | installations | les paquets demandés |
+| Google Cloud Storage | installer Antigravity ou Grok Build | votre adresse IP, ou celle du relais |
 | Wikimedia, Poly Haven, jsDelivr | fonds d'écran en photo, bureau 3D ; **ouvrir « Réglages → Apparence → Thème » suffit** | votre adresse IP |
 | Open-Meteo, CoinGecko, Binance, DuckDuckGo, Thum.io | widgets et données en direct, éteints au départ | la ville, la monnaie ou les sites affichés |
 | le service vocal de votre navigateur | commande vocale | votre voix |

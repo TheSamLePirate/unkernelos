@@ -124,6 +124,7 @@ const Home: React.FC<Accounts> = ({ agent, creds, signedIn, login, token }) => {
           rows={3}
           autoFocus={matchMedia("(pointer: fine)").matches}
         >
+          <div className="fg-picks">
           <label className="fg-kind">
             {React.createElement(ICONS[guess]!, { size: 15 })}
             <span className="fg-kind-name">{prompt || choice ? template.name : "Type choisi tout seul"}</span>
@@ -133,6 +134,7 @@ const Home: React.FC<Accounts> = ({ agent, creds, signedIn, login, token }) => {
             </select>
           </label>
           <AgentPicker agent={agent} busy={Boolean(creating)} onAgent={(defaultAgent) => void saveCredentials({ defaultAgent })} onConnect={(id) => setDialog(id ?? "ai")} />
+          </div>
         </Composer>
         {creating && <p className="fg-wait" role="status"><LoaderCircle className="fg-spin" size={14} /> {creating}</p>}
         {!forge.ready && !creating && <p className="fg-wait" role="status">{phase === "error" ? "La machine Linux n'a pas démarré." : <><LoaderCircle className="fg-spin" size={14} /> Linux démarre</>}</p>}
@@ -176,7 +178,7 @@ const Home: React.FC<Accounts> = ({ agent, creds, signedIn, login, token }) => {
       </footer>
 
       {dialog && (
-        <Sheet title={dialog === "ai" ? "Choisissez un agent" : isAgent(dialog) ? "Compte de l'agent" : dialog === "github" || !token ? "Connectez GitHub" : "Importer de GitHub"} onClose={() => { setDialog(null); setPending(false); }}>
+        <Sheet title={dialog === "ai" || isAgent(dialog) ? "Connecter un agent" : dialog === "github" || !token ? "Connectez GitHub" : "Importer de GitHub"} onClose={() => { setDialog(null); setPending(false); }}>
           {dialog === "ai" || isAgent(dialog) ? (
             <ConnectAi key={dialog} first={isAgent(dialog) ? dialog : undefined} onDone={() => { setDialog(null); if (pending) void create({ prompt, template: guess }); setPending(false); }} />
           ) : dialog === "import" && token ? (

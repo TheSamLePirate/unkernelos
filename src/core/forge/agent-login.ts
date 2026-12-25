@@ -95,6 +95,13 @@ export async function startLogin(login: AgentLogin): Promise<PendingLogin> {
     const m = /KW_LOGIN_END (\d+)/.exec(screen);
     return m ? Number(m[1]) : null;
   };
+  /** One at a time: a menu misses keys that come together. */
+  const press = async (keys: readonly string[]) => {
+    for (const key of keys) {
+      await new Promise((r) => setTimeout(r, 250));
+      await pty.write(key).catch(() => {});
+    }
+  };
   const failed = (screen: string) => new Error(loginFailure(login, screen));
   const cancel = () => {
     cancelled = true;
@@ -106,10 +113,9 @@ export async function startLogin(login: AgentLogin): Promise<PendingLogin> {
     const start = await until(
       () => {
         const screen = read();
-        // GitHub Copilot first asks which GitHub: the public one.
-        if (!answered && /blank for github\.com/i.test(screen)) {
+        if (!answered && login.ask && screen.includes(login.ask.when)) {
           answered = true;
-          void pty.write("\r").catch(() => {});
+          void press(login.ask.keys);
         }
         const url = findLoginUrl(login, screen);
         const code = login.kind === "code" ? findLoginCode(screen) : null;

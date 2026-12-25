@@ -280,7 +280,7 @@ export const Conversation: React.FC<{
         </div>
         {connecting && (
           <div className="fg-card">
-            <header><h3>{connecting === "any" ? "Choisissez un agent" : "Compte de l'agent"}</h3><button className="hz-icon-btn" onClick={() => setConnecting(null)} aria-label="Fermer"><X size={16} /></button></header>
+            <header><h3>Connecter un agent</h3><button className="hz-icon-btn" onClick={() => setConnecting(null)} aria-label="Fermer"><X size={16} /></button></header>
             <ConnectAi key={connecting} first={connecting === "any" ? undefined : connecting} onDone={(id) => { setConnecting(null); void forgeStore.setAgent(project.slug, id); }} />
           </div>
         )}

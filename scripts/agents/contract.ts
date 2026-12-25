@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { readTimeline, type Timeline } from "../../src/core/forge/agent-log.ts";
 import { latestRelease, TESTED, type AgentRelease, type Net } from "../../src/core/forge/agent-releases.ts";
-import { AGENT_STATUS, agentApp, readStatus, setupAgent } from "../../src/core/forge/agent-setup.ts";
+import { AGENT_STATUS, agentApp, AGENTS_DIR, GO_BACK, readStatus, setupAgent } from "../../src/core/forge/agent-setup.ts";
 import { AGENT_IDS, AGENTS, isAgent, LIST_MODELS, readModels, type AgentId } from "../../src/core/forge/agents.ts";
 import { AGY_KEY_SETTINGS, rights, SETUP_ENV, START_AGENT, STOP_AGENT } from "../../src/core/forge/guest-scripts.ts";
 import { findLoginCode, findLoginUrl } from "../../src/core/forge/login-screen.ts";
@@ -119,10 +119,27 @@ async function tryAgent(id: AgentId, wanted: AgentRelease, port: number, asked: 
   try {
     const app = agentApp(id, wanted);
     release = await fetchTo(wanted, join(home, app.downloads![0]!.path));
+    // An older version is there already, as at every update.
+    const old = join(home, AGENTS_DIR, id, "0.0.1/old");
+    mkdirSync(dirname(old), { recursive: true });
+    mkdirSync(join(home, ".local/bin"), { recursive: true });
+    writeFileSync(old, "#!/bin/sh\necho 0.0.1\n", { mode: 0o755 });
+    await sh(`ln -s "${old}" "$HOME/.local/bin/${AGENTS[id].command}"`, env, 5);
     const set = await sh(`set -e; cd "$HOME"; ${setupAgent(id, release)}`, env, 200);
     if (!check("s'installe et démarre", set.code === 0, set.out)) return { agent: id, release, ok: false, checks };
-    const status = readStatus((await sh(AGENT_STATUS, env, 20)).out)[id];
-    check("sa version se lit", status?.version === release.version && status.from === "managed", JSON.stringify(status));
+    const status = async () => readStatus((await sh(AGENT_STATUS, env, 20)).out)[id];
+    const now = await status();
+    check("sa version se lit", now?.version === release.version && now.from === "managed" && now.previous === "0.0.1", JSON.stringify(now));
+    const back = async () => (await sh(GO_BACK, { ...env, ID: id, CMD: AGENTS[id].command }, 200)).out + (await status())?.version;
+    const [before, after] = [await back(), await back()];
+    check("revient à la version d'avant, puis à la nouvelle", before === "0.0.1" && after === release.version, `${before} puis ${after}`);
+    if (id === "pi") {
+      // The same for all: tried on the smallest. An archive that does not hold what it says must not replace anything.
+      const wrong = { ...release, version: "99.0.0" };
+      await fetchTo(wrong, join(home, agentApp(id, wrong).downloads![0]!.path));
+      const refused = await sh(`set -e; cd "$HOME"; ${setupAgent(id, wrong)}`, env, 100);
+      check("un programme qui ne démarre pas ne remplace pas l'autre", refused.code === 92 && (await status())?.version === release.version, refused.out);
+    }
 
     const dir = join(home, "workspace/essai");
     for (const d of [dir, join(home, ".bun/bin"), join(home, ".forge/essai/home")]) mkdirSync(d, { recursive: true });
@@ -191,12 +208,21 @@ async function tryAgent(id: AgentId, wanted: AgentRelease, port: number, asked: 
     await Promise.all(
       AGENTS[id].logins.map(async (login) => {
         const screen = join(home, `login-${login.id}`);
-        const p = Bun.spawn(["/bin/sh", "-c", `(sleep 4; echo; sleep 40) | timeout 40 script -qec "stty cols 2000 rows 60; BROWSER=/bin/true ${login.command}" /dev/null > "${screen}" 2>&1`], { env, stdin: "ignore" });
+        const p = Bun.spawn(["/bin/sh", "-c", `timeout 45 script -qec "stty cols 2000 rows 60; BROWSER=/bin/true ${login.command}" /dev/null > "${screen}" 2>&1`], { env, stdin: "pipe" });
         // Full-screen programs move about with escape codes: only the words matter here.
         const words = () => (existsSync(screen) ? readFileSync(screen, "utf8").replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "").replace(/\x1b\[[0-9;?>]*[ -/]*[@-~]/g, " ") : "");
         let found = false;
+        let answered = false;
         for (let i = 0; i < 80 && !found; i++) {
           await Bun.sleep(500);
+          if (!answered && login.ask && words().includes(login.ask.when)) {
+            answered = true;
+            for (const key of login.ask.keys) {
+              p.stdin.write(key);
+              await p.stdin.flush();
+              await Bun.sleep(300);
+            }
+          }
           found = findLoginUrl(login, words()) !== null && (login.kind !== "code" || findLoginCode(words()) !== null);
         }
         p.kill();

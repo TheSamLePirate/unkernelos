@@ -27,6 +27,8 @@ export interface AgentLogin {
   readonly hosts: readonly string[];
   /** What to know before opening the page. */
   readonly note?: string;
+  /** What the program asks first, and the keys that answer. */
+  readonly ask?: { readonly when: string; readonly keys: readonly string[] };
 }
 
 export interface AgentKey {
@@ -71,6 +73,13 @@ const XAI: AgentKey = { field: "xaiApiKey", name: "xAI", provider: "xai" };
 const OPENROUTER: AgentKey = { field: "openrouterApiKey", name: "OpenRouter", provider: "openrouter" };
 
 const CHATGPT_NOTE = "Si la page refuse le code, activez « Connexion par code d'appareil » dans ChatGPT, Paramètres, Sécurité.";
+
+const GROK_PAGE = {
+  kind: "page",
+  command: "grok login --device-auth",
+  hosts: ["cursor.com", "auth.x.ai", "accounts.x.ai", "grok.com"],
+  note: "La page s'ouvre sur cursor.com : xAI y a réuni les comptes de Grok et de Cursor.",
+} as const;
 
 export const AGENTS: Readonly<Record<AgentId, AgentDef>> = {
   claude: {
@@ -123,9 +132,12 @@ export const AGENTS: Readonly<Record<AgentId, AgentDef>> = {
     command: "grok",
     included: false,
     tagline: "L'agent de xAI. Avec un compte Grok ou une clé xAI.",
-    logins: [{ id: "grok", name: "Compte Grok", plan: "un forfait Grok Build", kind: "page", command: "grok login --device-auth", hosts: ["cursor.com", "auth.x.ai", "accounts.x.ai", "grok.com"], note: "La page s'ouvre sur cursor.com : xAI y a réuni les comptes de Grok Build et de Cursor." }],
+    logins: [
+      { id: "grok", name: "Compte Grok", plan: "un forfait SuperGrok ou X Premium+", ask: { when: "Choose a sign-in method", keys: ["\x1b[B", "\r"] }, ...GROK_PAGE },
+      { id: "grok-build", name: "Compte Grok Build", plan: "un forfait Grok Build ou Cursor", ask: { when: "Choose a sign-in method", keys: ["\r"] }, ...GROK_PAGE },
+    ],
     keys: [XAI],
-    accountFile: ".grok/auth.json",
+    accountFile: ".grok/auth*.json",
     logout: "grok logout",
     efforts: ["low", "medium", "high", "xhigh", "max"],
     models: [],
@@ -140,7 +152,7 @@ export const AGENTS: Readonly<Record<AgentId, AgentDef>> = {
     tagline: "Un agent libre, avec le fournisseur et le modèle de votre choix.",
     logins: [
       { id: "openai-codex", name: "Compte ChatGPT", plan: "un forfait ChatGPT qui comprend Codex", kind: "code", command: "pi auth login openai-codex --no-browser", hosts: ["auth.openai.com", "chatgpt.com"], note: CHATGPT_NOTE },
-      { id: "github-copilot", name: "GitHub Copilot", plan: "un forfait GitHub Copilot", kind: "code", command: "pi auth login github-copilot --no-browser", hosts: ["github.com"] },
+      { id: "github-copilot", name: "GitHub Copilot", plan: "un forfait GitHub Copilot", kind: "code", command: "pi auth login github-copilot --no-browser", hosts: ["github.com"], ask: { when: "blank for github.com", keys: ["\r"] } },
       { id: "xai", name: "Compte xAI", plan: "un compte xAI", kind: "code", command: "pi auth login xai --no-browser", hosts: ["accounts.x.ai", "auth.x.ai"] },
     ],
     keys: [OPENAI, ANTHROPIC, GEMINI, XAI, OPENROUTER],

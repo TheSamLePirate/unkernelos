@@ -121,7 +121,7 @@ one() {
   case "$p" in
     "$b"/*) from=managed v="\${p#"$b"/}"; v="\${v%%/*}" ;;
     */claude/versions/*) v="\${p##*/}" ;;
-    "$HOME"/.local/codex/*) v="$(jq -r .version "$HOME/.local/codex/package.json" 2>/dev/null)"; v="\${v%-linux-arm64}" ;;
+    "$HOME"/.local/codex/*) from=managed v="$(jq -r .version "$HOME/.local/codex/package.json" 2>/dev/null)"; v="\${v%-linux-arm64}" ;;
     ${IMAGE_PI}/*) v="$(jq -r .version ${IMAGE_PI}/package.json 2>/dev/null)" ;;
   esac
   k=
