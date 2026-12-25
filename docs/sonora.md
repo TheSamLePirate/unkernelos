@@ -1,15 +1,15 @@
-# Sonora — lecteur MP3 d’unkernelOS
+# Musique (nom interne : Sonora)
 
-Ouvrir **Musique / Sonora** dans le dock ou le lanceur (`wm.open` avec `appId: "music"`). Sonora lit de vrais fichiers audio avec le moteur média du navigateur. Sa platine est un décor animé pendant la lecture, pas une analyse du signal.
+Ouvrir **Musique** dans le dock ou le lanceur (`wm.open` avec `appId: "music"`). L’app lit de vrais fichiers audio avec le moteur média du navigateur. Sa platine est un décor animé pendant la lecture, pas une analyse du signal.
 
 - Ajouter plusieurs fichiers depuis l’hôte ou les déposer dans la fenêtre.
 - Importer un chemin Linux ou une URL HTTP(S) avec le bouton dossier de la collection.
-- Ouvrir un MP3 depuis l’explorateur Linux : il est routé vers Sonora.
+- Ouvrir un son depuis Fichiers : il est **ajouté à la fin** de la liste, sans être lu si elle n’est pas vide. Le rouvrir plus tard peut l’ajouter une seconde fois.
 - Lire, mettre en pause, choisir une piste, avancer/revenir, chercher une position et régler le volume ou le mute.
 - Rechercher dans la collection ; activer l’aléatoire ou la répétition off/all/one ; retirer des titres.
-- Glisser la fenêtre jusqu’à l’extrémité gauche/droite, ou utiliser ses commandes de docking. Son élément devient play/pause et affiche le titre courant et sa progression. La même instance audio continue de jouer.
+- Glisser la fenêtre jusqu’à l’extrémité gauche/droite, ou utiliser ses commandes de docking. Son élément devient play/pause et affiche le titre courant et sa progression. La même instance audio continue de jouer. **Fermer** la fenêtre, en revanche, arrête la musique.
 
-La bibliothèque et les blobs audio sont conservés séparément dans IndexedDB `unkernelos-sonora`. Les tags texte ID3v2 supportés fournissent titre/artiste/album ; les noms de fichiers servent de repli. Une nouvelle session retrouve les fichiers conservés, en pause. Les erreurs de quota ou de stockage indiquent une conservation en mémoire uniquement ou interrompue. Les URLs distantes restent dépendantes de leur source et du réseau.
+La bibliothèque et les blobs audio sont conservés séparément dans IndexedDB `unkernelos-sonora`. Les tags texte ID3v2 supportés fournissent titre/artiste/album ; les noms de fichiers servent de repli. Une nouvelle session retrouve les fichiers conservés, en pause, sur le premier titre. Le volume, l’aléatoire et la répétition ne sont pas gardés. Les erreurs de quota ou de stockage indiquent une conservation en mémoire uniquement ou interrompue. Les URLs distantes restent dépendantes de leur source et du réseau.
 
 Le MP3 et les autres formats audio décodables par le navigateur sont acceptés. Un fichier invalide ou un codec indisponible produit une erreur. Si le navigateur refuse `play()`, Sonora le signale et demande un clic ; l’interface n’annonce pas une lecture qui n’a pas démarré.
 

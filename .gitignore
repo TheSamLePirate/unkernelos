@@ -8,3 +8,6 @@ dist/
 rune-apps/*/target/
 public/rune-apps/
 companion/target/
+
+# Private working notes.
+docs/AUDIT-SECURITE.md

@@ -1,4 +1,6 @@
-# Sonora et App SDK — validation locale
+# Musique et mini-apps : validation du 26 novembre 2026
+
+> Relevé gardé pour mémoire. Il décrit la version de cette date ; les nombres de tests ont changé depuis.
 
 Version vérifiée le 26 novembre 2026 sur Chrome headless, Apple M1 Max / ANGLE Metal, Debian en VM. Les données audio sont des signaux MP3 générés localement avec FFmpeg et de vrais fichiers/blobs lus par le navigateur.
 
