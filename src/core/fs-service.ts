@@ -1,5 +1,6 @@
 import { Context, Effect, Layer } from "effect";
 import { FileSystemError } from "./errors.ts";
+import { COPY, COPY_OVER, CREATE, MOVE, MOVE_OVER, TAKEN } from "./fs-scripts.ts";
 import { VmService } from "./vm-service.ts";
 
 export interface FsEntry {
@@ -19,12 +20,16 @@ export interface GuestFsApi {
   readonly listDir: (dirPath: string) => Effect.Effect<readonly FsEntry[], FileSystemError>;
   readonly readFileText: (filePath: string) => Effect.Effect<string, FileSystemError>;
   readonly readFileBytes: (filePath: string) => Effect.Effect<Uint8Array, FileSystemError>;
+  /** An empty file, only if the name is free. */
+  readonly createFile: (filePath: string) => Effect.Effect<void, FileSystemError>;
+  readonly exists: (targetPath: string) => Effect.Effect<boolean, FileSystemError>;
   readonly writeFileText: (filePath: string, content: string) => Effect.Effect<void, FileSystemError>;
   readonly writeFileBytes: (filePath: string, bytes: Uint8Array) => Effect.Effect<void, FileSystemError>;
   readonly mkdir: (dirPath: string) => Effect.Effect<void, FileSystemError>;
   readonly remove: (targetPath: string) => Effect.Effect<void, FileSystemError>;
-  readonly rename: (fromPath: string, toPath: string) => Effect.Effect<void, FileSystemError>;
-  readonly copy: (fromPath: string, toPath: string) => Effect.Effect<void, FileSystemError>;
+  /** Both fail with `taken` when the name is used, unless `replace` is set (files only). */
+  readonly rename: (fromPath: string, toPath: string, replace?: boolean) => Effect.Effect<void, FileSystemError>;
+  readonly copy: (fromPath: string, toPath: string, replace?: boolean) => Effect.Effect<void, FileSystemError>;
   readonly listProjects: (baseDir?: string) => Effect.Effect<readonly string[], FileSystemError>;
 }
 
@@ -42,6 +47,17 @@ export const GuestFsLive = Layer.effect(
         message: err instanceof Error ? err.message : String(err),
         cause: err,
       });
+
+    const step = (operation: string, script: string, ...paths: [string, string?]) =>
+      vm.exec("/bin/sh", ["-c", script, "sh", ...paths.filter((p) => p !== undefined)]).pipe(
+        Effect.mapError(mapErr(paths[0], operation)),
+        Effect.flatMap((r) => {
+          if (r.exitCode === 0) return Effect.void;
+          const taken = r.exitCode === TAKEN;
+          const name = paths.at(-1)!.split("/").at(-1);
+          return Effect.fail(new FileSystemError({ path: paths[0], operation, taken, message: taken ? `« ${name} » existe déjà ici.` : r.stderr }));
+        }),
+      );
 
     return {
       listDir: (dirPath) =>
@@ -205,25 +221,14 @@ NF >= 9 {
           )
         ),
 
-      rename: (fromPath, toPath) =>
-        vm.exec("mv", [fromPath, toPath]).pipe(
-          Effect.mapError(mapErr(fromPath, "rename")),
-          Effect.flatMap((r) =>
-            r.exitCode === 0
-              ? Effect.void
-              : Effect.fail(new FileSystemError({ path: fromPath, operation: "rename", message: r.stderr }))
-          )
+      createFile: (filePath) => step("createFile", CREATE, filePath),
+      exists: (targetPath) =>
+        vm.exec("/bin/sh", ["-c", '[ -e "$1" ] || [ -L "$1" ]', "sh", targetPath]).pipe(
+          Effect.mapError(mapErr(targetPath, "exists")),
+          Effect.map((r) => r.exitCode === 0),
         ),
-
-      copy: (fromPath, toPath) =>
-        vm.exec("cp", ["-a", fromPath, toPath]).pipe(
-          Effect.mapError(mapErr(fromPath, "copy")),
-          Effect.flatMap((r) =>
-            r.exitCode === 0
-              ? Effect.void
-              : Effect.fail(new FileSystemError({ path: fromPath, operation: "copy", message: r.stderr }))
-          )
-        ),
+      rename: (fromPath, toPath, replace) => step("rename", replace ? MOVE_OVER : MOVE, fromPath, toPath),
+      copy: (fromPath, toPath, replace) => step("copy", replace ? COPY_OVER : COPY, fromPath, toPath),
 
       listProjects: (baseDir = "/home/user/workspace") =>
         vm

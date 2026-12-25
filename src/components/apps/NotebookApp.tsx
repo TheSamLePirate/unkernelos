@@ -8,7 +8,7 @@ import { runPoule } from "../../core/poule-runner.ts";
 import { appRuntime, GuestFsService, VmService } from "../../core/runtime.ts";
 import { useWm, wmStore } from "../../wm/wm-store.ts";
 import { ActionMenu, below } from "../horizon/ActionMenu.tsx";
-import { askConfirm, askText } from "../horizon/ask.ts";
+import { askConfirm, askReplace, askText } from "../horizon/ask.ts";
 import { errorText, homePath, IconButton } from "./shared/tool.tsx";
 
 export type CellLang =
@@ -780,6 +780,10 @@ export const NotebookApp: React.FC = () => {
     const chosen = await askText({ title: "Enregistrer le carnet", text: `Dans ${homePath(dir)}, au format Jupyter (.ipynb)`, value: defaultName, action: "Enregistrer" });
     if (!chosen?.trim()) return;
     const target = chosen.startsWith("/") ? chosen.trim() : `${dir}/${chosen.trim()}`.replace(/\/+/g, "/");
+    if (target !== filePath) {
+      const there = await appRuntime.runPromise(Effect.either(Effect.flatMap(GuestFsService, (fs) => fs.exists(target))));
+      if (there._tag === "Right" && there.right && !(await askReplace([target.split("/").pop()!]))) return;
+    }
     const json = toIpynbJson(title, cells);
     const res = await appRuntime.runPromise(
       Effect.either(Effect.flatMap(GuestFsService, (fs) => fs.writeFileText(target, json)))

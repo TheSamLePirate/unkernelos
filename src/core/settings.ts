@@ -57,9 +57,7 @@ export function urlOverrides(search: string): Partial<UnkernelConfig> {
   const datasize = Number(p.get("datasize"));
   if (Number.isFinite(datasize) && datasize >= 4 && datasize <= 1024) next.dataSizeGiB = Math.round(datasize);
 
-  const append = p.get("append");
-  if (append) next.cmdlineAppend = append;
-
+  // Not the kernel's options: a link must not choose what the machine starts.
   return next;
 }
 

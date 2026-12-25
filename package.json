@@ -2,6 +2,7 @@
   "name": "unkernelos",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Full Graphical Linux OS in the Browser powered by unkernel, Bun, TypeScript, Effect-TS & WebGPU",
   "scripts": {

@@ -671,15 +671,19 @@ export const CodeIdeApp: React.FC<{ windowFocused?: boolean }> = ({
     if (!rel) return;
     const fullPath = `${baseDir}/${rel.trim()}`.replace(/\/+/g, "/");
     const parent = fullPath.split("/").slice(0, -1).join("/") || "/";
-    await appRuntime.runPromise(
+    const res = await appRuntime.runPromise(
       Effect.either(
         Effect.gen(function* () {
           const fs = yield* GuestFsService;
           yield* fs.mkdir(parent);
-          yield* fs.writeFileText(fullPath, "");
+          yield* fs.createFile(fullPath);
         }),
       ),
     );
+    if (res._tag === "Left") {
+      wmStore.pushToast("Création impossible", res.left.message, "error");
+      return;
+    }
     await loadDirectory(baseDir);
     if (baseDir !== rootDir) await loadDirectory(rootDir);
     await openFile(fullPath);

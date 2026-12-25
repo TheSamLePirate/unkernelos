@@ -50,13 +50,14 @@ import React, {
   useRef,
   useState,
 } from "react";
-import type { FsEntry } from "../../core/fs-service.ts";
+import type { FileSystemError } from "../../core/errors.ts";
+import type { FsEntry, GuestFsApi } from "../../core/fs-service.ts";
 import { hostMountManager, useHostMounts } from "../../core/host-mount.ts";
 import { appRuntime, GuestFsService, VmService } from "../../core/runtime.ts";
 import { useIsMobile } from "../../core/use-viewport.ts";
 import { useWm, wmStore } from "../../wm/wm-store.ts";
 import { ActionMenu, below } from "../horizon/ActionMenu.tsx";
-import { askConfirm, askText } from "../horizon/ask.ts";
+import { askConfirm, askReplace, askText } from "../horizon/ask.ts";
 import { Tool } from "../horizon/Tool.tsx";
 
 const PLACES = [
@@ -411,7 +412,7 @@ export const FileExplorerApp: React.FC = () => {
     const eff =
       kind === "dir"
         ? Effect.flatMap(GuestFsService, (fs) => fs.mkdir(target))
-        : Effect.flatMap(GuestFsService, (fs) => fs.writeFileText(target, ""));
+        : Effect.flatMap(GuestFsService, (fs) => fs.createFile(target));
     const res = await appRuntime.runPromise(Effect.either(eff));
     if (res._tag === "Right") {
       await loadDir(cwd, false);
@@ -456,15 +457,21 @@ export const FileExplorerApp: React.FC = () => {
     if (target === clipboard.entry.path) {
       target = `${base}/${clipboard.entry.name}.copy`;
     }
-    const eff =
-      clipboard.mode === "cut"
-        ? Effect.flatMap(GuestFsService, (fs) =>
-            fs.rename(clipboard.entry.path, target),
-          )
-        : Effect.flatMap(GuestFsService, (fs) =>
-            fs.copy(clipboard.entry.path, target),
-          );
-    const res = await appRuntime.runPromise(Effect.either(eff));
+    const paste = (replace: boolean) =>
+      appRuntime.runPromise(
+        Effect.either(
+          Effect.flatMap(GuestFsService, (fs) =>
+            clipboard.mode === "cut"
+              ? fs.rename(clipboard.entry.path, target, replace)
+              : fs.copy(clipboard.entry.path, target, replace),
+          ),
+        ),
+      );
+    let res = await paste(false);
+    if (res._tag === "Left" && res.left.taken && !clipboard.entry.isDir) {
+      if (!(await askReplace([clipboard.entry.name]))) return;
+      res = await paste(true);
+    }
     if (res._tag === "Right") {
       wmStore.pushToast(
         clipboard.mode === "cut" ? "Déplacé" : "Copié",
@@ -522,22 +529,27 @@ export const FileExplorerApp: React.FC = () => {
 
   const handleUploadFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    for (const f of Array.from(files)) {
-      const bytes = new Uint8Array(await f.arrayBuffer());
-      const target = `${cwd.replace(/\/$/, "")}/${f.name}`;
-      await appRuntime.runPromise(
-        Effect.either(
-          Effect.flatMap(GuestFsService, (fs) =>
-            fs.writeFileBytes(target, bytes),
-          ),
-        ),
-      );
+    // The list empties when the input is reset, and the question below waits.
+    const all = Array.from(files);
+    const dir = cwd.replace(/\/$/, "");
+    const guest = <A,>(run: (fs: GuestFsApi) => Effect.Effect<A, FileSystemError>) =>
+      appRuntime.runPromise(Effect.either(Effect.flatMap(GuestFsService, run)));
+    const taken: string[] = [];
+    for (const f of all) {
+      const there = await guest((fs) => fs.exists(`${dir}/${f.name}`));
+      if (there._tag === "Left" || there.right) taken.push(f.name);
     }
-    wmStore.pushToast(
-      "Fichiers ajoutés",
-      `${files.length} dans ${cwd}`,
-      "success",
-    );
+    if (taken.length > 0 && !(await askReplace(taken))) return;
+    const failed: string[] = [];
+    for (const f of all) {
+      // A dropped folder looks like a file until it is read.
+      const bytes = await f.arrayBuffer().then((b) => new Uint8Array(b), () => null);
+      const res = bytes && (await guest((fs) => fs.writeFileBytes(`${dir}/${f.name}`, bytes)));
+      if (res?._tag !== "Right") failed.push(f.name);
+    }
+    const added = all.length - failed.length;
+    if (added > 0) wmStore.pushToast("Fichiers ajoutés", `${added} dans ${cwd}`, "success");
+    if (failed.length > 0) wmStore.pushToast("Fichiers non ajoutés", failed.slice(0, 5).join(", "), "error");
     await loadDir(cwd, false);
   };
 

@@ -317,6 +317,7 @@
 .hz-ask::backdrop { background: #020a1280; }
 .hz-ask h2 { margin: 0; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
 .hz-ask p { margin: 8px 0 0; color: var(--hz-muted); font-size: var(--hz-text-m); line-height: 1.5; }
+.hz-ask pre { max-height: min(40vh, 320px); margin: 12px 0 0; padding: 10px 12px; overflow: auto; border-radius: var(--hz-r-s); background: var(--hz-raised); color: var(--hz-ink); font-size: var(--hz-text-s); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .hz-ask input { width: 100%; height: 44px; margin-top: 16px; padding: 0 12px; border: 1px solid var(--hz-line); border-radius: var(--hz-r-s); background: var(--hz-raised); color: var(--hz-ink); font-size: 16px; }
 .hz-ask form > div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .hz-ask [data-danger] { background: var(--hz-danger); color: #2a0f08; }

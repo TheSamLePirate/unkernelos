@@ -47,6 +47,10 @@ export function exportOsProfileBundle(): void {
   wmStore.pushToast("Profil exporté", "Thèmes, automatisations, mini-apps et dispositions.", "success");
 }
 
+/** Commands that would start on their own wait for the user to read them. */
+const switchedOff = (workflows: unknown): unknown =>
+  Array.isArray(workflows) ? workflows.map((w) => (w?.trigger === "manual" ? w : { ...w, enabled: false })) : workflows;
+
 export async function importOsProfileBundle(file: File | undefined): Promise<boolean> {
   if (!file) return false;
   try {
@@ -58,7 +62,7 @@ export async function importOsProfileBundle(file: File | undefined): Promise<boo
     let count = 0;
     for (const key of BACKUP_KEYS) {
       if (key in parsed.storage) {
-        localStorage.setItem(key, JSON.stringify(parsed.storage[key]));
+        localStorage.setItem(key, JSON.stringify(key === "unkernelos:workflows:v1" ? switchedOff(parsed.storage[key]) : parsed.storage[key]));
         count++;
       }
     }
@@ -71,7 +75,7 @@ export async function importOsProfileBundle(file: File | undefined): Promise<boo
     }
     wmStore.pushToast(
       "Profil restauré",
-      `${count} parties restaurées. Rechargez la page pour tout voir.`,
+      `${count} parties restaurées. Rechargez la page pour tout voir. Les automatisations qui partent seules sont éteintes : relisez-les avant de les allumer.`,
       "success"
     );
     return true;

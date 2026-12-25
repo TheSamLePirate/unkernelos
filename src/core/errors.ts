@@ -21,6 +21,8 @@ export class FileSystemError extends Data.TaggedError("FileSystemError")<{
   readonly path: string;
   readonly operation: string;
   readonly message: string;
+  /** The name is already used; nothing was changed. */
+  readonly taken?: boolean;
   readonly cause?: unknown;
 }> {}
 

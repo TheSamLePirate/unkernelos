@@ -8,10 +8,10 @@ import {
   syncAgentOsDocsToGuest,
   useAgentApi,
   type AgentApiCallRecord,
-  type AgentPermissionMode,
   type OsApiCategory,
 } from "../../core/agent-os-api.ts";
 import { exportOsProfileBundle, importOsProfileBundle } from "../../core/os-backup.ts";
+import type { AgentPermissionMode } from "../../core/agent-permissions.ts";
 import { wmStore } from "../../wm/wm-store.ts";
 import { ActionMenu, below } from "../horizon/ActionMenu.tsx";
 import { matchScore } from "../horizon/app-meta.tsx";
@@ -21,10 +21,10 @@ import { Back, clock, CopyButton, Empty, errorText, IconButton, Note, onRunKey, 
 
 const ACCESS: readonly { value: AgentPermissionMode; label: string; about: string }[] = [
   { value: "auto", label: "Tout permettre", about: "Les agents agissent sans demander." },
-  { value: "supervised", label: "Demander pour l’essentiel", about: "Votre accord est demandé avant d’écrire un fichier, de lancer une commande ou de publier." },
+  { value: "supervised", label: "Demander pour l’essentiel", about: "Votre accord est demandé pour tout ce qui peut écrire un fichier, lancer une commande, installer ou publier." },
   { value: "read-only", label: "Lecture seule", about: "Les agents peuvent regarder, pas agir." },
 ];
-const SOURCES: Readonly<Record<AgentApiCallRecord["source"], string>> = { "guest-cli": "terminal", mcp: "agent", ui: "vous", "window-api": "app" };
+const SOURCES: Readonly<Record<AgentApiCallRecord["source"], string>> = { "guest-cli": "terminal", mcp: "agent", ui: "vous", "window-api": "bureau", "mini-app": "mini-app" };
 const name = (method: string) => ACTION_NAMES[method] ?? method;
 const MCP = JSON.stringify({ mcpServers: { unkernelos: { command: "osctl", args: ["mcp"] } } }, null, 2);
 const CATEGORIES = (Object.keys(CATEGORY_NAMES) as OsApiCategory[]).filter((c) => AGENT_OS_SCHEMA.some((m) => m.category === c));

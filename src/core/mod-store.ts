@@ -3181,12 +3181,12 @@ class ModEngineStore {
 
   private reactiveBundleHooks: {
     exportConfig: () => unknown;
-    importConfig: (data: unknown) => void;
+    importConfig: (data: unknown, trusted: boolean) => number;
   } | null = null;
 
   public attachReactiveBundleHooks(hooks: {
     exportConfig: () => unknown;
-    importConfig: (data: unknown) => void;
+    importConfig: (data: unknown, trusted: boolean) => number;
   }): void {
     this.reactiveBundleHooks = hooks;
   }
@@ -3221,7 +3221,8 @@ class ModEngineStore {
     );
   }
 
-  public importBundleJson(jsonText: string): { ok: boolean; error?: string } {
+  /** `off`: programs of the file left switched off, for the user to read first. */
+  public importBundleJson(jsonText: string, trusted = false): { ok: boolean; error?: string; off?: number } {
     try {
       const data = JSON.parse(jsonText) as Partial<ModState> & {
         reactive?: unknown; desktopMode?: "horizon" | "classic";
@@ -3254,15 +3255,13 @@ class ModEngineStore {
         widgets: data.widgets ? mergeById(BUILTIN_WIDGETS, data.widgets) : s.widgets,
         variants: data.variants ? mergeById(BUILTIN_VARIANTS, data.variants) : s.variants,
       }));
-      if (data.reactive && this.reactiveBundleHooks) {
-        this.reactiveBundleHooks.importConfig(data.reactive);
-      }
+      const off = data.reactive ? (this.reactiveBundleHooks?.importConfig(data.reactive, trusted) ?? 0) : 0;
       if (data.desktopMode === "horizon" || data.desktopMode === "classic")
         wmStore.setHorizonEnabled(data.desktopMode === "horizon");
       else if (data.activeVariantId)
         wmStore.setHorizonEnabled(this.state.variants.find((v) => v.id === data.activeVariantId)?.desktopMode === "horizon");
       if (data.baseOsTheme || data.baseShader) this.appearanceBridge?.apply(data);
-      return { ok: true };
+      return { ok: true, off };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }

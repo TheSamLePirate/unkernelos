@@ -62,12 +62,20 @@ const newId = (kind: string) => `${kind}-${Date.now().toString(36)}`;
 
 /** The look before the last change made here, so that trying a desktop costs nothing. */
 let before: string | null = null;
+/** The last change was a file: undoing it takes away everything the file brought. */
+let beforeImport = false;
 const remember = () => {
   before = modStore.exportBundleJson();
+  beforeImport = false;
 };
 /** Puts the look back, and keeps what was created or edited since. */
 const undo = () => {
   if (!before) return;
+  if (beforeImport) {
+    modStore.importBundleJson(before, true);
+    before = null;
+    return;
+  }
   const was = JSON.parse(before);
   before = null;
   const now = modStore.getSnapshot();
@@ -506,7 +514,8 @@ const imported = (text: string) => {
   const res = modStore.importBundleJson(text);
   if (res.ok) {
     before = was;
-    wmStore.pushToast("Apparence importée", "", "success");
+    beforeImport = true;
+    wmStore.pushToast("Apparence importée", res.off ? `${res.off} élément${res.off > 1 ? "s" : ""} en direct, resté${res.off > 1 ? "s" : ""} éteint${res.off > 1 ? "s" : ""} : ce sont des programmes. Lisez-les avant de les allumer.` : "", res.off ? "warn" : "success");
   } else wmStore.pushToast("Import refusé", "Ce n’est pas un fichier d’apparence d’unkernelOS.", "error");
 };
 

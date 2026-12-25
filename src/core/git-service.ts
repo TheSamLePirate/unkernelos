@@ -1,5 +1,6 @@
 import { Context, Effect, Layer } from "effect";
 import { GitError } from "./errors.ts";
+import { ENSURE_GITIGNORE_SNIPPET, pagesScript, sq } from "./git-pages-script.ts";
 import { SettingsService } from "./settings.ts";
 import { VmService } from "./vm-service.ts";
 
@@ -28,92 +29,11 @@ export interface PagesDeployResult {
   readonly output: string;
 }
 
-const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 const stripRemoteCredentials = (url: string): string =>
   url.replace(/^(https?:\/\/)[^/@]+@/i, "$1");
 
-const DEFAULT_GITIGNORE = `node_modules/
-.DS_Store
-.env
-.env.local
-.env.*.local
-*.log
-.cache/
-__pycache__/
-.venv/
-`;
 
-const PAGES_WORKFLOW_YAML = `name: Deploy to GitHub Pages
-
-on:
-  push:
-    branches: ["main", "master"]
-  workflow_dispatch:
-
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: "pages"
-  cancel-in-progress: true
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup Pages
-        id: pages
-        uses: actions/configure-pages@v5
-      - name: Setup Bun (if bun lockfile exists)
-        if: hashFiles('bun.lock', 'bun.lockb') != ''
-        uses: oven-sh/setup-bun@v2
-      - name: Setup Node (if package.json exists)
-        if: hashFiles('package.json') != ''
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Build if package.json has a build script
-        env:
-          VITE_BASE_PATH: /\${{ github.event.repository.name }}/
-          PUBLIC_URL: /\${{ github.event.repository.name }}/
-        run: |
-          if [ -f package.json ] && node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts.build ? 0 : 1)"; then
-            if command -v bun >/dev/null 2>&1 && { [ -f bun.lock ] || [ -f bun.lockb ]; }; then
-              bun install
-              bun run build
-            else
-              npm install
-              npm run build
-            fi
-          fi
-      - name: Determine publish directory
-        id: pub
-        run: |
-          if [ -d dist ]; then echo "dir=dist" >> "$GITHUB_OUTPUT";
-          elif [ -d build ]; then echo "dir=build" >> "$GITHUB_OUTPUT";
-          elif [ -d out ]; then echo "dir=out" >> "$GITHUB_OUTPUT";
-          else echo "dir=." >> "$GITHUB_OUTPUT"; fi
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: \${{ steps.pub.outputs.dir }}
-
-  deploy:
-    environment:
-      name: github-pages
-      url: \${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    needs: build
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
-`;
 
 export interface GitApi {
   readonly getStatus: (repoDir: string) => Effect.Effect<GitRepoState, GitError>;
@@ -171,12 +91,6 @@ ASKPASS_EOF
 fi
 `.trim();
 
-const ENSURE_GITIGNORE_SNIPPET = `
-if [ ! -f .gitignore ]; then
-  cat <<'GITIGNORE_EOF' > .gitignore
-${DEFAULT_GITIGNORE}GITIGNORE_EOF
-fi
-`.trim();
 
 export const GitLive = Layer.effect(
   GitService,
@@ -190,17 +104,21 @@ export const GitLive = Layer.effect(
         const envPrefix = [
           `export PATH="$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"`,
           `export GIT_TERMINAL_PROMPT=0`,
-          creds.githubToken ? `export GH_TOKEN=${sq(creds.githubToken)}` : "",
-          creds.githubToken ? `export GITHUB_TOKEN=${sq(creds.githubToken)}` : "",
         ]
-          .filter(Boolean)
           .join("\n");
+        // A script's text shows in the process list; its environment does not.
+        const env: Record<string, string> = {
+          ...(creds.githubToken ? { GH_TOKEN: creds.githubToken, GITHUB_TOKEN: creds.githubToken } : {}),
+          KNOWN_SECRETS: [creds.anthropicApiKey, creds.claudeOauthToken, creds.openaiApiKey, creds.geminiApiKey, creds.openrouterApiKey, creds.githubToken, creds.tailscaleAuthKey]
+            .filter((k) => k.length >= 12)
+            .join("\n"),
+        };
 
         const fullScript = withAuth
           ? `${envPrefix}\n${GIT_AUTH_PROLOGUE}\n${script}`
           : `${envPrefix}\n${script}`;
 
-        const res = yield* vm.execShell(fullScript).pipe(
+        const res = yield* vm.execShell(fullScript, { env }).pipe(
           Effect.mapError(
             (e) =>
               new GitError({
@@ -495,8 +413,8 @@ echo "origin -> ${clean}"`
 
       createGithubRepo: (repoDir, repoName, isPrivate = false) =>
         Effect.gen(function* () {
-          const safeRepo = repoName.trim().replace(/[^a-zA-Z0-9._-]/g, "-") || "unkernelos-app";
           const visibility = isPrivate ? "--private" : "--public";
+          const safeRepo = repoName.trim().replace(/[^a-zA-Z0-9._-]/g, "-") || "unkernelos-app";
           const r = yield* run(
             "create-repo",
             `set -e
@@ -546,99 +464,8 @@ git clone ${sq(clean)} ${sq(targetDir)} 2>&1`,
           const name = creds.gitUserName || "unkernelOS Developer";
           const email = creds.gitUserEmail || "dev@unkernel.os";
           const safeRepo = repoName.trim().replace(/[^a-zA-Z0-9._-]/g, "-") || "unkernelos-app";
-          const visibility = isPrivate ? "--private" : "--public";
 
-          const script = `
-set -e
-command -v git >/dev/null 2>&1 || { echo "git n'est pas installé : ouvrez « Outils à installer »." >&2; exit 1; }
-command -v gh >/dev/null 2>&1 || { echo "gh n'est pas installé : ouvrez « Outils à installer »." >&2; exit 1; }
-
-if [ -z "$GH_TOKEN" ]; then
-  echo "GitHub account not connected. Click 'Connect GitHub' in the top bar first." >&2
-  exit 1
-fi
-
-mkdir -p ${sq(repoDir)}
-cd ${sq(repoDir)}
-
-# Verify directory has at least one project file (ignoring .git)
-if [ -z "$(find . -maxdepth 2 -mindepth 1 ! -name '.git' ! -name '.gitignore' 2>/dev/null | head -n1)" ]; then
-  echo "Workspace ${repoDir} has no project files yet. Build or create files first." >&2
-  exit 1
-fi
-
-if [ ! -d .git ]; then
-  git init -b main
-fi
-git config user.name ${sq(name)}
-git config user.email ${sq(email)}
-${ENSURE_GITIGNORE_SNIPPET}
-
-# Ensure branch is named main
-CUR_BRANCH="$(git branch --show-current 2>/dev/null || true)"
-if [ -n "$CUR_BRANCH" ] && [ "$CUR_BRANCH" != "main" ]; then
-  git branch -M main
-fi
-
-# Add GitHub Pages Actions workflow if none exists
-mkdir -p .github/workflows
-if [ ! -f .github/workflows/pages.yml ] && [ ! -f .github/workflows/deploy-pages.yml ]; then
-  cat <<'PAGES_YAML_EOF' > .github/workflows/pages.yml
-${PAGES_WORKFLOW_YAML}PAGES_YAML_EOF
-fi
-
-git add -A
-if ! git diff --cached --quiet; then
-  git commit -m ${sq(commitMessage || "Deploy app from unkernelOS")}
-elif ! git rev-parse --verify HEAD >/dev/null 2>&1; then
-  echo "Nothing to commit in ${repoDir}." >&2
-  exit 1
-fi
-
-GH_USER="$(gh api user --jq .login)"
-if [ -z "$GH_USER" ]; then
-  echo "Could not resolve GitHub username. Verify your GitHub connection and Wisp network." >&2
-  exit 1
-fi
-echo "GH_USER=$GH_USER"
-
-# Create GitHub repo if it does not exist yet
-if ! gh repo view "$GH_USER/${safeRepo}" >/dev/null 2>&1; then
-  echo "Creating repository $GH_USER/${safeRepo} (${visibility})..."
-  gh repo create "$GH_USER/${safeRepo}" ${visibility} --description "Built & hosted via unkernelOS"
-fi
-
-REMOTE_URL="https://github.com/$GH_USER/${safeRepo}.git"
-if git remote get-url origin >/dev/null 2>&1; then
-  git remote set-url origin "$REMOTE_URL"
-else
-  git remote add origin "$REMOTE_URL"
-fi
-
-# Enable GitHub Pages (workflow build_type) BEFORE push so the first push deploys cleanly
-gh api --method POST "/repos/$GH_USER/${safeRepo}/pages" -f build_type=workflow >/dev/null 2>&1 || \
-  gh api --method PUT "/repos/$GH_USER/${safeRepo}/pages" -f build_type=workflow >/dev/null 2>&1 || true
-
-echo "Pushing branch main to $REMOTE_URL..."
-if ! git push -u origin HEAD:main 2>&1; then
-  echo "Remote main diverged, updating with --force-with-lease..."
-  git fetch origin main >/dev/null 2>&1 || true
-  git push -u origin HEAD:main --force-with-lease 2>&1
-fi
-
-# Ensure Pages is active after push too (required on some accounts until first branch exists)
-gh api --method POST "/repos/$GH_USER/${safeRepo}/pages" -f build_type=workflow >/dev/null 2>&1 || \
-  gh api --method PUT "/repos/$GH_USER/${safeRepo}/pages" -f build_type=workflow >/dev/null 2>&1 || true
-
-ACTUAL_PAGES="$(gh api "/repos/$GH_USER/${safeRepo}/pages" --jq .html_url 2>/dev/null || true)"
-if [ -z "$ACTUAL_PAGES" ]; then
-  ACTUAL_PAGES="https://$(printf '%s' "$GH_USER" | tr '[:upper:]' '[:lower:]').github.io/${safeRepo}/"
-fi
-
-echo "REPO_URL=https://github.com/$GH_USER/${safeRepo}"
-echo "PAGES_URL=$ACTUAL_PAGES"
-echo "ACTIONS_URL=https://github.com/$GH_USER/${safeRepo}/actions"
-          `.trim();
+          const script = pagesScript({ repoDir: repoDir.replace(/(.)\/+$/, "$1"), repo: safeRepo, isPrivate, name, email, message: commitMessage });
 
           const res = yield* run("deploy-pages", script, true);
           if (res.exitCode !== 0) {

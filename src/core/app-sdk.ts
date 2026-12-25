@@ -8,7 +8,6 @@ function appSdkBootstrap(token: string) {
     {
       resolve: (value: unknown) => void;
       reject: (error: Error) => void;
-      timer: ReturnType<typeof setTimeout>;
     }
   >();
   let sequence = 0,
@@ -57,7 +56,6 @@ function appSdkBootstrap(token: string) {
       const p = pending.get(data.id);
       if (!p) return;
       pending.delete(data.id);
-      clearTimeout(p.timer);
       data.ok
         ? p.resolve(data.result)
         : p.reject(new Error(data.error ?? "OS API error"));
@@ -85,11 +83,8 @@ function appSdkBootstrap(token: string) {
     call: (method: string, params: Record<string, unknown> = {}) =>
       new Promise((resolve, reject) => {
         const id = "call-" + ++sequence;
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          reject(new Error("OS API timeout"));
-        }, 30000);
-        pending.set(id, { resolve, reject, timer });
+        // No time limit: the desktop always answers, and may first have to ask the user.
+        pending.set(id, { resolve, reject });
         send({ __unkernelos_call: true, id, method, params });
       }),
     app: {
