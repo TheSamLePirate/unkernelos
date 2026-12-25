@@ -6,7 +6,7 @@
  * Messages format, Codex, Antigravity and Pi each in its own. Replaying the file gives
  * the same timeline as watching it live.
  */
-import { AGENTS, isAgent, type AgentId } from "./agents.ts";
+import { isAgent, type AgentId } from "./agents.ts";
 
 export type ForgeAgent = AgentId;
 
@@ -541,7 +541,7 @@ export function recap(timeline: Timeline, limit = 6000): string {
   let left = limit;
   for (const item of timeline.items.toReversed()) {
     if (item.kind !== "user" && item.kind !== "text") continue;
-    const line = `${item.kind === "user" ? "La personne" : AGENTS[timeline.agent].name} : ${clip(item.text.trim(), 1500)}`;
+    const line = `${item.kind === "user" ? "La personne" : "L'agent"} : ${clip(item.text.trim(), 1500)}`;
     if ((left -= line.length) < 0) break;
     lines.unshift(line);
   }

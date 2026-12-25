@@ -111,7 +111,7 @@ describe("les journaux", () => {
 
   test("un nouvel agent apprend ce qui s'est dit, dans la limite", () => {
     const t = read(user("codex"), ...CODEX, exit(0));
-    expect(recap(t)).toContain("La personne : Crée essai.txt\n\nCodex : Je crée le fichier.");
+    expect(recap(t)).toContain("La personne : Crée essai.txt\n\nL'agent : Je crée le fichier.");
     expect(recap(read(user("codex", "x".repeat(5000)), ...CODEX), 100)).not.toContain("xxx");
     expect(recap(readTimeline(""))).toBe("");
   });
