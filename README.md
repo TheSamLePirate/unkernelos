@@ -69,7 +69,10 @@ bun run start                   # Serves dist/ + Range /distros/*.erofs + COOP/C
 
 ## Network and privacy
 
-A browser page cannot open TCP connections. Sites that allow cross-origin requests (npm, PyPI, the GitHub and Anthropic APIs) are reached directly. Everything else, `apt` and `git clone` included, goes through a [Wisp](https://github.com/MercuryWorkshop/wisp-protocol) proxy. The default one, `wisp.mercurywork.shop`, is a public service run by a third party: it sees which hosts and ports you reach, not the content of HTTPS connections, and nobody guarantees that it stays up. **Réglages → Réseau** accepts your own proxy, and the macOS companion runs one locally.
+A browser page cannot open TCP connections. Sites that allow cross-origin requests (npm, PyPI, the GitHub and Anthropic APIs) are reached directly. Everything else, `apt` and `git clone` included, goes through a [Wisp](https://github.com/MercuryWorkshop/wisp-protocol) proxy. A proxy sees which hosts and ports you reach, not the content of HTTPS connections. **Réglages → Réseau** accepts your own proxy, and the macOS companion runs one locally.
+
+- **On the public site**, two proxies are contacted together and the first to answer is used: the project's own relay, and `wisp.mercurywork.shop` as a fallback. The project's relay reaches ports 80, 443 and 9418 only (web, `git clone` over HTTPS, `git://`), so no SSH on port 22. For GitHub over SSH, use `ssh.github.com` on port 443.
+- **In your own copy**, the default is `wisp.mercurywork.shop` alone: a public service run by a third party, with no guarantee that it stays up. Set `VITE_WISP_URL` to change it; several proxies are separated by commas.
 
 ## Horizon desktop
 
