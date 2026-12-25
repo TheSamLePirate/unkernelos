@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pagesScript } from "../src/core/git-pages-script.ts";
@@ -27,6 +27,7 @@ case "$1 $2" in
   "api user") echo octo ;;
   "repo view") [ -d "$HUB/$3.git" ] ;;
   "repo create") git init -q --bare "$HUB/$3.git" ;;
+  "api --method") echo "$3 $4" >> "$HOME/pages" ;;
   *) exit 1 ;;
 esac
 `);
@@ -72,11 +73,13 @@ test("never replaces changes pushed from elsewhere", () => {
   git(at("ailleurs"), "commit", "-qm", "ailleurs");
   git(at("ailleurs"), "push", "-q", "origin", "HEAD:main");
   const before = head("blog");
+  rmSync(at("pages"));
   writeFileSync(join(dir, "index.html"), "deux");
   const { ok, error } = publish(dir, "blog");
   expect(ok).toBe(false);
-  expect(error).toContain("Rien n'a été remplacé");
+  expect(error).toContain("changements que ce projet n'a pas");
   expect(head("blog")).toBe(before);
+  expect(existsSync(at("pages"))).toBe(false);
 });
 
 test("a key, a .env or the folder of all projects stays here", () => {

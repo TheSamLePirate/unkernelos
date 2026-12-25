@@ -199,16 +199,21 @@ else
   git remote add origin "$REMOTE_URL"
 fi
 
+# Never forced: what is there may exist nowhere else. Tried first, so that a refusal changes nothing on GitHub.
+if ! TRY="$(git push --dry-run origin HEAD:main 2>&1)"; then
+  case "$TRY" in
+    *rejected*) echo "Le dépôt « ${repo} » contient des changements que ce projet n'a pas. Rien n'a été remplacé. Utilisez « Recevoir », puis recommencez." >&2 ;;
+    *) printf 'GitHub a refusé l’envoi. Rien n’a été remplacé.\\n%s\\n' "$TRY" >&2 ;;
+  esac
+  exit 1
+fi
+
 # Enable GitHub Pages (workflow build_type) BEFORE push so the first push deploys cleanly
 gh api --method POST "/repos/$GH_USER/${repo}/pages" -f build_type=workflow >/dev/null 2>&1 || \
   gh api --method PUT "/repos/$GH_USER/${repo}/pages" -f build_type=workflow >/dev/null 2>&1 || true
 
 echo "Pushing branch main to $REMOTE_URL..."
-if ! git push -u origin HEAD:main 2>&1; then
-  # Never forced: what is there may exist nowhere else.
-  echo "Le dépôt « ${repo} » contient des changements que ce projet n'a pas. Rien n'a été remplacé. Utilisez « Recevoir », puis recommencez." >&2
-  exit 1
-fi
+git push -u origin HEAD:main 2>&1
 
 # Ensure Pages is active after push too (required on some accounts until first branch exists)
 gh api --method POST "/repos/$GH_USER/${repo}/pages" -f build_type=workflow >/dev/null 2>&1 || \
