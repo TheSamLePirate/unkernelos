@@ -97,7 +97,9 @@ jobs:
         run: |
           mkdir -p dist/distros
           find .cache/distros -name "alpine.erofs" -exec cp {} dist/distros/alpine.erofs \;
-          cp .cache/custom-distros/debian-full.erofs dist/distros/debian.erofs
+          # In parts: Pages takes 30 s to answer for a 950 MB file nobody asked for lately.
+          bun scripts/split-image.ts .cache/custom-distros/debian-full.erofs dist/distros debian
+          node scripts/record-start.ts .cache/custom-distros/debian-full.erofs dist/distros/debian.json
           ls -lh dist/distros/ dist/assets/
           SIZE=$(find dist -type f -printf '%s\n' | awk '{ s += $1 } END { printf "%d", s / 1000000 }')
           echo "Site: ${SIZE} MB"

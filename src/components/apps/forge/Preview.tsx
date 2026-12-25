@@ -1,5 +1,6 @@
 import { CircleAlert, ExternalLink, LoaderCircle, Monitor, RotateCw, Smartphone, Wrench } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
+import { pieceMissed } from "../../../core/offline-image.ts";
 import { forgeStore, type Project, type Session } from "../../../core/forge/forge-store.ts";
 import { startPicking, type Picked } from "./picker.ts";
 
@@ -51,6 +52,7 @@ export const Preview: React.FC<{
   }, [picking, loads]);
 
   const failed = preview.status === "failed";
+  const offline = failed && pieceMissed();
   return (
     <section className="fg-view" aria-label="Aperçu">
       <div className="fg-view-bar">
@@ -85,10 +87,10 @@ export const Preview: React.FC<{
         {failed && (
           <div className="fg-cover">
             <CircleAlert size={22} />
-            <p>L'app ne démarre pas.</p>
-            {preview.log && <pre>{preview.log.trim().slice(-900)}</pre>}
+            <p>{offline ? "Il manque une partie de Linux pour lancer l'app sans connexion. Reconnectez-vous, puis réessayez." : "L'app ne démarre pas."}</p>
+            {preview.log && !offline && <pre>{preview.log.trim().slice(-900)}</pre>}
             <div>
-              {canFix && <button className="hz-btn hz-btn-primary" onClick={() => onFix(preview.log.trim().slice(-2500))}><Wrench size={15} />Demander à l'agent de réparer</button>}
+              {canFix && !offline && <button className="hz-btn hz-btn-primary" onClick={() => onFix(preview.log.trim().slice(-2500))}><Wrench size={15} />Demander à l'agent de réparer</button>}
               <button className="hz-btn" onClick={() => void forgeStore.startPreview(project.slug, true)}>Réessayer</button>
             </div>
           </div>
@@ -100,7 +102,7 @@ export const Preview: React.FC<{
           <button className="fg-errors-line" onClick={() => setShown(!shown)} aria-expanded={shown}>
             <CircleAlert size={15} />{errors.length === 1 ? "Une erreur dans l'app" : `${errors.length} erreurs dans l'app`}
           </button>
-          {canFix && <button className="hz-btn" onClick={() => onFix(errors.map((e) => `${e.message}\n  ${e.where}`).join("\n\n"))}><Wrench size={14} />Réparer</button>}
+          {canFix && !offline && <button className="hz-btn" onClick={() => onFix(errors.map((e) => `${e.message}\n  ${e.where}`).join("\n\n"))}><Wrench size={14} />Réparer</button>}
           {shown && <pre>{errors.map((e) => `${e.message}${e.count > 1 ? ` (${e.count} fois)` : ""}`).join("\n\n")}</pre>}
         </div>
       )}

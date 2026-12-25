@@ -1679,7 +1679,10 @@ async function dispatchOsAction(method: string, p: Record<string, unknown>): Pro
             ? v.execShell(script, options)
             : v.exec(String(p.file), p.args as string[] | undefined, options),
         ),
-      );
+      ).catch((e: unknown) => {
+        if (options.signal.aborted) throw new Error(`Stopped after ${ms / 1000} s. Raise timeoutMs (60000 at most) or run it in the background.`);
+        throw e;
+      });
     }
     case "guest.fs.list": {
       const entries = await appRuntime.runPromise(
@@ -3337,8 +3340,11 @@ Discover descriptions: \`osctl call skills.list '{"query":"desktop"}'\`. Load on
 export async function syncAgentOsDocsToGuest(): Promise<void> {
   const script = `
 mkdir -p "$HOME/.unkernelos"
-cat <<'AGENT_API_DOC_EOF' > "$HOME/.unkernelos/AGENT_OS_API.md"
+cat <<'AGENT_API_DOC_EOF' > "$HOME/.unkernelos/AGENT_OS_API.new"
 ${AGENT_DOCS_MARKDOWN}AGENT_API_DOC_EOF
+same=1
+cmp -s "$HOME/.unkernelos/AGENT_OS_API.new" "$HOME/.unkernelos/AGENT_OS_API.md" || same=0
+mv "$HOME/.unkernelos/AGENT_OS_API.new" "$HOME/.unkernelos/AGENT_OS_API.md"
 
 # Install/refresh Agent Skills for Claude Code, Pi, Codex & Antigravity
 for base in "$HOME/.claude/skills" "$HOME/.pi/agent/skills" "$HOME/.agents/skills"; do
@@ -3350,6 +3356,11 @@ ${SKILL_REACTIVE_MD}SKILL_REACT_EOF
   cat <<'SKILL_CTRL_EOF' > "$base/unkernelos-os-control/SKILL.md"
 ${SKILL_OS_CONTROL_MD}SKILL_CTRL_EOF
 done
+
+# Everything already says this: spare every start the 26 MB that running node reads.
+if [ "$same" = 1 ] && grep -qs UNKERNELOS_AGENT_DOCS_START "$HOME/CLAUDE.md" && grep -qs UNKERNELOS_AGENT_DOCS_START "$HOME/AGENTS.md" && grep -qs '"unkernelos"' "$HOME/.claude.json"; then
+  exit 0
+fi
 
 # Update ~/CLAUDE.md and ~/AGENTS.md cleanly (replaces old unkernelOS block if present, keeps user content)
 if command -v node >/dev/null 2>&1; then
@@ -3497,8 +3508,8 @@ export async function attachAgentOsBridge(vm: KernelHandle): Promise<string[]> {
     history: () => agentApiStore.getSnapshot().logs,
   };
 
-  // Auto-inject CLAUDE.md, AGENTS.md & MCP config inside Linux
-  void syncAgentOsDocsToGuest();
+  // CLAUDE.md, AGENTS.md and the MCP entry for the agents in Linux: nothing a start should wait for.
+  setTimeout(() => void syncAgentOsDocsToGuest(), 4000);
 
   return registered;
 }

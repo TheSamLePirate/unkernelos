@@ -306,7 +306,17 @@ class ForgeStore {
       );
       if (template.packages.length) {
         this.set({ creating: `Installation de ${template.packages[0]}` });
-        await must(`cd "$HOME/workspace/$SLUG" && bun add $PKGS 2>&1`, { SLUG: slug, PKGS: template.packages.join(" ") });
+        const added = await forgeShell(`cd "$HOME/workspace/$SLUG" && bun add $PKGS 2>&1`, { SLUG: slug, PKGS: template.packages.join(" ") });
+        if (added.exitCode !== 0) {
+          // A folder without its packages would stay in the list as a project that cannot start.
+          await forgeShell(`rm -rf "$HOME/workspace/$SLUG"`, { SLUG: slug });
+          const network = /ConnectionRefused|FailedToOpenSocket|DNS|Unable to connect|ENOTFOUND|ETIMEDOUT|ConnectionClosed|Bus error/i.test(added.stdout);
+          throw new Error(
+            network
+              ? `Ce modèle télécharge ${template.packages[0]} : il lui faut Internet. Sans connexion, partez de « Site web », « Jeu » ou « Serveur Bun ».`
+              : added.stdout.trim().split("\n").slice(-3).join(" ") || `${template.packages[0]} n’a pas pu être installé.`,
+          );
+        }
       }
       await must(guest.COMMIT, { SLUG: slug, TITLE: "Point de départ" });
       const now = Date.now();

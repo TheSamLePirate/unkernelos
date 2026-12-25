@@ -41,6 +41,7 @@ import { parseListeningPorts, parseLoad } from "./ports.ts";
 import { clearSession, loadSession, readSessionMeta, saveSession } from "./session-store.ts";
 import { GuestAudioEngine } from "./audio-engine.ts";
 import { GuestExecError, KernelBootError, KernelNotRunningError } from "./errors.ts";
+import { imageReady } from "./offline-image.ts";
 import { resolveWispServers } from "./net-config.ts";
 import { GuestPreviewRelay } from "./preview-service.ts";
 import type { CredentialsConfig, UnkernelConfig } from "./schema.ts";
@@ -796,6 +797,7 @@ export const VmLive = Layer.effect(
 
         const vm = yield* Effect.tryPromise({
           try: async () => {
+            await imageReady();
             if (session) {
               if (session.key === sessionKey(opts)) {
                 try {
