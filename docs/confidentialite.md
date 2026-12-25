@@ -18,8 +18,8 @@
 ## Vos clés
 
 - L'enregistrement d'une clé ne l'envoie qu'à son fournisseur, pour la vérifier.
-- **Tout programme de la machine Linux peut les lire** : un paquet npm, un projet importé, un agent.
-- Forge retire le jeton GitHub de l'environnement de l'agent. C'est une barrière contre l'erreur : le fichier reste lisible.
+- **Un projet lancé par Forge ne les voit pas** : il tourne [à part](forge.md#à-part-du-reste). Son agent reçoit seulement la clé de l'IA qu'il utilise.
+- **Tout le reste de la machine Linux peut les lire** : une commande dans le Terminal, un paquet installé à la main, un agent lancé hors de Forge.
 - Déconnecter GitHub ici ne retire pas l'autorisation : faites-le aussi sur [github.com](https://github.com/settings/applications).
 - Pour limiter les dégâts, utilisez une clé d'API avec un plafond de dépense, créée pour unkernelOS.
 
@@ -32,14 +32,16 @@
 | Linux qui voudrait sortir de l'onglet et toucher à votre ordinateur | Oui, par le navigateur, sauf un dossier que vous avez relié |
 | Un autre site web qui voudrait lire vos données | Oui, sauf s'il est à la même adresse (ci-dessus) |
 | Une app que vous prévisualisez et qui ferait une erreur | Oui, ses données locales sont séparées |
-| Une app **malveillante** que vous lancez dans l'aperçu | **Non** : elle est à la même adresse que le bureau |
-| Un dépôt GitHub inconnu ouvert dans Forge | Jusqu'à « Je lui fais confiance ». Ensuite, **non** |
+| Une app **malveillante** lancée dans Forge | Oui : elle ne voit ni vos clés, ni le bureau, ni vos autres projets. Elle peut lire ce que d'autres apps en aperçu ont gardé dans le navigateur, et utiliser Internet |
+| L'agent, dans un dépôt inconnu | En partie : il ne voit que ce projet, mais une consigne piégée peut utiliser votre compte IA |
+| Le même projet lancé hors de Forge (Terminal, Serveurs, T3 Code) | **Non** |
+| Un aperçu à l'ancienne adresse ou dans votre copie | **Non**, sans [adresse à part](deployer.md#une-adresse-pour-les-aperçus) |
 | Une mini-app venue d'ailleurs | Jusqu'à votre accord. Ensuite, **non** |
 | Un fichier d'apparence venu d'ailleurs | Ses programmes arrivent éteints. Allumés, **non** |
 | Une extension CSS venue d'ailleurs | Elle ne lit pas vos clés, mais peut contacter un site |
 | Quelqu'un qui utilise le même profil de navigateur | **Non** |
 
-**La règle** : n'ouvrez, n'importez et ne lancez que ce qui vient de quelqu'un de confiance.
+**La règle** : ce que vous ne connaissez pas, ouvrez-le dans Forge et nulle part ailleurs.
 
 « Pont des agents → Accès des agents » limite ce que les agents et les mini-apps peuvent faire du **bureau**. Cela ne limite pas ce qu'un agent fait déjà dans Linux avec son terminal. Ne comptez pas dessus contre un programme hostile.
 

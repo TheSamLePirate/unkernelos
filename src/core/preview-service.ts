@@ -1,6 +1,8 @@
-import { SITE_BASE } from "./site.ts";
+import { PREVIEW_ORIGIN, SITE_BASE } from "./site.ts";
 import type { GuestSocket, KernelHandle } from "unkernel";
 import { networkStore } from "./network-store.ts";
+
+const isPort = (n: unknown): n is number => Number.isInteger(n) && (n as number) > 0 && (n as number) < 65536;
 
 interface RelayRequest {
   t: "kw-vm-fetch";
@@ -22,12 +24,19 @@ const SKIP_HEADERS = new Set([
   "accept-encoding",
 ]);
 
+/** The previews have their own address; there, vm/bridge.html stands for this page. */
+const APART = typeof location !== "undefined" && PREVIEW_ORIGIN !== location.origin;
+/** Where the previews' site starts: at the root of its own address. */
+const PREVIEW_BASE = APART ? `${PREVIEW_ORIGIN}/` : SITE_BASE;
+const BRIDGE_WAIT_MS = 15_000;
+
 const MAX_ACTIVE = 8;
 const CREDITS = 4;
 
 /**
  * Bridges guest HTTP & WebSocket traffic (through /vm-sw.js & /vm-ws.js)
  * directly to the running unkernel VM over vsock (vm.fetch & vm.connect).
+ * What comes in is a page's word, maybe a hostile one's: it may name a port of the guest, no more.
  */
 export class GuestPreviewRelay {
   public readonly vmId: string;
@@ -35,7 +44,8 @@ export class GuestPreviewRelay {
   private swReady: Promise<void> | null = null;
   private active = 0;
   private waiting: Array<() => void> = [];
-  private wsChan: BroadcastChannel | null = null;
+  private wsChan: BroadcastChannel | MessagePort | null = null;
+  private bridge: MessagePort | null = null;
   private wsSockets = new Map<string, { sock: GuestSocket | null; closed: boolean }>();
   private lockRelease: (() => void) | null = null;
   private attachedListener = false;
@@ -52,7 +62,7 @@ export class GuestPreviewRelay {
 
   public previewUrl(port: number, path = "/"): string {
     const clean = path.startsWith("/") ? path : `/${path}`;
-    return `${SITE_BASE}vm/${this.vmId}/${port}${clean}`;
+    return `${PREVIEW_BASE}vm/${this.vmId}/${port}${clean}`;
   }
 
   public attach(vm: KernelHandle | null): void {
@@ -75,6 +85,11 @@ export class GuestPreviewRelay {
 
   private ensureServiceWorker(): void {
     if (!GuestPreviewRelay.isSupported()) return;
+    if (APART) {
+      this.swReady ??= this.openBridge();
+      this.swReady.catch(() => { this.swReady = null; });
+      return;
+    }
     if (!this.attachedListener) {
       this.attachedListener = true;
       navigator.serviceWorker.addEventListener("message", this.onSwMessage);
@@ -104,10 +119,49 @@ export class GuestPreviewRelay {
     }
   }
 
+  /** The frame at the previews' address, with a line for requests and one for WebSockets. */
+  private async openBridge(): Promise<void> {
+    // Before, previews were served here: a page could still ask for one, and get the desktop's rights.
+    for (const reg of await navigator.serviceWorker.getRegistrations()) if (new URL(reg.scope).pathname === `${SITE_BASE}vm/`) await reg.unregister();
+    const frame = document.createElement("iframe");
+    frame.hidden = true;
+    frame.title = "Pont des aperçus";
+    frame.src = `${PREVIEW_BASE}vm/bridge.html`;
+    const link = new MessageChannel();
+    const sockets = new MessageChannel();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`L'adresse des aperçus ne répond pas (${new URL(PREVIEW_ORIGIN).host}).`)), BRIDGE_WAIT_MS);
+        link.port1.onmessage = (e: MessageEvent<{ t?: string; message?: string }>) => {
+          if (e.data?.t === "ready") { clearTimeout(timer); resolve(); }
+          else if (e.data?.t === "failed") { clearTimeout(timer); reject(new Error(String(e.data.message))); }
+          else this.onSwMessage(e);
+        };
+        frame.onload = () => {
+          // Loaded again, or not that page: the ports are already gone, or stay without an answer.
+          try { frame.contentWindow?.postMessage({ t: "kw-bridge", vmId: this.vmId }, PREVIEW_ORIGIN, [link.port2, sockets.port2]); } catch { /* sent once */ }
+        };
+        document.body.append(frame);
+      });
+    } catch (e) {
+      frame.remove();
+      throw e;
+    }
+    this.bridge = link.port1;
+    this.listenSockets(sockets.port1);
+  }
+
+  /** An app is gone: so is what its page kept in the browser. */
+  public forget(port: number): void {
+    if (this.bridge) this.bridge.postMessage({ t: "forget", port });
+    else for (const key of Object.keys(localStorage)) if (key.startsWith(`kw-app:${port}:`)) localStorage.removeItem(key);
+  }
+
   private onSwMessage = (e: MessageEvent) => {
     const d = e.data as Partial<RelayRequest> | null;
     const port = e.ports[0];
     if (!port || d?.t !== "kw-vm-fetch" || d.vmId !== this.vmId) return;
+    if (!isPort(d.port) || typeof d.path !== "string" || !d.path.startsWith("/") || typeof d.method !== "string" || !Array.isArray(d.headers)) return;
     port.postMessage({ t: "accept" });
     void this.serveFetch(d as RelayRequest, port);
   };
@@ -310,18 +364,25 @@ export class GuestPreviewRelay {
   }
 
   private ensureWsBridge(): void {
-    if (typeof BroadcastChannel === "undefined" || this.wsChan) return;
-    this.wsChan = new BroadcastChannel(`kw-vm-${this.vmId}`);
+    if (APART || typeof BroadcastChannel === "undefined" || this.wsChan) return;
     if (navigator.locks) {
       navigator.locks
         .request(`kw-vm-${this.vmId}`, () => new Promise<void>((r) => { this.lockRelease = r; }))
         .catch(() => {});
     }
-    this.wsChan.onmessage = (e: MessageEvent) => {
+    this.listenSockets(new BroadcastChannel(`kw-vm-${this.vmId}`));
+  }
+
+  private listenSockets(chan: BroadcastChannel | MessagePort): void {
+    this.wsChan = chan;
+    chan.onmessage = (e: MessageEvent) => {
       const d = e.data;
-      if (!d || typeof d.t !== "string") return;
+      if (!d || typeof d.t !== "string" || typeof d.id !== "string") return;
       if (d.t === "ws-open") {
-        void this.handleWsOpen(d.id, d.port, d.path, d.protocols || []);
+        const path = String(d.path || "/");
+        const protocols = Array.isArray(d.protocols) ? d.protocols.map(String) : [];
+        // They go into a request as they are: a line break would add to it.
+        if (isPort(d.port) && !/[\r\n]/.test(path + protocols.join())) void this.handleWsOpen(d.id, d.port, path, protocols);
       } else if (d.t === "ws-close") {
         const entry = this.wsSockets.get(d.id);
         if (entry) {
@@ -414,7 +475,7 @@ export class GuestPreviewRelay {
           sendFrame(0x8, new Uint8Array(0)).finally(() => sock.close());
         }
       };
-      this.wsChan.addEventListener("message", onOut);
+      (this.wsChan as EventTarget).addEventListener("message", onOut as EventListener);
 
       try {
         while (!entry.closed) {
@@ -485,7 +546,7 @@ export class GuestPreviewRelay {
           }
         }
       } finally {
-        this.wsChan?.removeEventListener("message", onOut);
+        (this.wsChan as EventTarget | null)?.removeEventListener("message", onOut as EventListener);
         reader.cancel().catch(() => {});
         writer.releaseLock();
       }

@@ -21,6 +21,22 @@ export function atHome(home: string | undefined, here: string): string | null {
 /** Set by the repository that moved (VITE_HOME_URL). A copy made by someone else has none. */
 const home = typeof location === "undefined" ? null : atHome(import.meta.env.VITE_HOME_URL as string | undefined, location.href);
 
+/**
+ * The address the previews get: one of their own, so that the page of an app cannot reach the
+ * keys and the desktop. Only at the main address, and only under the same domain: elsewhere the
+ * browser would keep a preview opened in a tab apart from the desktop that runs it.
+ */
+export function previewsAt(previews: string | undefined, home: string | undefined, here: string): string {
+  const own = new URL(here).origin;
+  if (!previews || !home || new URL(home).origin !== own) return own;
+  const parent = (host: string) => host.slice(host.indexOf(".") + 1);
+  const at = new URL(previews);
+  return at.origin !== own && parent(at.hostname) === parent(new URL(here).hostname) ? at.origin : own;
+}
+
+export const PREVIEW_ORIGIN: string =
+  typeof location === "undefined" ? "" : previewsAt(import.meta.env.VITE_PREVIEW_URL as string | undefined, import.meta.env.VITE_HOME_URL as string | undefined, location.href);
+
 /** The main address's name, when this is the former one: whoever stays here is told. */
 export const movedTo = home && new URL(home).host;
 

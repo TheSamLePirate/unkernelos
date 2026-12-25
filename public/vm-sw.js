@@ -52,6 +52,18 @@ const DROP = new Set(["connection", "keep-alive", "transfer-encoding", "upgrade"
 const NULL_BODY = new Set([101, 103, 204, 205, 304]);
 /** The WebSocket shim (public/vm-ws.js): always from the network, never relayed. */
 const SHIM = `${BASE}vm-ws.js`;
+/** unkernelOS: the page that stands for the desktop when the previews have an address of their own. */
+const BRIDGE = `${BASE}vm/bridge.html`;
+/** Kept so that previews work without a connection; the network's copy comes first. */
+const KEPT = [SHIM, BRIDGE, `${BASE}vm/bridge.js`];
+const KEPT_CACHE = "kw-preview-v1";
+async function kept(request) {
+	const cache = await caches.open(KEPT_CACHE);
+	const path = new URL(request.url).pathname;
+	const net = await fetch(request.url, { cache: "no-cache" }).catch(() => null);
+	if (net?.ok) { await cache.put(path, net.clone()).catch(() => {}); return net; }
+	return (await cache.match(path)) ?? net ?? Response.error();
+}
 /** How far into a document the doctype is looked for before the shim goes at the start. */
 const SNIFF_BYTES = 1024;
 
@@ -65,7 +77,10 @@ const SNIFF_BYTES = 1024;
 const LEGACY = self.registration.scope === `${location.origin}/`;
 
 // A new vm-sw.js takes over at once: the relay's messages stay compatible.
-self.addEventListener("install", () => { self.skipWaiting(); });
+self.addEventListener("install", (event) => {
+	self.skipWaiting();
+	event.waitUntil(caches.open(KEPT_CACHE).then((c) => Promise.all(KEPT.map((k) => c.add(k).catch(() => {})))));
+});
 self.addEventListener("activate", (event) => {
 	event.waitUntil((async () => {
 		await self.clients.claim();
@@ -78,11 +93,12 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
 	const url = new URL(event.request.url);
 	if (url.origin !== location.origin) return; // cross-origin: the network, as usual
+	if (!LEGACY && KEPT.includes(url.pathname)) { event.respondWith(kept(event.request)); return; }
 	const m = PREVIEW_RE.exec(url.pathname);
 	if (!m) {
 		// A preview document's root-relative request: to its guest port. Its
 		// clientId is that document (or a worker it started); a navigation has none.
-		if (!LEGACY && event.clientId && url.pathname !== SHIM && event.request.mode !== "navigate") event.respondWith(fromPreview(event, url));
+		if (!LEGACY && event.clientId && event.request.mode !== "navigate") event.respondWith(fromPreview(event, url));
 		return; // otherwise not a preview URL: the network, as if there were no worker
 	}
 	// /vm/<id>/<port> without the slash: relative URLs in the page need it.
@@ -113,7 +129,7 @@ function text(status, msg) {
 		status,
 		headers: {
 			"content-type": "text/plain; charset=utf-8", "cache-control": "no-store",
-			"cross-origin-embedder-policy": COEP, "cross-origin-resource-policy": "same-origin",
+			"cross-origin-embedder-policy": COEP, "cross-origin-resource-policy": "same-site",
 		},
 	});
 }
@@ -136,7 +152,7 @@ async function relay(event, vmId, port, path) {
 	if (port < 1 || port > 65535) return text(400, `Bad port in ${prefix}/`);
 	const body = req.method === "GET" || req.method === "HEAD" ? null : await req.arrayBuffer();
 	const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-	const pages = all.filter((c) => !new URL(c.url).pathname.startsWith(`${BASE}vm/`));
+	const pages = all.filter((c) => { const { pathname } = new URL(c.url); return pathname === BRIDGE || !pathname.startsWith(`${BASE}vm/`); });
 	const gone = `No open unkernel page runs VM ${vmId}: the preview needs the page that started it, in this browser. ` +
 		"Each boot gets a new id, so after a reload open the preview again from the page.";
 	if (!pages.length) return text(502, gone);
@@ -191,7 +207,8 @@ async function relay(event, vmId, port, path) {
 				try { headers.append(k, n === "location" ? relocate(v, prefix, port) : v); } catch { /* a value the browser refuses */ }
 			}
 			headers.set("cross-origin-embedder-policy", COEP);
-			headers.set("cross-origin-resource-policy", "same-origin");
+			// The desktop, on another address of the same site, shows it in a frame.
+			headers.set("cross-origin-resource-policy", "same-site");
 			let stream = null;
 			if (!NULL_BODY.has(d.status) && req.method !== "HEAD") {
 				stream = new ReadableStream({

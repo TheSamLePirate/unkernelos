@@ -4,7 +4,7 @@ import { mkdtemp, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GithubRest } from "../../src/core/forge/github-rest.ts";
-import { parseCommit, Publisher, repoSlug, type GuestShell, type PublishOptions } from "../../src/core/forge/publish.ts";
+import { parseCommit, Publisher, repoSlug, siftScript, type GuestShell, type PublishOptions } from "../../src/core/forge/publish.ts";
 import { FakeGithub } from "./fake-github.ts";
 
 // Each test starts dozens of git processes.
@@ -21,7 +21,9 @@ const options = (over: Partial<PublishOptions> = {}): PublishOptions => ({
   dir, repoName: "demo", isPrivate: false, description: "Une démo", message: "Première version", wait: async () => {}, ...over,
 });
 const publish = (over: Partial<PublishOptions> = {}) =>
-  new Publisher(new GithubRest("t", hub.fetch, async () => {}), shell).publish(options(over));
+  new Publisher(new GithubRest("t", hub.fetch, async () => {}), shell, (script, env, needles) =>
+    shell(siftScript(script), { ...env, NEEDLES: needles.join("\n") }),
+  ).publish(options(over));
 const local = async (...a: string[]) => (await $`git -C ${dir} ${a}`.quiet().text()).trim();
 const remote = async (...a: string[]) => (await $`git -C ${hub.repos.get("octo/demo")!.dir} ${a}`.quiet().text()).trim();
 

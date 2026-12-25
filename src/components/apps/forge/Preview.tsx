@@ -2,7 +2,8 @@ import { CircleAlert, ExternalLink, LoaderCircle, Monitor, RotateCw, Smartphone,
 import React, { useEffect, useRef, useState } from "react";
 import { pieceMissed } from "../../../core/offline-image.ts";
 import { forgeStore, type Project, type Session } from "../../../core/forge/forge-store.ts";
-import { startPicking, type Picked } from "./picker.ts";
+import { PREVIEW_ORIGIN } from "../../../core/site.ts";
+import { readPicked, type Picked } from "./picker.ts";
 
 export interface PageError {
   readonly message: string;
@@ -25,9 +26,14 @@ export const Preview: React.FC<{
   const [loads, setLoads] = useState(0);
   const frame = useRef<HTMLIFrameElement>(null);
 
+  const picked = useRef(onPicked);
+  picked.current = onPicked;
+  const asked = useRef(picking);
+  asked.current = picking;
   useEffect(() => {
     const listen = (e: MessageEvent) => {
-      if (e.source !== frame.current?.contentWindow || e.origin !== location.origin) return;
+      if (e.source !== frame.current?.contentWindow || e.origin !== PREVIEW_ORIGIN) return;
+      if (e.data?.t === "kw-picked" && asked.current) picked.current(readPicked(e.data));
       // The page starts over, also when the dev server reloads it: its past errors are gone.
       if (e.data?.t === "kw-preview-start") setErrors([]);
       if (e.data?.t !== "kw-preview-error") return;
@@ -43,12 +49,11 @@ export const Preview: React.FC<{
   }, []);
   useEffect(() => setErrors([]), [preview.revision, preview.url]);
 
-  const picked = useRef(onPicked);
-  picked.current = onPicked;
   useEffect(() => {
-    const doc = picking ? frame.current?.contentDocument : null;
-    if (!doc) return;
-    return startPicking(doc, (p) => picked.current(p), () => picked.current(null));
+    const page = frame.current?.contentWindow;
+    if (!picking || !page) return;
+    page.postMessage({ t: "kw-pick", on: true }, PREVIEW_ORIGIN);
+    return () => page.postMessage({ t: "kw-pick", on: false }, PREVIEW_ORIGIN);
   }, [picking, loads]);
 
   const failed = preview.status === "failed";
@@ -62,7 +67,7 @@ export const Preview: React.FC<{
           <button aria-pressed={!phone} onClick={() => setPhone(false)} aria-label="Ordinateur" title="Ordinateur"><Monitor size={15} /></button>
           <button aria-pressed={phone} onClick={() => setPhone(true)} aria-label="Téléphone" title="Téléphone"><Smartphone size={15} /></button>
         </span>
-        <a className="hz-icon-btn" aria-disabled={preview.status !== "ready"} href={preview.url || undefined} target="_blank" rel="opener" aria-label="Ouvrir dans un onglet" title="Ouvrir dans un onglet"><ExternalLink size={15} /></a>
+        <a className="hz-icon-btn" aria-disabled={preview.status !== "ready"} href={preview.url || undefined} target="_blank" rel="noopener" aria-label="Ouvrir dans un onglet" title="Ouvrir dans un onglet"><ExternalLink size={15} /></a>
       </div>
       <div className="fg-stage" data-phone={phone || undefined} data-picking={picking || undefined}>
         {preview.url && !failed && (
@@ -77,7 +82,7 @@ export const Preview: React.FC<{
         )}
         {project.foreign && (
           <div className="fg-cover">
-            <p>Ce projet n'est pas dans votre compte GitHub. Une fois lancé, son code tourne dans votre machine, où se trouvent vos clés, et l'agent suit les consignes qu'il contient. Continuez seulement si vous faites confiance à son auteur.</p>
+            <p>Ce projet n'est pas dans votre compte GitHub. Une fois lancé, son code tourne à part : il ne voit ni vos clés, ni vos autres projets, mais il peut utiliser Internet. L'agent, lui, suit les consignes que le projet contient, avec votre compte IA.</p>
             <div><button className="hz-btn hz-btn-primary" onClick={() => void forgeStore.trust(project.slug)}>Lancer l'app</button></div>
           </div>
         )}

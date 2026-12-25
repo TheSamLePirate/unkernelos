@@ -44,3 +44,27 @@ os.example.org {
 		}
 	}
 }
+
+# The apps being previewed, away from the desktop's keys. Needs a name under the same domain, and
+# the repository variable VITE_PREVIEW_URL. The service worker makes the previews: only its files are here.
+preview.example.org {
+	header {
+		Cross-Origin-Embedder-Policy require-corp
+		Cross-Origin-Resource-Policy same-site
+		Strict-Transport-Security max-age=31536000
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Cache-Control no-cache
+		-Server
+	}
+	header /vm/bridge.html Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors https://os.example.org"
+	@files path /vm-sw.js /vm-ws.js /vm/bridge.html /vm/bridge.js
+	handle @files {
+		root * /srv/unkernelos/current
+		file_server
+	}
+	handle {
+		header Cache-Control no-store
+		respond "This address only shows previews opened from unkernelOS." 404
+	}
+}

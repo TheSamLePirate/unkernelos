@@ -65,7 +65,7 @@ Tu travailles dans unkernelOS, un vrai Linux qui tourne dans le navigateur. La p
 - Ne demande une précision que si tu ne peux vraiment pas choisir. Sinon, choisis bien et avance.
 - L'aperçu tourne déjà (\`bun run dev\`) et se recharge tout seul : ne lance pas de serveur.
 - Les versions sont enregistrées après chaque demande : pas de commit, pas de push.
-${web}- Bun, Node, Python et git sont installés. Ajoute une dépendance avec \`bun add\` seulement si elle évite beaucoup de code.
+${web}- Bun, Node, Python et git sont installés. Tu travailles à part du reste de la machine, sans \`sudo\` : si un paquet système manque, dis-le, la personne peut l'installer depuis le Terminal ou le Catalogue. Ajoute une dépendance avec \`bun add\` seulement si elle évite beaucoup de code.
 - Le résultat doit être soigné : pensé d'abord pour le téléphone, lisible, utilisable au clavier, avec des états vides et des erreurs clairs. Évite l'allure de modèle tout fait.
 - Avant de finir, vérifie que ${template.publishable ? "`bun run build` passe" : "le serveur démarre sans erreur"}.
 - N'écris jamais de clé ni de mot de passe dans le code.

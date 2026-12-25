@@ -1,5 +1,6 @@
 import { Context, Effect, Layer } from "effect";
 import { GitError } from "./errors.ts";
+import { GUARD_GIT, inCage, projectOf } from "./forge/cage.ts";
 import { ENSURE_GITIGNORE_SNIPPET, pagesScript, sq } from "./git-pages-script.ts";
 import { SettingsService } from "./settings.ts";
 import { VmService } from "./vm-service.ts";
@@ -81,14 +82,14 @@ if [ -n "$GH_TOKEN" ]; then
 #!/bin/sh
 case "$1" in
   *Username*) printf '%s\\n' 'x-access-token' ;;
-  *Password*) printf '%s\\n' "$GH_TOKEN" ;;
+  *Password*"@github.com'"*|*Password*"'https://github.com'"*) printf '%s\\n' "$GH_TOKEN" ;;
   *) printf '%s\\n' '' ;;
 esac
 ASKPASS_EOF
   chmod 700 "$_ASKPASS"
   export GIT_ASKPASS="$_ASKPASS"
-  trap 'rm -f "$_ASKPASS"' EXIT
 fi
+trap 'rm -f "$_ASKPASS"; [ -z "$KW_P" ] || /bin/sh "$HOME/.forge/cage.sh" --thaw "$KW_P"' EXIT
 `.trim();
 
 
@@ -98,8 +99,20 @@ export const GitLive = Layer.effect(
     const vm = yield* VmService;
     const settings = yield* SettingsService;
 
-    const run = (op: string, script: string, withAuth = false) =>
+    /**
+     * Git obeys a repository's own settings, which can start programs. For a project of the
+     * workspace it runs in the project's cage; with the GitHub token it must stay out, and
+     * then takes only a repository with plain settings (cage.ts).
+     */
+    const run = (op: string, repoDir: string, script: string, withAuth = false) =>
       Effect.gen(function* () {
+        const project = projectOf(repoDir);
+        const failed = (e: { readonly _tag: string }) =>
+          new GitError({ operation: op, message: "stderr" in e ? String(e.stderr) : `VM error: ${e._tag}`, cause: e });
+        if (project && !withAuth) {
+          const c = inCage(project.slug, `export GIT_TERMINAL_PROMPT=0\n${script}`);
+          return yield* vm.execShell(`${op === "init" ? 'mkdir -p "$HOME/workspace/$CAGE_SLUG"\n' : ""}${c.script}`, { env: c.env }).pipe(Effect.mapError(failed));
+        }
         const creds = yield* settings.getCredentials;
         const envPrefix = [
           `export PATH="$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"`,
@@ -115,18 +128,11 @@ export const GitLive = Layer.effect(
         };
 
         const fullScript = withAuth
-          ? `${envPrefix}\n${GIT_AUTH_PROLOGUE}\n${script}`
+          ? `${envPrefix}\n${GIT_AUTH_PROLOGUE}\n${project ? `${GUARD_GIT}\nkw_guard ${sq(project.slug)} || exit 1\n` : ""}${script}`
           : `${envPrefix}\n${script}`;
 
         const res = yield* vm.execShell(fullScript, { env }).pipe(
-          Effect.mapError(
-            (e) =>
-              new GitError({
-                operation: op,
-                message: "stderr" in e ? e.stderr : `VM error: ${e._tag}`,
-                cause: e,
-              })
-          )
+          Effect.mapError(failed)
         );
         return res;
       });
@@ -147,11 +153,19 @@ export const GitLive = Layer.effect(
     return {
       getStatus: (repoDir) =>
         Effect.gen(function* () {
-          const check = yield* run(
-            "check",
-            `[ -d ${sq(repoDir)} ] && cd ${sq(repoDir)} && git rev-parse --is-inside-work-tree 2>/dev/null`
+          // One shell for all of it: each start costs more than the commands.
+          const res = yield* run(
+            "status", repoDir,
+            `[ -d ${sq(repoDir)} ] && cd ${sq(repoDir)} && [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" = true ] || exit 1
+next() { printf '\\001'; }
+git branch --show-current 2>/dev/null; next
+git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null; next
+git stash list 2>/dev/null | wc -l; next
+git remote get-url origin 2>/dev/null; next
+git status --porcelain=v1 2>/dev/null; next
+git log -n 15 --format='%h%x09%s%x09%cr%x09%an' 2>/dev/null; true`
           );
-          if (check.exitCode !== 0 || check.stdout.trim() !== "true") {
+          if (res.exitCode !== 0) {
             return {
               isRepo: false,
               branch: "",
@@ -165,25 +179,15 @@ export const GitLive = Layer.effect(
             };
           }
 
-          const [branchRes, branchesRes, stashRes, remoteRes, statusRes, logRes] = yield* Effect.all([
-            run("branch", `cd ${sq(repoDir)} && git branch --show-current 2>/dev/null || echo main`),
-            run("branches", `cd ${sq(repoDir)} && git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null || true`),
-            run("stash", `cd ${sq(repoDir)} && git stash list 2>/dev/null | wc -l`),
-            run("remote", `cd ${sq(repoDir)} && git remote get-url origin 2>/dev/null || true`),
-            run("status", `cd ${sq(repoDir)} && git status --porcelain=v1 2>/dev/null`),
-            run(
-              "log",
-              `cd ${sq(repoDir)} && git log -n 15 --format='%h%x09%s%x09%cr%x09%an' 2>/dev/null || true`
-            ),
-          ]);
+          const [branchOut = "", branchesOut = "", stashOut = "", remoteOut = "", statusOut = "", logOut = ""] = res.stdout.split("\u0001");
 
-          const branches = branchesRes.stdout
+          const branches = branchesOut
             .split("\n")
             .map((b) => b.trim())
             .filter(Boolean);
-          const stashCount = Number(stashRes.stdout.trim()) || 0;
+          const stashCount = Number(stashOut.trim()) || 0;
 
-          const files: GitFileStatus[] = statusRes.stdout
+          const files: GitFileStatus[] = statusOut
             .split("\n")
             .filter((l) => l.length >= 4)
             .map((l) => ({
@@ -192,7 +196,7 @@ export const GitLive = Layer.effect(
               path: l.slice(3).trim(),
             }));
 
-          const commits = logRes.stdout
+          const commits = logOut
             .split("\n")
             .filter((l) => l.trim().length > 0)
             .map((l) => {
@@ -200,10 +204,10 @@ export const GitLive = Layer.effect(
               return { hash, subject, date, author };
             });
 
-          const rawRemote = remoteRes.stdout.trim() || null;
+          const rawRemote = remoteOut.trim() || null;
           const remoteUrl = rawRemote ? stripRemoteCredentials(rawRemote) : null;
           const { pagesUrl, actionsUrl } = parseGithubMeta(remoteUrl);
-          const curBranch = branchRes.stdout.trim() || "main";
+          const curBranch = branchOut.trim() || "main";
 
           return {
             isRepo: true,
@@ -220,7 +224,7 @@ export const GitLive = Layer.effect(
 
       getDiff: (repoDir, filePath) =>
         run(
-          "diff",
+          "diff", repoDir,
           filePath
             ? `cd ${sq(repoDir)} && { git diff -- ${sq(filePath)} 2>/dev/null; git diff --cached -- ${sq(filePath)} 2>/dev/null; git ls-files --others --exclude-standard -- ${sq(filePath)} | while IFS= read -r f; do echo "=== New untracked file: $f ==="; head -c 16384 "$f" 2>/dev/null; done; }`
             : `cd ${sq(repoDir)} && { git diff 2>/dev/null; git diff --cached 2>/dev/null; }`
@@ -232,7 +236,7 @@ export const GitLive = Layer.effect(
           const name = creds.gitUserName || "unkernelOS Developer";
           const email = creds.gitUserEmail || "dev@unkernel.os";
           const r = yield* run(
-            "init",
+            "init", repoDir,
             `set -e
 mkdir -p ${sq(repoDir)}
 cd ${sq(repoDir)}
@@ -249,7 +253,7 @@ ${ENSURE_GITIGNORE_SNIPPET}`
 
       stageAll: (repoDir) =>
         Effect.gen(function* () {
-          const r = yield* run("stage", `cd ${sq(repoDir)} && git add -A`);
+          const r = yield* run("stage", repoDir, `cd ${sq(repoDir)} && git add -A`);
           if (r.exitCode !== 0) {
             return yield* Effect.fail(new GitError({ operation: "stage", message: r.stderr || r.stdout }));
           }
@@ -257,7 +261,7 @@ ${ENSURE_GITIGNORE_SNIPPET}`
 
       stageFile: (repoDir, filePath) =>
         Effect.gen(function* () {
-          const r = yield* run("stage-file", `cd ${sq(repoDir)} && git add -- ${sq(filePath)}`);
+          const r = yield* run("stage-file", repoDir, `cd ${sq(repoDir)} && git add -- ${sq(filePath)}`);
           if (r.exitCode !== 0) {
             return yield* Effect.fail(new GitError({ operation: "stage-file", message: r.stderr || r.stdout }));
           }
@@ -266,7 +270,7 @@ ${ENSURE_GITIGNORE_SNIPPET}`
       unstageFile: (repoDir, filePath) =>
         Effect.gen(function* () {
           const r = yield* run(
-            "unstage-file",
+            "unstage-file", repoDir,
             `cd ${sq(repoDir)} && (git restore --staged -- ${sq(filePath)} 2>/dev/null || git reset HEAD -- ${sq(filePath)})`
           );
           if (r.exitCode !== 0) {
@@ -277,7 +281,7 @@ ${ENSURE_GITIGNORE_SNIPPET}`
       discardFile: (repoDir, filePath) =>
         Effect.gen(function* () {
           const r = yield* run(
-            "discard-file",
+            "discard-file", repoDir,
             `cd ${sq(repoDir)} && (git checkout -- ${sq(filePath)} 2>/dev/null || rm -rf -- ${sq(filePath)})`
           );
           if (r.exitCode !== 0) {
@@ -291,7 +295,7 @@ ${ENSURE_GITIGNORE_SNIPPET}`
           const clean = branch.trim();
           const flag = create ? "-b" : "";
           const r = yield* run(
-            "checkout",
+            "checkout", repoDir,
             `cd ${sq(repoDir)} && git checkout ${flag} ${sq(clean)} 2>&1`
           );
           if (r.exitCode !== 0) {
@@ -304,7 +308,7 @@ ${ENSURE_GITIGNORE_SNIPPET}`
       stash: (repoDir, pop = false) =>
         Effect.gen(function* () {
           const r = yield* run(
-            "stash",
+            "stash", repoDir,
             `cd ${sq(repoDir)} && git stash ${pop ? "pop" : "push -u"} 2>&1`
           );
           if (r.exitCode !== 0) {
@@ -320,7 +324,7 @@ ${ENSURE_GITIGNORE_SNIPPET}`
           const name = creds.gitUserName || "unkernelOS Developer";
           const email = creds.gitUserEmail || "dev@unkernel.os";
           const r = yield* run(
-            "commit",
+            "commit", repoDir,
             `set -e
 cd ${sq(repoDir)}
 git config user.name ${sq(name)}
@@ -345,7 +349,7 @@ git commit -m ${sq(message)}`
       push: (repoDir) =>
         Effect.gen(function* () {
           const r = yield* run(
-            "push",
+            "push", repoDir,
             `set -e
 cd ${sq(repoDir)}
 if ! git rev-parse --verify HEAD >/dev/null 2>&1; then
@@ -377,7 +381,7 @@ git push -u origin "HEAD:$BRANCH" 2>&1`,
       pull: (repoDir) =>
         Effect.gen(function* () {
           const r = yield* run(
-            "pull",
+            "pull", repoDir,
             `set -e
 cd ${sq(repoDir)}
 git pull --rebase 2>&1`,
@@ -394,7 +398,7 @@ git pull --rebase 2>&1`,
         Effect.gen(function* () {
           const clean = stripRemoteCredentials(remoteUrl.trim());
           const r = yield* run(
-            "remote",
+            "remote", repoDir,
             `set -e
 cd ${sq(repoDir)}
 if git remote get-url origin >/dev/null 2>&1; then
@@ -416,7 +420,7 @@ echo "origin -> ${clean}"`
           const visibility = isPrivate ? "--private" : "--public";
           const safeRepo = repoName.trim().replace(/[^a-zA-Z0-9._-]/g, "-") || "unkernelos-app";
           const r = yield* run(
-            "create-repo",
+            "create-repo", repoDir,
             `set -e
 command -v gh >/dev/null 2>&1 || { echo "gh CLI is not installed." >&2; exit 1; }
 [ -n "$GH_TOKEN" ] || { echo "GitHub not connected. Click 'Connect GitHub' in the top bar first." >&2; exit 1; }
@@ -445,7 +449,7 @@ echo "Connected origin -> $REMOTE_URL"`,
         Effect.gen(function* () {
           const clean = stripRemoteCredentials(url.trim());
           const r = yield* run(
-            "clone",
+            "clone", targetDir,
             `set -e
 mkdir -p "$(dirname ${sq(targetDir)})"
 git clone ${sq(clean)} ${sq(targetDir)} 2>&1`,
@@ -467,7 +471,7 @@ git clone ${sq(clean)} ${sq(targetDir)} 2>&1`,
 
           const script = pagesScript({ repoDir: repoDir.replace(/(.)\/+$/, "$1"), repo: safeRepo, isPrivate, name, email, message: commitMessage });
 
-          const res = yield* run("deploy-pages", script, true);
+          const res = yield* run("deploy-pages", repoDir, script, true);
           if (res.exitCode !== 0) {
             return yield* Effect.fail(
               new GitError({
