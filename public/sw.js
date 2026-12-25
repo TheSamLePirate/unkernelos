@@ -50,6 +50,16 @@ self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") {
     self.skipWaiting();
   }
+  // Asked before Linux starts: a worker from before the image was in parts stays silent.
+  if (event.data && event.data.type === "READS_PARTS") event.ports[0]?.postMessage(true);
+  // The machine runs: the tools a first project needs, before anyone asks.
+  if (event.data && event.data.type === "KEEP_TOOLS") {
+    event.waitUntil((async () => {
+      const cache = await caches.open(IMAGE_CACHE);
+      const meta = await imageMeta(cache, event.data.image);
+      if (meta?.tools) await fetchAhead(event, cache, event.data.image, meta, meta.tools);
+    })().catch(() => {}));
+  }
 });
 
 function withIsolationHeaders(response) {
@@ -107,9 +117,11 @@ self.addEventListener("fetch", (event) => {
   if (req.mode === "navigate") {
     event.respondWith(
       (async () => {
-        const res = await fetch(req).catch(() => null);
+        const home = url.pathname === BASE || url.pathname === `${BASE}index.html`;
+        // The host lets browsers keep a page for ten minutes: after an update it would ask for files that are gone.
+        const res = await (home ? fetch(req.url, { cache: "no-cache" }) : fetch(req)).catch(() => null);
         if (res) {
-          if (res.ok && (url.pathname === BASE || url.pathname === `${BASE}index.html`)) event.waitUntil(keepPage(res.clone()));
+          if (res.ok && home) event.waitUntil(keepPage(res.clone()));
           return withIsolationHeaders(res);
         }
         const cached = await caches.match(`${BASE}index.html`);
@@ -158,25 +170,6 @@ async function imageMeta(cache, image) {
   return metas.get(image);
 }
 
-/**
- * A new deployment gives every file a new tag, often around the same image.
- * Same size, same first piece (it holds the image's identifier) and same last
- * piece: the pieces kept are still good.
- */
-async function sameImage(cache, image, meta, size, first) {
-  if (!meta || meta.size !== size) return false;
-  const same = async (i, bytes) => {
-    const old = await cache.match(pieceKey(image, meta.key, i)).then((r) => r?.arrayBuffer());
-    if (!old || old.byteLength !== bytes.byteLength) return false;
-    const a = new Uint8Array(old);
-    return new Uint8Array(bytes).every((v, k) => v === a[k]);
-  };
-  if (!(await same(0, first))) return false;
-  const i = Math.floor((size - 1) / PIECE);
-  const res = await fetch(image, { headers: { range: `bytes=${i * PIECE}-${size - 1}` }, cache: "no-store" });
-  return res.status === 206 && (await same(i, await res.arrayBuffer()));
-}
-
 /** A new version of the image: the old pieces are of no use. */
 async function startVersion(cache, image, meta) {
   metas.set(image, meta);
@@ -206,72 +199,171 @@ function imageResponse(body, meta, from, end) {
   }));
 }
 
-async function keepPieces(cache, image, meta, res, from, end) {
+async function keepPieces(cache, image, meta, bytes, from) {
   if (!(await hasRoom())) return;
-  const bytes = await res.arrayBuffer();
-  if (bytes.byteLength !== end - from) return;
-  for (let at = from; at < end; at += PIECE) {
-    const to = Math.min(at + PIECE, end);
-    if (to - at < PIECE && to !== meta.size) return;
+  for (let at = 0; at < bytes.byteLength; at += PIECE) {
+    const to = Math.min(at + PIECE, bytes.byteLength);
+    if (to - at < PIECE && from + to !== meta.size) return;
     if (metas.get(image)?.key !== meta.key) return;
-    await cache.put(pieceKey(image, meta.key, at / PIECE), new Response(bytes.slice(at - from, to - from)));
+    await cache.put(pieceKey(image, meta.key, (from + at) / PIECE), new Response(bytes.slice(at, to)));
   }
+}
+
+/**
+ * What the server has: `{ size, key, tag, dir, part, start, tools }` for an image
+ * in parts (scripts/split-image.ts, record-start.ts), null for a whole one. Throws without a connection.
+ */
+async function askVersion(image) {
+  const res = await fetch(image.replace(/\.erofs$/, ".json"), { cache: "no-cache" });
+  const index = res.ok ? await res.json().catch(() => null) : null;
+  if (!index?.dir || !(index.size > 0) || !(index.part > 0) || index.part % PIECE) return null;
+  return { size: index.size, key: index.id, tag: `"${index.id}"`, dir: new URL(index.dir, image).href, part: index.part, start: index.start ?? [], tools: index.tools ?? [] };
+}
+
+/** Pieces on their way, by key: whoever needs one waits for it instead of asking again. */
+const coming = new Map();
+
+/** The reads that cover [from, end), one by part; what they bring is kept. */
+async function readParts(event, cache, image, meta, from, end) {
+  // The pieces are kept here: a second copy in the browser's cache is of no use.
+  const mode = (await hasRoom()) ? "no-store" : "default";
+  const out = [];
+  for (let next = from; next < end; ) {
+    const at = next;
+    const n = Math.floor(at / meta.part);
+    const start = n * meta.part;
+    const to = Math.min(end, start + meta.part);
+    out.push({
+      at,
+      bytes: fetch(`${meta.dir}/${n}.bin`, { headers: { range: `bytes=${at - start}-${to - start - 1}` }, cache: mode }).then(async (r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const all = await r.arrayBuffer();
+        const bytes = r.status === 200 ? all.slice(at - start, to - start) : all;
+        if (bytes.byteLength !== to - at) throw new Error("short part");
+        return bytes;
+      }),
+    });
+    next = to;
+  }
+  for (const p of out) {
+    p.bytes.catch(() => {});
+    if (!cache || from % PIECE) continue;
+    const keys = [];
+    for (let at = p.at; at < Math.min(end, (Math.floor(p.at / meta.part) + 1) * meta.part); at += PIECE) {
+      const key = pieceKey(image, meta.key, at / PIECE);
+      const bytes = p.bytes.then((b) => b.slice(at - p.at, at - p.at + PIECE));
+      bytes.catch(() => {});
+      keys.push(key);
+      coming.set(key, bytes);
+    }
+    event.waitUntil(
+      p.bytes
+        .then((b) => keepPieces(cache, image, meta, b, p.at))
+        .catch(() => {})
+        .then(() => keys.forEach((k) => coming.delete(k)))
+    );
+  }
+  return out;
+}
+
+/** Fetches the pieces of `list` that are not there yet, in its order, several at once. */
+async function fetchAhead(event, cache, image, meta, list) {
+  if (!meta.dir || !(await hasRoom())) return;
+  const runs = [];
+  for (const i of list) {
+    const last = runs[runs.length - 1];
+    if (last && last.end === i && (i * PIECE) % meta.part) last.end = i + 1;
+    else runs.push({ from: i, end: i + 1 });
+  }
+  const next = async () => {
+    for (let r = runs.shift(); r; r = runs.shift()) {
+      let { from, end } = r;
+      const there = async (i) => {
+        const key = pieceKey(image, meta.key, i);
+        return coming.has(key) || !!(await cache.match(key));
+      };
+      while (from < end && (await there(from))) from++;
+      while (end > from && (await there(end - 1))) end--;
+      if (from === end) continue;
+      for (const p of await readParts(event, cache, image, meta, from * PIECE, Math.min(end * PIECE, meta.size))) await p.bytes;
+    }
+  };
+  await Promise.all(Array.from({ length: 12 }, next));
+}
+
+/** Sends the buffers one after the other; one that fails ends the answer there. */
+function inOrder(buffers) {
+  let i = 0;
+  return new ReadableStream({
+    async pull(c) {
+      if (i === buffers.length) return c.close();
+      const b = await buffers[i++].catch(() => null);
+      if (b) c.enqueue(new Uint8Array(b));
+      else c.error(new TypeError("offline"));
+    },
+  });
 }
 
 async function readImage(event, image, from, last) {
   const cache = await caches.open(IMAGE_CACHE).catch(() => null);
-  if (!cache || from % PIECE) return withIsolationHeaders(await fetch(event.request));
-  let meta = await imageMeta(cache, image).catch(() => null);
-
-  const kept = async () => {
-    const end = Math.min(last + 1, meta.size);
-    const pieces = [];
-    for (let at = from; at < end; at += PIECE) pieces.push(cache.match(pieceKey(image, meta.key, at / PIECE)));
-    return { end, pieces: await Promise.all(pieces) };
-  };
+  let meta = cache && (await imageMeta(cache, image).catch(() => null));
+  let online = true;
 
   // The first piece always asks the server, so a new version of the image is seen.
-  if (meta && from > 0) {
-    const { end, pieces } = await kept();
-    if (pieces.every(Boolean)) return imageResponse(new Blob(await Promise.all(pieces.map((r) => r.blob()))), meta, from, end);
-  }
-
-  const res = await fetch(event.request).catch(() => null);
-  if (!res) {
-    if (!meta) return Response.error();
-    const { end, pieces } = await kept();
-    if (!pieces[0]) return Response.error();
-    // Read-ahead can ask for more than was kept: give what there is, then fail the rest.
-    let i = 0;
-    const body = new ReadableStream({
-      async pull(c) {
-        if (i === pieces.length) return c.close();
-        if (!pieces[i]) return c.error(new TypeError("offline"));
-        c.enqueue(new Uint8Array(await pieces[i++].arrayBuffer()));
-      },
-    });
-    return imageResponse(body, meta, from, end);
-  }
-
-  const total = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(res.headers.get("content-range") || "");
-  const tag = res.headers.get("etag");
-  if (res.status === 206 && total && tag && Number(total[1]) === from) {
-    if (meta?.tag !== tag || meta.size !== Number(total[3])) {
-      if (from > 0) return withIsolationHeaders(res);
-      const size = Number(total[3]);
-      if (await sameImage(cache, image, meta, size, await res.clone().arrayBuffer()).catch(() => false)) {
-        meta = { ...meta, tag };
-        metas.set(image, meta);
-        await cache.put(metaKey(image), new Response(JSON.stringify(meta))).catch(() => {});
-      } else {
-        meta = { tag, size, key: tag };
-        await startVersion(cache, image, meta).catch(() => {});
+  if (from === 0 || !meta) {
+    try {
+      const now = await askVersion(image);
+      if (now && now.key !== meta?.key) {
+        if (cache) await startVersion(cache, image, now).catch(() => {});
+        else metas.set(image, now);
       }
+      if (now) meta = now;
+      else if (meta?.dir) meta = null;
+    } catch {
+      online = false;
     }
-    const copy = res.clone();
-    event.waitUntil(keepPieces(cache, image, meta, copy, from, Number(total[2]) + 1).catch(() => {}));
   }
-  return withIsolationHeaders(res);
+
+  if (online && from === 0 && cache && meta) event.waitUntil(fetchAhead(event, cache, image, meta, meta.start ?? []).catch(() => {}));
+
+  const end = meta ? Math.min(last + 1, meta.size) : last + 1;
+  let pieces = [];
+  if (meta && cache && from % PIECE === 0) {
+    const keys = [];
+    for (let at = from; at < end; at += PIECE) keys.push(pieceKey(image, meta.key, at / PIECE));
+    pieces = await Promise.all(keys.map(async (k) => coming.get(k)?.catch(() => null) ?? (await cache.match(k))?.arrayBuffer() ?? null));
+    // A whole image is checked by its tag, which only the server gives.
+    if ((from > 0 || meta.dir) && pieces.every(Boolean)) return imageResponse(new Blob(pieces), meta, from, end);
+  }
+
+  if (online && meta?.dir) {
+    const parts = await readParts(event, cache, image, meta, from, end);
+    if (await parts[0].bytes.catch(() => null)) {
+      return imageResponse(inOrder(parts.map((p) => p.bytes)), meta, from, end);
+    }
+  } else if (online) {
+    const res = await fetch(event.request).catch(() => null);
+    if (res) {
+      const total = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(res.headers.get("content-range") || "");
+      const tag = res.headers.get("etag");
+      if (cache && res.status === 206 && total && tag && Number(total[1]) === from && from % PIECE === 0) {
+        if (from === 0 && meta?.tag !== tag) {
+          meta = { tag, size: Number(total[3]), key: tag };
+          await startVersion(cache, image, meta).catch(() => {});
+        }
+        const copy = res.clone();
+        if (meta?.tag === tag) event.waitUntil(copy.arrayBuffer().then((b) => keepPieces(cache, image, meta, b, from)).catch(() => {}));
+      }
+      return withIsolationHeaders(res);
+    }
+  }
+
+  if (pieces[0]) {
+    // Read-ahead can ask for more than was kept: give what there is, then fail the rest.
+    return imageResponse(inOrder(pieces), meta, from, end);
+  }
+  for (const c of await self.clients.matchAll()) c.postMessage({ type: "LINUX_PIECE_MISSING" });
+  return Response.error();
 }
 
 const HASHED = new RegExp(`^${BASE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}assets/.+-[\\w-]{8}\\.\\w+$`);

@@ -1,7 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { Desktop } from "./components/Desktop.tsx";
-import { keepApps } from "./core/offline-image.ts";
+import { keepApps, keepTools, onPieceMissed } from "./core/offline-image.ts";
 import { pwaStore } from "./core/pwa-service.ts";
 import { wmStore } from "./wm/wm-store.ts";
 import "./fonts.css";
@@ -47,10 +47,25 @@ if (import.meta.hot) import.meta.hot.dispose(stopCompanion);
 
 if (import.meta.env.DEV) void import("./core/dev-hooks.ts");
 
+onPieceMissed(() =>
+  wmStore.pushToast(
+    "Une partie de Linux manque sur cet appareil",
+    "Certains outils demandent Internet. Une fois connecté, téléchargez tout Linux dans Réglages > Stockage pour travailler sans réseau.",
+    "warn",
+    { label: "Ouvrir", run: () => wmStore.openApp("settings", { tab: "storage" }) },
+  ),
+);
+
 // Once the machine has started, the apps not opened yet come quietly: they
 // open at once afterwards, and without a connection.
-const saveData = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
-if (!saveData) setTimeout(() => void keepApps(false).catch(() => {}), 12_000);
+const link = (navigator as { connection?: { saveData?: boolean; type?: string } }).connection;
+if (!link?.saveData) {
+  setTimeout(() => {
+    void keepApps(false).catch(() => {});
+    // About 130 MB: not on a mobile plan.
+    if (link?.type !== "cellular") keepTools("debian");
+  }, 12_000);
+}
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

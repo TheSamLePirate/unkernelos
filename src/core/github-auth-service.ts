@@ -161,7 +161,7 @@ export const GithubAuthLive = Layer.effect(
 
         // Also check if user already ran `gh auth login` inside persistent /data disk
         const tokenRes = yield* vm
-          .execShell(`export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"; command -v gh >/dev/null 2>&1 && gh auth token 2>/dev/null`)
+          .execShell(`export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"; [ -s "\${GH_CONFIG_DIR:-$HOME/.config/gh}/hosts.yml" ] && gh auth token 2>/dev/null`)
           .pipe(Effect.either);
 
         if (tokenRes._tag === "Right" && tokenRes.right.exitCode === 0) {

@@ -42,6 +42,41 @@ export function missingSpans(have: ReadonlySet<number>, total: number, span = SP
   return out;
 }
 
+/**
+ * On a static host the image is in parts that the service worker puts back
+ * together. Right after an update the page can still be under the former
+ * worker, which knows nothing of them: wait for the new one.
+ */
+export async function imageReady(): Promise<void> {
+  if (!import.meta.env.PROD || !navigator.serviceWorker) return;
+  const until = Date.now() + 15_000;
+  while (Date.now() < until) {
+    const worker = navigator.serviceWorker.controller;
+    if (!worker) return;
+    const knows = await new Promise<boolean>((resolve) => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => resolve(true);
+      setTimeout(() => resolve(false), 700);
+      worker.postMessage({ type: "READS_PARTS" }, [port2]);
+    });
+    if (knows) return;
+  }
+}
+
+let missedAt = 0;
+/** A read has just failed for want of a connection. */
+export const pieceMissed = (): boolean => missedAt > 0 && Date.now() - missedAt < 60_000;
+
+/** Calls back once, the first time Linux needs a part that is not on the device. */
+export function onPieceMissed(tell: () => void): void {
+  navigator.serviceWorker?.addEventListener("message", (e) => {
+    if ((e.data as { type?: string } | null)?.type !== "LINUX_PIECE_MISSING") return;
+    const first = missedAt === 0;
+    missedAt = Date.now();
+    if (first) tell();
+  });
+}
+
 const supported = (): boolean => "caches" in window && !!navigator.serviceWorker?.controller;
 
 async function pieces(url: string): Promise<{ total: number; have: Set<number> } | null> {
@@ -75,6 +110,11 @@ export async function keepApps(all: boolean, signal?: AbortSignal): Promise<void
     if (await caches.match(url)) continue;
     await fetch(url, { signal, priority: "low" }).then((r) => r.arrayBuffer());
   }
+}
+
+/** Has the tools of a first project in Forge fetched: it then starts at once, even without a connection. */
+export function keepTools(distro: string): void {
+  if (import.meta.env.PROD) navigator.serviceWorker?.controller?.postMessage({ type: "KEEP_TOOLS", image: imageUrl(distro) });
 }
 
 /** Downloads what is missing. Stopping keeps what came: the next call goes on from there. */
