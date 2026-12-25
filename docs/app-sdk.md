@@ -91,11 +91,11 @@ La page tourne dans un cadre isolé (`sandbox="allow-scripts allow-forms allow-m
 - `fetch` part sans origine : le site appelé doit l'accepter.
 - Installée avec `html`, elle est gardée dans le navigateur (environ 5 Mo pour tout le bureau). Avec `guestPath`, le fichier est relu à chaque ouverture.
 
-**Elle a pourtant toute l'API** : lancer des commandes Linux, lire des fichiers, publier. N'installez que des mini-apps de confiance.
+**Elle a toute l'API, avec votre accord.** Notifications, fenêtres, couleurs et `browser.storage` marchent sans question. Au premier appel qui lit vos fichiers, lance une commande ou publie, unkernelOS montre la demande et pose une question. Un oui vaut pour **toute l'API** jusqu'au rechargement de la page, ou jusqu'à ce que le code de la mini-app change : n'acceptez que si vous faites confiance à son auteur. Après un refus, `call` rejette ; « Recharger » permet de redemander.
 
 ## Cycle de vie et limites concrètes
 
-Le bridge vérifie la fenêtre émettrice et un identifiant propre au document. Un reload change cet identifiant, invalide les anciennes révisions et annule les requêtes en attente. Les appels expirent après 20 secondes pour une commande applicative, 30 secondes pour un appel OS. **L’action continue après l’expiration** : pour une publication ou une question à la personne, une erreur ne veut pas dire que rien ne s’est passé. Le wildcard de `postMessage` est nécessaire pour le destinataire sandbox à origine opaque ; il est accompagné du contrôle de source et de document.
+Le bridge vérifie la fenêtre émettrice et un identifiant propre au document. Un reload change cet identifiant, invalide les anciennes révisions et annule les requêtes en attente. Une commande applicative expire après 20 secondes, **mais l’action continue** : une erreur ne veut pas dire que rien ne s’est passé. Un appel OS n’expire pas : il attend votre accord ou la fin de l’action. Le wildcard de `postMessage` est nécessaire pour le destinataire sandbox à origine opaque ; il est accompagné du contrôle de source et de document.
 
 Une app qui ne publie pas le contrat reste opaque au niveau de son état interne. Un iframe externe ou un client Wayland n’expose pas automatiquement ses pixels comme un modèle de données. Le bridge n’installe pas automatiquement un environnement Bun/Node/Rust absent de la VM. Pour un backend HTTP déjà lancé dans Linux, `preview.url` fournit son URL de relais ; l’app doit encore implémenter son protocole et ses règles CORS.
 

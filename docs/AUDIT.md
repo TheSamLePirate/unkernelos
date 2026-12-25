@@ -1,27 +1,26 @@
 # Audit du 25 décembre 2026
 
-État du code au commit `0ccc897`. Ce document recense les défauts, les risques et les lenteurs, avec leur correction. **Rien de ce qui suit n'est corrigé** : c'est une liste de travail.
+Ce document recense les défauts, les risques et les lenteurs, avec leur correction. Les trois défauts critiques sont [corrigés](#corrigé-depuis) ; **le reste est une liste de travail**. Les numéros de ligne sont ceux du commit `0ccc897`.
 
 ## En bref
 
-unkernelOS est solide sur son parcours principal (démarrer, créer, publier avec Forge, reprendre hors connexion) et léger au repos. Ses faiblesses sont ailleurs : **des pertes de fichiers silencieuses** dans les fonctions voisines, et des messages qui annoncent une réussite sans l'avoir vérifiée.
+unkernelOS est solide sur son parcours principal (démarrer, créer, publier avec Forge, reprendre hors connexion) et léger au repos. Ses faiblesses sont ailleurs : **du travail qui peut se perdre** dans les fonctions voisines, et des messages qui annoncent une réussite sans l'avoir vérifiée.
 
-| Gravité | Nombre | Sens |
-|---|---|---|
-| Critique | 3 | détruit des fichiers ou un dépôt sans prévenir |
-| Élevée | 19 | perd du travail, ou une fonction annoncée ne marche pas |
-| Moyenne | 63 | gêne réelle, contournable |
-| Faible | 46 | détail, confort, propreté du code |
+| Gravité | Relevés | Restants | Sens |
+|---|---|---|---|
+| Critique | 3 | 0 | détruit des fichiers ou un dépôt sans prévenir |
+| Élevée | 19 | 18 | perd du travail, ou une fonction annoncée ne marche pas |
+| Moyenne | 63 | 60 | gêne réelle, contournable |
+| Faible | 46 | 46 | détail, confort, propreté du code |
 
-**Dix-huit points de sécurité** sont traités à part et ne sont pas publiés tant qu'ils ne sont pas corrigés. Les protections réelles et leurs limites sont décrites dans [Confidentialité](confidentialite.md).
+**La sécurité** est traitée à part. Les failles les plus graves sont corrigées, sauf une qui demande [un domaine à part](deployer.md#un-domaine-à-part). Les protections réelles et leurs limites sont décrites dans [Confidentialité](confidentialite.md).
 
 ### Par quoi commencer
 
-1. **C1, C2, C3** : quelques lignes chacun, et ils effacent des données.
-2. **E11 et E12** : une seule fonction de fermeture, et des messages de réussite qui disent vrai.
-3. **E4, E5, E17** : trois fonctions livrées qui ne marchent pas ; corrections courtes.
-4. **E15** : une valeur invalide ne doit plus effacer les réglages.
-5. **Un contrôle sur les pull requests** ([Construction](#construction-et-tests)), pour ne plus découvrir les erreurs au déploiement.
+1. **E11 et E12** : une seule fonction de fermeture, et des messages de réussite qui disent vrai.
+2. **E4, E5, E17** : trois fonctions livrées qui ne marchent pas ; corrections courtes.
+3. **E15** : une valeur invalide ne doit plus effacer les réglages.
+4. **Un contrôle sur les pull requests** ([Construction](#construction-et-tests)), pour ne plus découvrir les erreurs au déploiement.
 
 ## Méthode
 
@@ -53,33 +52,19 @@ Ces chiffres ont fait **baisser** la gravité de plusieurs lenteurs repérées �
 
 ---
 
-## Critique
+## Corrigé depuis
 
-### <a id="c1"></a>C1. Dans un dossier relié à l'ordinateur, Git efface les fichiers voisins
+| | Défaut | Ce qui se passe maintenant |
+|---|---|---|
+| <a id="c1"></a>**C1**, critique | Dans un dossier relié à l'ordinateur, `rmdir` effaçait tout le contenu ; Git s'en sert sans le montrer. | `rmdir` refuse un dossier non vide, comme sous Linux. |
+| <a id="c2"></a>**C2**, critique | « Mettre en ligne » de l'app Git remplaçait l'historique d'un dépôt GitHub du même nom. | L'envoi n'est jamais forcé, et ne se fait que vers le dépôt du projet. |
+| <a id="c3"></a>**C3**, critique | « Nouveau fichier », coller, envoyer ou enregistrer sous un nom déjà pris remplaçait le fichier en silence. | L'app refuse, ou demande « Remplacer ? ». |
+| <a id="e10"></a>**E10**, élevée | L'app Git publiait sans chercher de clés, et proposait de publier tout `~/workspace`. | Elle cherche les clés et les `.env`, historique compris, et refuse le dossier commun. |
+| Moyenne | Changer seulement la casse d'un nom dans un dossier relié pouvait supprimer le fichier. | Le fichier est renommé, ou le changement est refusé. |
+| Moyenne | Un appel de mini-app échouait à 30 secondes alors que l'action continuait. | Il attend la réponse. |
+| Moyenne | Pas de fichier de licence. | [MIT](../LICENSE). |
 
-**Où** : `src/core/host-mount.ts:236`. **Preuve** : reproduit.
-
-`rmdir` doit refuser un dossier non vide. Ici, il efface tout son contenu (`removeEntry(name, { recursive: dir })`). Or Git appelle `rmdir` sur les dossiers qu'il croit vides.
-
-Essai dans la machine : un dossier contient `suivi.txt` et `non-suivi.txt`. `git rm d/suivi.txt` supprime **les deux, et le dossier**, sur le vrai disque de l'ordinateur. `git switch` et `git stash` appellent la même fonction.
-
-**Correction** : `recursive: false`, et traduire l'erreur du navigateur en `ENOTEMPTY`. Ajouter un test avec un dossier non vide.
-
-### <a id="c2"></a>C2. L'app Git remplace un dépôt GitHub qui porte le même nom
-
-**Où** : `src/core/git-service.ts:606-627`. **Preuve** : reproduit avec git.
-
-« Mettre en ligne » réutilise sans question un dépôt existant du même nom. Si l'envoi est refusé, le script récupère la branche distante, puis force : `--force-with-lease` compare alors à la valeur qu'il vient de lire, et ne protège plus rien. Un dossier `blog` tout neuf remplace l'historique du vrai dépôt `blog`. `github.deployPages` et `osctl deploy-pages` font de même.
-
-**Correction** : supprimer l'envoi forcé, et faire passer l'app Git par `Publisher` de Forge, qui a déjà ces protections.
-
-### <a id="c3"></a>C3. « Nouveau fichier » vide un fichier existant
-
-**Où** : `FileExplorerApp.tsx:414`, `CodeIdeApp.tsx:679`. **Preuve** : code.
-
-Aucun test d'existence. Dans Fichiers, les fichiers cachés ne sont pas montrés : créer `.env` alors qu'il existe le vide, sans message ni corbeille. Renommer, copier, déplacer et « Envoyer des fichiers » remplacent de même (`fs-service.ts:209`, `FileExplorerApp.tsx:523`).
-
-**Correction** : refuser dans `fs-service` (création exclusive, `mv -n`, `cp -n`), et proposer « Remplacer ? » dans les apps.
+C1, C2, C3 et E10 ont leurs tests (`test/host-fs`, `fs-scripts`, `git-pages`) et ont été essayés dans l'application, C2 et E10 avec un vrai compte GitHub.
 
 ---
 
@@ -98,7 +83,7 @@ Aucun test d'existence. Dans Fichiers, les fichiers cachés ne sont pas montrés
 | <a id="e9"></a>**E9** | **Pas de versions pour un projet sans dépôt Git** (modèles du Catalogue, dossiers faits à la main), sous le texte « Une version est gardée après chaque demande ». | `forge/guest-scripts.ts:45` | code | Créer le dépôt avant la première demande. |
 | <a id="e10"></a>**E10** | **L'app Git publie sans chercher de clés**, dans un dépôt public par défaut. Ouverte sur `~/workspace`, elle propose de publier **tous** les projets. | `git-service.ts:543`, `GitApp.tsx:58` | code | Même correction que C2. |
 | <a id="e11"></a>**E11** | **Du travail non enregistré se perd sans question** : fermeture par le menu du dock ou en bureau classique, onglet non affiché de l'Éditeur, autre fichier ouvert dans Fichiers, fermeture de la page. | `ContextMenu.tsx:46`, `WindowFrame.tsx:100`, `CodeIdeApp.tsx:407`, `FileExplorerApp.tsx:345` | code | Une seule fonction de fermeture dans `wm-store`, `dirty` calculé sur tous les onglets, `beforeunload`. |
-| <a id="e12"></a>**E12** | **Des réussites annoncées à tort** : « Tout est enregistré » et « Fichiers ajoutés » s'affichent même si l'écriture a échoué ; l'onglet passe alors pour propre. | `CodeIdeApp.tsx:475`, `FileExplorerApp.tsx:523` | code | Compter les réussites, nommer les échecs. |
+| <a id="e12"></a>**E12** | **Une réussite annoncée à tort** : « Tout est enregistré » s'affiche même si l'écriture a échoué ; l'onglet passe alors pour propre. | `CodeIdeApp.tsx:475` | code | Compter les réussites, nommer les échecs. |
 | <a id="e13"></a>**E13** | **Fichiers peut écrire le texte d'un fichier dans un autre** : la cible change avant la fin de la lecture. Un message « Fichier illisible » ou un fichier binaire peut aussi être enregistré à la place du vrai contenu. | `FileExplorerApp.tsx:345`, `:375` | code ; course à confirmer | Verrouiller pendant la lecture, ignorer une réponse périmée, refuser le binaire. |
 | <a id="e14"></a>**E14** | **Une automatisation à intervalle se relance toutes les 5 secondes** tant que la première n'est pas finie : 36 fois pour une tâche de 3 minutes. | `workflows-store.ts:116` | reproduit par simulation | Retenir les automatisations en cours. |
 | <a id="e15"></a>**E15** | **Une valeur invalide envoyée par un agent efface tous les réglages** au rechargement suivant. | `agent-os-api.ts:2228`, `settings.ts:93` | reproduit | Valider avant d'écrire ; au chargement, n'écarter que le champ fautif. |
@@ -119,7 +104,6 @@ Aucun test d'existence. Dans Fichiers, les fichiers cachés ne sont pas montrés
 | Un navigateur trop ancien reçoit « Un nouvel essai suffit le plus souvent » ; la vraie raison est en anglais et repliée. | `vm-service.ts:781`, `BootOverlay.tsx:60` | Un écran à part, avec les navigateurs qui conviennent. |
 | Une nouvelle image Linux efface la copie hors connexion complète, et casse les onglets restés ouverts. Elle change souvent sans raison : outils pris en « dernière version », `bun.lock` dans la clé du cache. | `sw.js:174`, `deploy-pages.yml:51` | Prévenir avant d'effacer ; fixer les versions ; ne mettre qu'unkernel dans la clé. |
 | Après un redémarrage de Linux, un dossier relié semble encore l'être : ce qu'on y écrit reste dans Linux. | `host-mount.ts:350` | Vider la liste, proposer de relier à nouveau. |
-| `mv readme.md README.md` dans un dossier relié peut supprimer le fichier (disque qui ignore la casse). À confirmer. | `host-mount.ts:242` | `move()`, ou un nom intermédiaire. |
 | Le réglage de flou, et celui des profils, sont sans effet : le thème impose 28 px. | `mod-store.ts:2870` | Une seule source pour le flou. |
 | Des fenêtres Linux vides restent après un redémarrage ; une nouvelle app peut y rester noire (à confirmer). | `wayland-host.ts:440` | Les fermer quand la machine change. |
 | 134 Mo téléchargés sans demander, 12 s après l'ouverture, y compris en 4G sur iPhone. | `main.tsx:61` | Attendre que Linux tourne ; sur téléphone, attendre Forge. |
@@ -190,7 +174,6 @@ Aucun test d'existence. Dans Fichiers, les fichiers cachés ne sont pas montrés
 | N'importe quel fichier JSON est accepté comme apparence. | `mod-store.ts:3224` | Vérifier `schema` et les types. |
 | Le guide livré aux agents cite 13 bureaux et des thèmes qui n'existent pas ; `theme.set` répond « ok » sans rien faire. | `builtin-agent-skills.ts:13`, `agent-os-api.ts:2190` | Produire ces listes depuis le code ; refuser l'inconnu. |
 | `mod.install` répond « installé » sans rien installer pour cinq types sur six. | `agent-os-api.ts:2561` | Se limiter au CSS, et le dire. |
-| Mini-app : un appel long échoue à 30 s alors que l'action continue ; on recommence une publication en cours. | `app-sdk.ts:88` | Pas de délai pour ces méthodes. |
 | Un serveur ajouté par un agent peut effacer la liste affichée, ou l'inverse. | `agent-os-api.ts:2354` | Un état partagé. |
 | `osctl call` sans JSON peut attendre sans fin. À confirmer. | `agent-os-api.ts:3215` | Ne lire l'entrée qu'avec `-`. |
 | La sortie d'une automatisation est gardée sans limite et peut remplir le stockage du bureau. | `workflows-store.ts:216` | Garder les 20 derniers Kio. |
@@ -200,9 +183,8 @@ Aucun test d'existence. Dans Fichiers, les fichiers cachés ne sont pas montrés
 | Défaut | Où | Correction |
 |---|---|---|
 | Rien n'est vérifié sur une pull request ; une erreur se découvre après la fusion et bloque les déploiements suivants. | `deploy-pages.yml:3` | Un workflow `pull_request` : types, tests, construction. |
-| Aucun test pour les parties qui perdent des données : `fs-service`, `host-mount`, Éditeur, Fichiers, `git-service`, automatisations. | `test/` | Commencer par `fs-service` et `host-mount`. |
+| Aucun test pour l'Éditeur, Fichiers, les automatisations, et presque aucun pour `git-service`. | `test/` | Commencer par l'enregistrement dans l'Éditeur. |
 | Le site est à 6 Mo de la limite annoncée par GitHub ; l'image grossit avec chaque nouvelle version des outils. | `build-debian-dev.sh` | Sortir T3 Code (170 Mo, hors service) ou le démineur de paquets ; fixer les versions. |
-| **Pas de fichier de licence** : sans lui, personne n'a le droit de réutiliser le code. | racine | Choisir une licence. |
 
 ---
 
@@ -274,8 +256,8 @@ Aucun test d'existence. Dans Fichiers, les fichiers cachés ne sont pas montrés
 
 ### Propreté du code
 
-- **Deux chemins de publication**, l'un protégé et testé (Forge), l'autre non (app Git) : C2 et E10 viennent de là.
-- **L'API est décrite à quatre endroits** (schéma, permissions, noms, `switch`) sans rien pour vérifier leur accord. Sortir le schéma dans un fichier sans import simplifierait aussi `gen-api-docs.ts`.
+- **Deux chemins de publication** (Forge et l'app Git), avec leurs propres protections : C2 et E10 venaient de là. Les réunir.
+- **L'API est décrite à quatre endroits** (schéma, permissions, noms, `switch`). Un test vérifie les permissions, rien ne vérifie le reste. Sortir le schéma dans un fichier sans import simplifierait aussi `gen-api-docs.ts`.
 - En double : l'installation de T3 Code, la lecture par plages des deux serveurs, trois tables d'icônes, `sq()` dans 15 fichiers.
 - Sans usage : `PreviewError`, `SettingsError`, `horizonDrawerId`, `T3CodeStore.setPort`, le pont X11, `--vvh`, et 67 exports qui n'ont pas besoin de l'être (`knip`).
 - `agent-os-api.ts` (3 519 lignes) et `mod-store.ts` (3 282) gagneraient à être découpés.

@@ -22,7 +22,7 @@ Pour ajouter des programmes Linux comme Firefox ou GIMP, voir [Linux](linux.md#a
 - Un clic ouvre : images et texte sur place, sons dans Musique, vidéos et PDF dans Médias, carnets dans le Carnet.
 - « Ajouter » envoie des fichiers de votre ordinateur, crée fichier ou dossier, ou relie un dossier de l'ordinateur (Chrome et Edge). Lisez d'abord [l'avertissement sur les dossiers partagés](linux.md#un-dossier-de-votre-ordinateur).
 - F2 renomme, Suppr supprime après une question. Il n'y a **pas de corbeille**.
-- Une copie d'un fichier ou d'un nouveau nom **remplace sans prévenir** celui qui porte déjà ce nom ([défaut C3](AUDIT.md#c3)).
+- Si un nom est déjà pris, l'app refuse ou demande « Remplacer ? ». Un fichier caché, comme `.env`, compte aussi.
 
 **Notes** (`notes`) : des fichiers Markdown dans `~/notes`, enregistrés tout seuls une seconde après la frappe. Aperçu à côté, cases à cocher cliquables. La recherche porte sur les titres.
 
@@ -49,7 +49,7 @@ Pour ajouter des programmes Linux comme Firefox ou GIMP, voir [Linux](linux.md#a
 - **Aucun enregistrement automatique.** Un point « ● » marque ce qui n'est pas enregistré.
 - « Lancer ce fichier » lance la version enregistrée.
 
-**Git** (`git`) : versions, branches, envoi et réception avec GitHub. **N'utilisez pas son bouton « Mettre en ligne »** : il peut [remplacer un dépôt existant du même nom](AUDIT.md#c2) et ne cherche pas les clés. Publiez avec Forge.
+**Git** (`git`) : versions, branches, envoi et réception avec GitHub. « Mettre en ligne » envoie le projet vers son propre dépôt, sans jamais réécrire son historique, et s'arrête si une clé ou un `.env` s'y trouve. Pour une app créée avec Forge, publiez avec Forge.
 
 **Serveurs** (`services`) : lance vos commandes et montre leur journal. Un serveur ne redémarre pas seul après un redémarrage de Linux.
 

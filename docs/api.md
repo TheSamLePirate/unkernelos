@@ -30,7 +30,7 @@ osctl schema | jq '.[].method'               # tout ce qui existe
 
 **Dans un script** : `osctl confirm` se termine avec le code 0 même si la réponse est non ; lisez `confirmed` dans le JSON. Donnez toujours le JSON en argument (`'{}'` s'il est vide) : sans lui, `osctl call` attend l'entrée standard et peut ne jamais finir.
 
-> `osctl deploy-pages` et `github.deployPages` suivent la même voie que l'app Git : ils peuvent [remplacer un dépôt du même nom](AUDIT.md#c2). Utilisez Forge.
+> `osctl deploy-pages` et `github.deployPages` suivent la même voie que l'app Git. Ils s'arrêtent si le dépôt GitHub de ce nom n'est pas celui du projet, ou si une clé se trouve dans les fichiers.
 
 ## Depuis un agent : MCP
 
@@ -94,13 +94,13 @@ La personne décide dans le tiroir de chaque fenêtre. Elle peut couper l'accès
 | Réglage | Effet |
 |---|---|
 | Tout permettre (au départ) | aucun contrôle |
-| Demander pour l'essentiel | une question avant les 14 méthodes marquées « accord » dans la [référence](api-reference.md) |
-| Lecture seule | seules les 27 méthodes marquées « lecture » passent |
+| Demander pour l'essentiel | une question avant toute méthode marquée « accord » dans la [référence](api-reference.md) : lancer, installer, effacer, publier. La demande est montrée en entier |
+| Lecture seule | seules les méthodes marquées « lecture » passent |
 
-Ce filtre concerne `osctl`, MCP et le Companion. Il ne s'applique ni aux mini-apps, ni aux scripts de personnalisation, ni à ce qu'un agent fait dans Linux avec son propre terminal. C'est un garde-fou contre les erreurs, pas une défense contre un programme hostile.
+Ce filtre concerne `osctl`, MCP, le Companion et les mini-apps. Une **mini-app** demande en plus votre accord, une fois, avant de lire vos fichiers ou d'agir, même avec « Tout permettre » ; la réponse vaut jusqu'au rechargement de la page. Il ne s'applique ni aux scripts de personnalisation, ni à ce qu'un agent fait dans Linux avec son propre terminal. C'est un garde-fou contre les erreurs, pas une défense contre un programme hostile.
 
 Le « Journal » garde les 100 derniers appels, jusqu'au rechargement.
 
 ## Ajouter une méthode
 
-Dans `src/core/agent-os-api.ts` : une entrée de `AGENT_OS_SCHEMA`, un `case` de `dispatchOsAction`, et son classement dans `READ_ONLY_METHODS` ou `SENSITIVE_METHODS`. Puis son nom en français dans `src/components/apps/shared/agent-actions.ts`, et `bun run docs:api`.
+Dans `src/core/agent-os-api.ts` : une entrée de `AGENT_OS_SCHEMA`, un `case` de `dispatchOsAction`. Sans classement, elle demande un accord ; si elle ne fait que lire, ou ne peut rien abîmer, ajoutez-la à `READ_METHODS` ou `HARMLESS_METHODS` dans `src/core/agent-permissions.ts`. Puis son nom en français dans `src/components/apps/shared/agent-actions.ts`, et `bun run docs:api`.

@@ -50,4 +50,8 @@ Au premier lancement local, Linux démarre sur une Debian **nue**, sans Claude, 
 | tout faire tourner depuis un Mac, sans relais public | [Companion macOS](companion/README.md) |
 | connaître les défauts recensés | [Audit](docs/AUDIT.md) |
 
+## Licence
+
+[MIT](LICENSE). L'image Linux et le [Companion](companion/THIRD_PARTY.md) contiennent des logiciels tiers, chacun sous sa propre licence.
+
 Construit avec [unkernel](https://github.com/pithings/unkernel) (Linux en WebAssembly), React 19, Effect, Tailwind CSS 4, Three.js et Bun.

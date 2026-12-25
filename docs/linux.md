@@ -73,7 +73,7 @@ Restaurer remplace tout le disque. Pour changer d'ordinateur ou de navigateur, s
 
 Avec Chrome ou Edge, « Fichiers → Ajouter → Relier un dossier de cet ordinateur » le fait apparaître dans `/mnt/host/`.
 
-> **N'y mettez que des fichiers dont vous avez une copie.** Dans un dossier relié, supprimer un dossier avec `rmdir` efface aussi tout son contenu, au lieu de refuser. Git le fait sans le montrer : retirer un fichier suivi peut effacer **les fichiers voisins, sur votre vrai disque** ([défaut C1](AUDIT.md#c1), confirmé). Mettre Linux en veille avec un dossier relié perd aussi les programmes ouverts ([défaut E1](AUDIT.md#e1)).
+> **Ce sont vos vrais fichiers.** Ce que Linux ou un agent y efface est effacé sur votre ordinateur, sans corbeille. Mettre Linux en veille avec un dossier relié perd aussi les programmes ouverts ([défaut E1](AUDIT.md#e1)).
 
 ## Veille et reprise
 

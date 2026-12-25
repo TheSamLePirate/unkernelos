@@ -21,7 +21,7 @@ Seul « Application » a besoin d'Internet à la création, pour télécharger R
 
 **Depuis GitHub.** « Importer de GitHub » : cherchez parmi vos dépôts ou collez une adresse. Pour un dépôt qui n'est pas à vous, Forge demande votre accord avant de lancer l'app : son code tournera dans la machine où se trouvent vos clés.
 
-> **Attention.** Cette question ne protège que l'aperçu et la publication. L'IA, elle, peut travailler tout de suite dans le dossier, et suivre des instructions que son auteur y aurait laissées. N'importez que des dépôts de confiance.
+> **Attention.** Tant que vous n'avez pas répondu, ni l'aperçu, ni l'IA, ni la publication ne touchent au projet. Après « Je lui fais confiance », l'IA y travaille librement et peut suivre des instructions que son auteur y aurait laissées. Cela vaut aussi pour un dépôt cloné depuis le terminal.
 
 Forge montre tous les dossiers de `~/workspace`, y compris ceux créés dans un terminal ou depuis le Catalogue.
 

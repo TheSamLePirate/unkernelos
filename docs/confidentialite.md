@@ -33,13 +33,15 @@
 | Un autre site web qui voudrait lire vos données | Oui, sauf s'il est à la même adresse (ci-dessus) |
 | Une app que vous prévisualisez et qui ferait une erreur | Oui, ses données locales sont séparées |
 | Une app **malveillante** que vous lancez dans l'aperçu | **Non** : elle est à la même adresse que le bureau |
-| Un dépôt GitHub inconnu ouvert avec l'agent | **Non** |
-| Une mini-app, une extension ou un fichier d'apparence venus d'ailleurs | **Non** : traitez-les comme des programmes |
+| Un dépôt GitHub inconnu ouvert dans Forge | Jusqu'à « Je lui fais confiance ». Ensuite, **non** |
+| Une mini-app venue d'ailleurs | Jusqu'à votre accord. Ensuite, **non** |
+| Un fichier d'apparence venu d'ailleurs | Ses programmes arrivent éteints. Allumés, **non** |
+| Une extension CSS venue d'ailleurs | Elle ne lit pas vos clés, mais peut contacter un site |
 | Quelqu'un qui utilise le même profil de navigateur | **Non** |
 
 **La règle** : n'ouvrez, n'importez et ne lancez que ce qui vient de quelqu'un de confiance.
 
-« Pont des agents → Accès des agents » limite ce que les agents peuvent faire du **bureau**. Cela ne limite ni les mini-apps, ni ce qu'un agent fait déjà dans Linux avec son terminal. Ne comptez pas dessus contre un programme hostile.
+« Pont des agents → Accès des agents » limite ce que les agents et les mini-apps peuvent faire du **bureau**. Cela ne limite pas ce qu'un agent fait déjà dans Linux avec son terminal. Ne comptez pas dessus contre un programme hostile.
 
 ## Ce que voit le réseau
 

@@ -9,5 +9,5 @@ rune-apps/*/target/
 public/rune-apps/
 companion/target/
 
-# Security findings that are not fixed yet: never publish them.
+# Private working notes.
 docs/AUDIT-SECURITE.md

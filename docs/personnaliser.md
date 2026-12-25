@@ -33,7 +33,7 @@ En 3D : Z Q S D ou les flèches pour bouger, Espace et C pour monter et descendr
 
 « Autres actions → Enregistrer dans un fichier » crée un `.json` qui contient tout, **y compris le code de vos données en direct**. Retirez-en les clés d'API avant de le partager.
 
-> **N'ouvrez que des fichiers d'apparence de confiance.** Un tel fichier peut contenir des programmes, qui s'exécutent dès l'import avec accès à vos comptes.
+> **Un fichier d'apparence peut contenir des programmes.** Ils arrivent **éteints**, et un message dit combien. Allumés, ils ont accès à vos comptes : lisez leur code dans « Données en direct » avant.
 
 ## Avec du code
 
@@ -104,7 +104,7 @@ Emplacements d'un affichage : `wallpaper`, `desktop`, `overlay`, `topbar`, `dock
 | Script, source `js`, liaison, affichage HTML ou canevas | **tout** : le bureau, vos clés, Linux |
 | Source `shell`, `python`, `bun`, `node` | Linux et ses clés |
 | Extension CSS | l'apparence ; peut appeler une adresse extérieure |
-| Mini-app | isolée, mais toute l'[API](api.md) |
+| Mini-app | isolée ; l'[API](api.md#permissions) après votre accord |
 | Widget, fond animé | rien |
 
 ## Depuis un agent

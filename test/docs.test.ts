@@ -4,7 +4,7 @@ import { dirname, join, normalize } from "node:path";
 import { apiReference } from "../scripts/gen-api-docs.ts";
 
 const PAGES = ["README.md", "companion/README.md", ...new Bun.Glob("docs/*.md").scanSync(".")]
-  // Kept out of git until its findings are fixed.
+  // A private page, kept out of git.
   .filter((p) => p !== "docs/AUDIT-SECURITE.md");
 const text = (page: string) => readFileSync(page, "utf8");
 const prose = (page: string) => text(page).replace(/^```[\s\S]*?^```/gm, "");

@@ -120,7 +120,7 @@ Utilisez les composants de `src/components/apps/shared/` (barres, onglets, menus
 bun run typecheck && bun run test
 ```
 
-`test/` couvre la logique : disposition des fenêtres, réglages, Forge et sa publication (contre de vrais dépôts Git et un faux GitHub), service worker, catalogue, preuves, documentation. **N'ont aucun test** : l'Éditeur, Fichiers, `fs-service`, Notes, le Carnet, les automatisations, `git-service` et T3 Code.
+`test/` couvre la logique : disposition des fenêtres, réglages, Forge et sa publication (contre de vrais dépôts Git et un faux GitHub), service worker, catalogue, preuves, documentation. Les permissions, les dossiers reliés, les copies de fichiers et la mise en ligne de l'app Git en ont aussi. **N'ont aucun test** : l'Éditeur, Fichiers, Notes, le Carnet, les automatisations et T3 Code.
 
 Les parcours dans un vrai navigateur demandent `bun run dev` et un Chrome à part :
 
