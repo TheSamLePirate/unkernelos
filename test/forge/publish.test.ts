@@ -129,6 +129,21 @@ describe("publier", () => {
     expect((await publish({ message: "encore" })).live).toBe(true);
   });
 
+  test("reconnaît son propre site depuis un autre navigateur", async () => {
+    await publish();
+    const other = await mkdtemp(join(tmpdir(), "forge-"));
+    await $`git clone -q -b main ${hub.repos.get("octo/demo")!.dir} ${other}`.quiet();
+    await $`git -C ${other} remote set-url origin https://github.com/octo/demo.git`.quiet();
+    await Bun.write(join(other, "b.html"), "b");
+    expect((await publish({ dir: other, message: "Depuis le téléphone" })).live).toBe(true);
+    expect(await remote("show", "gh-pages:b.html")).toBe("b");
+
+    // The first browser is now behind: its older site must not go over the new one.
+    await Bun.write(join(dir, "c.html"), "c");
+    await expect(publish({ message: "Depuis l'ordinateur" })).rejects.toMatchObject({ reason: "diverged" });
+    expect(await remote("show", "gh-pages:b.html")).toBe("b");
+  });
+
   test("n'envoie pas .env", async () => {
     await Bun.write(join(dir, ".env"), "A=1");
     await publish();

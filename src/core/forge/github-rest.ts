@@ -128,6 +128,9 @@ export class GithubRest {
   createTree(full: string, tree: readonly TreeEntry[], baseTree?: string) {
     return this.call<{ sha: string }>("POST", `/repos/${full}/git/trees`, { tree, ...(baseTree ? { base_tree: baseTree } : {}) });
   }
+  commit(full: string, sha: string) {
+    return this.optional(this.call<{ message: string }>("GET", `/repos/${full}/git/commits/${sha}`));
+  }
   createCommit(full: string, commit: { message: string; tree: string; parents: readonly string[]; author?: GitIdentity; committer?: GitIdentity }) {
     return this.call<{ sha: string }>("POST", `/repos/${full}/git/commits`, commit);
   }
