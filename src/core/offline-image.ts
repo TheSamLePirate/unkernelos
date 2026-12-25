@@ -47,9 +47,9 @@ const supported = (): boolean => "caches" in window && !!navigator.serviceWorker
 async function pieces(url: string): Promise<{ total: number; have: Set<number> } | null> {
   if (!supported()) return null;
   const cache = await caches.open(CACHE);
-  const meta = (await cache.match(`${url}?meta`).then((r) => r?.json())) as { tag: string; size: number } | undefined;
+  const meta = (await cache.match(`${url}?meta`).then((r) => r?.json())) as { key: string; size: number } | undefined;
   if (!meta) return null;
-  const prefix = `${url}?v=${encodeURIComponent(meta.tag)}&piece=`;
+  const prefix = `${url}?v=${encodeURIComponent(meta.key)}&piece=`;
   const have = new Set<number>();
   for (const k of await cache.keys()) if (k.url.startsWith(prefix)) have.add(Number(k.url.slice(prefix.length)));
   return { total: meta.size, have };

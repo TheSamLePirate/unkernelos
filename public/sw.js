@@ -148,7 +148,7 @@ const PIECE = 262144;
 const ROOM = 1.5e9;
 
 const metaKey = (image) => `${image}?meta`;
-const pieceKey = (image, tag, i) => `${image}?v=${encodeURIComponent(tag)}&piece=${i}`;
+const pieceKey = (image, key, i) => `${image}?v=${encodeURIComponent(key)}&piece=${i}`;
 
 /** Version of the kept pieces, by image. Lost with the worker, then read again. */
 const metas = new Map();
@@ -156,6 +156,25 @@ const metas = new Map();
 async function imageMeta(cache, image) {
   if (!metas.has(image)) metas.set(image, (await cache.match(metaKey(image)).then((r) => r?.json())) ?? null);
   return metas.get(image);
+}
+
+/**
+ * A new deployment gives every file a new tag, often around the same image.
+ * Same size, same first piece (it holds the image's identifier) and same last
+ * piece: the pieces kept are still good.
+ */
+async function sameImage(cache, image, meta, size, first) {
+  if (!meta || meta.size !== size) return false;
+  const same = async (i, bytes) => {
+    const old = await cache.match(pieceKey(image, meta.key, i)).then((r) => r?.arrayBuffer());
+    if (!old || old.byteLength !== bytes.byteLength) return false;
+    const a = new Uint8Array(old);
+    return new Uint8Array(bytes).every((v, k) => v === a[k]);
+  };
+  if (!(await same(0, first))) return false;
+  const i = Math.floor((size - 1) / PIECE);
+  const res = await fetch(image, { headers: { range: `bytes=${i * PIECE}-${size - 1}` }, cache: "no-store" });
+  return res.status === 206 && (await same(i, await res.arrayBuffer()));
 }
 
 /** A new version of the image: the old pieces are of no use. */
@@ -194,8 +213,8 @@ async function keepPieces(cache, image, meta, res, from, end) {
   for (let at = from; at < end; at += PIECE) {
     const to = Math.min(at + PIECE, end);
     if (to - at < PIECE && to !== meta.size) return;
-    if (metas.get(image)?.tag !== meta.tag) return;
-    await cache.put(pieceKey(image, meta.tag, at / PIECE), new Response(bytes.slice(at - from, to - from)));
+    if (metas.get(image)?.key !== meta.key) return;
+    await cache.put(pieceKey(image, meta.key, at / PIECE), new Response(bytes.slice(at - from, to - from)));
   }
 }
 
@@ -207,7 +226,7 @@ async function readImage(event, image, from, last) {
   const kept = async () => {
     const end = Math.min(last + 1, meta.size);
     const pieces = [];
-    for (let at = from; at < end; at += PIECE) pieces.push(cache.match(pieceKey(image, meta.tag, at / PIECE)));
+    for (let at = from; at < end; at += PIECE) pieces.push(cache.match(pieceKey(image, meta.key, at / PIECE)));
     return { end, pieces: await Promise.all(pieces) };
   };
 
@@ -239,8 +258,15 @@ async function readImage(event, image, from, last) {
   if (res.status === 206 && total && tag && Number(total[1]) === from) {
     if (meta?.tag !== tag || meta.size !== Number(total[3])) {
       if (from > 0) return withIsolationHeaders(res);
-      meta = { tag, size: Number(total[3]) };
-      await startVersion(cache, image, meta).catch(() => {});
+      const size = Number(total[3]);
+      if (await sameImage(cache, image, meta, size, await res.clone().arrayBuffer()).catch(() => false)) {
+        meta = { ...meta, tag };
+        metas.set(image, meta);
+        await cache.put(metaKey(image), new Response(JSON.stringify(meta))).catch(() => {});
+      } else {
+        meta = { tag, size, key: tag };
+        await startVersion(cache, image, meta).catch(() => {});
+      }
     }
     const copy = res.clone();
     event.waitUntil(keepPieces(cache, image, meta, copy, from, Number(total[2]) + 1).catch(() => {}));

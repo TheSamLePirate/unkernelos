@@ -22,7 +22,7 @@ You need a Claude account (or a key for Anthropic, OpenAI, Gemini or OpenRouter 
 - **Devices**: sound out and in, camera, and USB, serial and Bluetooth devices where the browser offers them. The browser asks you before Linux gets the microphone, the camera or a device.
 - **Network**: direct `fetch` for sites that allow it, a Wisp proxy for the rest, and optional Tailscale. See [Network and privacy](#network-and-privacy).
 - **Debian 13 and Alpine 3.24**, read on demand over HTTP ranges, with `git`, `gh`, `python3` (numpy, matplotlib), `node`, `bun`, `rustc`/`cargo`, `gcc`, `ocaml`, `microML`, `sqlite3`, Claude Code, Pi and T3 Code already there.
-- **Works offline**: the parts of Linux already used stay on the device, so it starts again without a connection. Réglages > Stockage downloads the rest (about 1 GB). A new version of the site changes the image, and the copy fills again.
+- **Works offline**: the parts of Linux already used stay on the device, so it starts again without a connection. Réglages > Stockage downloads the rest (about 1 GB). The copy is downloaded again only when the image itself changes.
 - **3D Spatial WebGPU Desktop (Three.js TSL)**:
   - Real interactive double-sided OS windows, Super Dock, Taskbar & Global Menu floating in 3D space.
   - 6 cinematic 3D worlds (Ocean Sunset, Alpine Fjord, NASA 4K Earth Orbit with Volumetric Rayleigh+Mie Atmosphere, Jupiter Orbit, Lunar Horizon & Earthrise, Aurora Borealis) + sharp 4K Poly Haven HDRIs + ZQSD/Arrows/Mouse/Trackpad/Touch controls + 5 spatial layouts (`curved-cockpit`, `spatial-grid`, `compiz-cube`, `studio-desk`, `gallery-ring`).
