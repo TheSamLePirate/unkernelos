@@ -86,6 +86,7 @@ const INDEX: readonly { readonly place: Place; readonly entries: readonly Entry[
       ["Dans le navigateur", "quota persistant protéger"],
       ["Type de stockage", "opfs indexeddb rapide déplacer migrer"],
       ["Taille maximale", "agrandir disque go"],
+      ["Copie de Linux", "hors ligne sans connexion avion télécharger cache"],
       ["Reprendre là où vous en étiez", "suspendre reprise session"],
       ["Télécharger une sauvegarde", "exporter backup"],
       ["Restaurer une sauvegarde", "importer backup"],

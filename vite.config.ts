@@ -20,9 +20,19 @@ const copyVirglWasmPlugin = () => ({
   },
 });
 
+/** Lists the site's own files, so `src/core/offline-image.ts` can keep them all on the device. */
+const fileListPlugin = () => ({
+  name: "unkernelos-file-list",
+  apply: "build" as const,
+  generateBundle(this: { emitFile: (f: { type: "asset"; fileName: string; source: string }) => void }, _: unknown, bundle: Record<string, unknown>) {
+    const files = Object.keys(bundle).filter((f) => f.startsWith("assets/"));
+    this.emitFile({ type: "asset", fileName: "files.json", source: JSON.stringify(files) });
+  },
+});
+
 export default defineConfig({
   base: process.env.VITE_BASE_PATH || "/",
-  plugins: [react(), tailwindcss(), copyVirglWasmPlugin()],
+  plugins: [react(), tailwindcss(), copyVirglWasmPlugin(), fileListPlugin()],
   define: { __UNKERNEL_VERSION__: JSON.stringify(unkernelVersion) },
   worker: { format: "es" },
   resolve: {
