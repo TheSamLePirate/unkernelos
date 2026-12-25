@@ -223,6 +223,29 @@ async function askVersion(image) {
 /** Pieces on their way, by key: whoever needs one waits for it instead of asking again. */
 const coming = new Map();
 
+/** Waits before asking again for a part that failed [ms]. */
+const RETRIES = [300, 1200];
+
+/**
+ * Bytes [from, to) of a part. Asks again when it fails: Linux takes a failed read
+ * for a broken disk ("Input/output error"), and one lost answer is enough for that.
+ */
+async function fetchPart(url, from, to, mode) {
+  for (let i = 0; ; i++) {
+    try {
+      const r = await fetch(url, { headers: { range: `bytes=${from}-${to - 1}` }, cache: i ? "reload" : mode });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const all = await r.arrayBuffer();
+      const bytes = r.status === 200 ? all.slice(from, to) : all;
+      if (bytes.byteLength !== to - from) throw new Error("short part");
+      return bytes;
+    } catch (e) {
+      if (i === RETRIES.length || navigator.onLine === false) throw e;
+      await new Promise((done) => setTimeout(done, RETRIES[i]));
+    }
+  }
+}
+
 /** The reads that cover [from, end), one by part; what they bring is kept. */
 async function readParts(event, cache, image, meta, from, end) {
   // The pieces are kept here: a second copy in the browser's cache is of no use.
@@ -235,13 +258,7 @@ async function readParts(event, cache, image, meta, from, end) {
     const to = Math.min(end, start + meta.part);
     out.push({
       at,
-      bytes: fetch(`${meta.dir}/${n}.bin`, { headers: { range: `bytes=${at - start}-${to - start - 1}` }, cache: mode }).then(async (r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const all = await r.arrayBuffer();
-        const bytes = r.status === 200 ? all.slice(at - start, to - start) : all;
-        if (bytes.byteLength !== to - at) throw new Error("short part");
-        return bytes;
-      }),
+      bytes: fetchPart(`${meta.dir}/${n}.bin`, at - start, to - start, mode),
     });
     next = to;
   }
