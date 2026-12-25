@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { Desktop } from "./components/Desktop.tsx";
+import { keepApps } from "./core/offline-image.ts";
 import { pwaStore } from "./core/pwa-service.ts";
 import { wmStore } from "./wm/wm-store.ts";
 import "./fonts.css";
@@ -16,6 +17,14 @@ if (!self.crossOriginIsolated && (await registering)) await new Promise(() => {}
 // A tab left open while a new version was deployed: the files of apps it has
 // not opened yet are gone from the server.
 window.addEventListener("vite:preloadError", () => {
+  if (!navigator.onLine) {
+    wmStore.pushToast(
+      "Cette app n’est pas encore sur cet appareil",
+      "Reconnectez-vous à Internet, puis rechargez la page : elle marchera ensuite sans connexion.",
+      "warn",
+    );
+    return;
+  }
   wmStore.pushToast(
     "unkernelOS a été mis à jour",
     "Rechargez la page pour ouvrir cette app. Vos fichiers restent en place.",
@@ -37,6 +46,11 @@ const stopCompanion = startCompanionBridge();
 if (import.meta.hot) import.meta.hot.dispose(stopCompanion);
 
 if (import.meta.env.DEV) void import("./core/dev-hooks.ts");
+
+// Once the machine has started, the apps not opened yet come quietly: they
+// open at once afterwards, and without a connection.
+const saveData = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
+if (!saveData) setTimeout(() => void keepApps(false).catch(() => {}), 12_000);
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

@@ -40,7 +40,7 @@ export const BootOverlay: React.FC = () => {
     return () => clearTimeout(t);
   }, [ready]);
 
-  // Linux itself is downloaded as it is read: without a connection it cannot start.
+  // Linux is downloaded as it is read: without a connection it starts only from the pieces kept.
   const offline = phase === "error" && (!navigator.onLine || /failed to fetch|networkerror|load failed|fetch failed/i.test(error ?? ""));
   useEffect(() => {
     if (!offline) return;
@@ -58,7 +58,7 @@ export const BootOverlay: React.FC = () => {
       {phase === "error" ? (
         <div className="hz-boot-body hz-boot-error" role="alert">
           <h1>{offline ? "Pas de connexion" : "Linux n’a pas démarré"}</h1>
-          <p>{offline ? "Linux a besoin d’Internet pour démarrer. Vos fichiers sont gardés sur cet appareil ; le démarrage reprendra au retour du réseau." : "Vos fichiers ne sont pas touchés. Un nouvel essai suffit le plus souvent."}</p>
+          <p>{offline ? "Linux n’est pas encore entier sur cet appareil : ce démarrage demande Internet. Vos fichiers sont gardés sur cet appareil ; le démarrage reprendra au retour du réseau." : "Vos fichiers ne sont pas touchés. Un nouvel essai suffit le plus souvent."}</p>
           <button type="button" autoFocus className="hz-btn hz-btn-primary" onClick={() => boot(false)}>
             <RotateCcw size={17} /> Réessayer
           </button>

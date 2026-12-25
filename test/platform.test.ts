@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { missingSpans } from "../src/core/offline-image.ts";
 import { DEFAULT_WISP_SERVERS, resolveWispServers } from "../src/core/net-config.ts";
 import {
   effectiveCpus,
@@ -127,4 +128,21 @@ describe("choix du disque", () => {
 test("un lien ne donne que ce qu'il demande", () => {
   expect(urlOverrides("?data=0&mem=1024&app=forge")).toEqual({ dataDisk: false, memoryMiB: 1024 });
   expect(urlOverrides("")).toEqual({});
+});
+
+describe("offline copy of the image", () => {
+  const P = 262144;
+  test("asks only for what is missing, in aligned reads", () => {
+    const total = 10 * P + 100;
+    expect(missingSpans(new Set(), total, 4 * P)).toEqual([
+      { from: 0, last: 4 * P - 1, missing: 4 * P },
+      { from: 4 * P, last: 8 * P - 1, missing: 4 * P },
+      { from: 8 * P, last: total - 1, missing: 2 * P + 100 },
+    ]);
+    expect(missingSpans(new Set([0, 2, 4, 5, 6, 7, 8, 9]), total, 4 * P)).toEqual([
+      { from: P, last: 4 * P - 1, missing: 2 * P },
+      { from: 10 * P, last: total - 1, missing: 100 },
+    ]);
+    expect(missingSpans(new Set(Array.from({ length: 11 }, (_, i) => i)), total)).toEqual([]);
+  });
 });

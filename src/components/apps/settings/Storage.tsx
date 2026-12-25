@@ -1,7 +1,8 @@
-import { Download, Pause, Play, RotateCcw, Trash2, Upload, Zap } from "lucide-react";
+import { CloudDownload, Download, Pause, Play, RotateCcw, Trash2, Upload, Zap } from "lucide-react";
 import { Effect } from "effect";
 import React, { useEffect, useRef, useState } from "react";
 import type { KernelBootError } from "../../../core/errors.ts";
+import { completeCopy, eraseCopy, offlineCopy, type OfflineCopy } from "../../../core/offline-image.ts";
 import { appRuntime, useVm, VmService } from "../../../core/runtime.ts";
 import type { VmApi } from "../../../core/vm-service.ts";
 import { wmStore } from "../../../wm/wm-store.ts";
@@ -43,6 +44,68 @@ const restartIfStopped = () =>
   appRuntime.runPromise(Effect.map(VmService, (v) => v.getHandle() === null)).then((stopped) => (stopped ? reboot() : undefined));
 
 const BACKEND = { opfs: "Rapide (fichiers privés du navigateur)", idb: "Classique (IndexedDB)", memory: "En mémoire, perdu à la fermeture" } as const;
+
+/** The copy of Linux on this device: what was read stays, the rest on request. */
+const OfflineRow: React.FC<{ distro: string; onChange: () => void }> = ({ distro, onChange }) => {
+  const [copy, setCopy] = useState<OfflineCopy | null>(null);
+  const [run, setRun] = useState<AbortController | null>(null);
+  const refresh = () => void offlineCopy(distro).then(setCopy);
+  useEffect(refresh, [distro]);
+  // Leaving the section stops the download; what came is kept.
+  useEffect(() => () => run?.abort(), [run]);
+
+  const start = async () => {
+    const c = new AbortController();
+    setRun(c);
+    try {
+      await completeCopy(distro, setCopy, c.signal);
+      wmStore.pushToast("Linux est sur cet appareil", "La machine démarre maintenant sans connexion, avec tous ses outils.", "success");
+    } catch (e) {
+      if (!c.signal.aborted) wmStore.pushToast("Téléchargement interrompu", e instanceof Error ? e.message : String(e), "error");
+    }
+    setRun(null);
+    refresh();
+    onChange();
+  };
+
+  if (!copy) return <Row label="Copie de Linux" hint="Elle se remplit au premier démarrage de la machine." />;
+  const done = copy.have >= copy.total;
+  return (
+    <>
+      <Row
+        label="Copie de Linux"
+        hint={
+          done
+            ? `Complète : ${formatBytes(copy.total)}. Tous les outils marchent sans connexion.`
+            : `${formatBytes(copy.have)} sur ${formatBytes(copy.total)}. Ce que vous avez déjà utilisé marche sans connexion ; téléchargez le reste pour tout avoir.`
+        }
+      >
+        {run ? (
+          <Button onClick={() => run.abort()}>Arrêter</Button>
+        ) : done ? (
+          <ConfirmButton
+            icon={Trash2}
+            confirm="Supprimer la copie"
+            question="Vos fichiers restent. Linux sera de nouveau téléchargé au besoin."
+            onConfirm={() => void eraseCopy().then(() => { refresh(); onChange(); })}
+          >
+            Libérer la place
+          </ConfirmButton>
+        ) : (
+          <Button icon={CloudDownload} onClick={() => void start()}>
+            Tout télécharger
+          </Button>
+        )}
+      </Row>
+      {run ? (
+        <div role="status" style={{ padding: "4px 0 12px" }}>
+          <Progress percent={(copy.have / copy.total) * 100} label="Téléchargement de Linux" />
+          <p className="uk-muted uk-small" style={{ marginTop: 5 }}>Gardez cette page ouverte. Si vous arrêtez, ce qui est arrivé est gardé.</p>
+        </div>
+      ) : null}
+    </>
+  );
+};
 
 export const StorageSection: React.FC = () => {
   const cfg = useConfig();
@@ -159,6 +222,12 @@ export const StorageSection: React.FC = () => {
           onChange={(dataDisk) => updateConfig({ dataDisk })}
         />
       </Section>
+
+      {cfg.distro !== "none" ? (
+        <Section title="Sans connexion" intro="Linux démarre et travaille sur votre appareil. L’IA, GitHub et l’installation d’applications demandent toujours Internet.">
+          <OfflineRow distro={cfg.distro} onChange={refresh} />
+        </Section>
+      ) : null}
 
       <Section title="Pause et reprise">
         <ToggleRow
