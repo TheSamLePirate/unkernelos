@@ -13,7 +13,7 @@ unkernelOS est solide sur son parcours principal (démarrer, créer, publier ave
 | Moyenne | 63 | 60 | gêne réelle, contournable |
 | Faible | 46 | 46 | détail, confort, propreté du code |
 
-**La sécurité** est traitée à part. Les failles les plus graves sont corrigées, sauf une qui demande [un domaine à part](deployer.md#un-domaine-à-part). Les protections réelles et leurs limites sont décrites dans [Confidentialité](confidentialite.md).
+**La sécurité** est traitée à part. Les failles les plus graves sont corrigées, et unkernelOS a [son propre domaine](confidentialite.md#vos-clés) depuis le 25 décembre 2026. Les protections réelles et leurs limites sont décrites dans [Confidentialité](confidentialite.md).
 
 ### Par quoi commencer
 
