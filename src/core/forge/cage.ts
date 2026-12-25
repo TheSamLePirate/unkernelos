@@ -11,6 +11,10 @@
  * The network is shared: the preview needs the server's port.
  *
  * It holds or it does not start: every step that fails ends it.
+ *
+ * The person can open the whole machine to a project (`full` in its meta.json, which nothing in
+ * the cage can reach). Its agent and its server then run as from the terminal, sudo included.
+ * Git, the build of a publication and the search for keys keep to the cage.
  */
 
 /**
@@ -29,6 +33,7 @@ exec { $ARGV[0] } @ARGV; bad($ARGV[0]);`;
 
 /**
  * cage.sh <project> <agent|dev|run> <command…>   runs it, in $IN (a folder of the project)
+ * cage.sh --full <project> <agent|dev> <command…> runs it without the cage, with all of $PATH and the environment
  * cage.sh --kill <project> <agent|dev|run>       ends all of it, whatever it started
  * cage.sh --freeze|--thaw <project>              holds it still while git works outside
  *
@@ -49,6 +54,14 @@ case "$1" in
 --freeze|--thaw)
   name "$2"; [ "$1" = --freeze ] && V=1 || V=0
   exec sudo -n /bin/sh -c 'for c in "$1".*; do [ -d "$c" ] && echo "$2" >"$c/cgroup.freeze"; done; true' sh "$CG/kw.$2" "$V" ;;
+--full)
+  name "$2"; name "$3"; P=$2 G=$3; shift 3
+  cd "$HOME/workspace/$P" || exit 125
+  export KW_PATH="/run/kw/bin:$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:$PATH" KW_USER="$(id -un)"
+  # The group is what --kill ends.
+  exec sudo -n -E /bin/sh -c 'mkdir -p "$1" && echo 0 >"$1/cgroup.procs" || exit 125
+    export PATH="$KW_PATH" USER="$KW_USER" LOGNAME="$KW_USER"; unset KW_PATH KW_USER SUDO_COMMAND SUDO_USER SUDO_UID SUDO_GID
+    U=$2 W=$3; shift 3; exec setpriv --reuid "$U" --regid "$W" --init-groups "$@"' sh "$CG/kw.$P.$G" "$(id -u)" "$(id -g)" "$@" ;;
 --in)
   # As root, in namespaces of its own.
   set -e
