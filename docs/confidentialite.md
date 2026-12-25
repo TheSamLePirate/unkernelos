@@ -23,7 +23,7 @@
 - Déconnecter GitHub ici ne retire pas l'autorisation : faites-le aussi sur [github.com](https://github.com/settings/applications).
 - Pour limiter les dégâts, utilisez une clé d'API avec un plafond de dépense, créée pour unkernelOS.
 
-**Le site public partage son adresse** (`thesamlepirate.github.io`) avec les autres sites du même compte. Pour un navigateur, ils ne font qu'un : ils pourraient lire vos clés. La même chose vaut pour votre propre copie et les apps que vous publiez avec le même compte. Un [domaine à part](deployer.md#un-domaine-à-part) règle ce point.
+**`os.samlepirate.org` ne sert qu'à unkernelOS**, pour qu'aucun autre site ne puisse lire vos clés. L'ancienne adresse, `thesamlepirate.github.io/unkernelos`, est partagée avec tous les sites du même compte, qui pourraient les lire : [déménagez](linux.md#changer-dadresse), puis oubliez-y vos comptes. La même chose vaut pour votre propre copie : donnez-lui [un domaine à part](deployer.md#un-domaine-à-part).
 
 ## Ce qui vous protège, et ce qui ne vous protège pas
 
@@ -49,7 +49,8 @@
 
 | Service | Quand | Ce qu'il reçoit |
 |---|---|---|
-| GitHub Pages | toujours | votre adresse IP |
+| notre serveur (`os.samlepirate.org`, chez OVH en France) | toujours | votre adresse IP ; les visites ne sont pas enregistrées |
+| GitHub Pages | à l'ancienne adresse | votre adresse IP |
 | les deux relais | Linux relié à Internet | voir ci-dessus |
 | Anthropic, OpenAI, Google, OpenRouter | quand vous utilisez leur IA | vos demandes et les fichiers que l'agent lit |
 | api.github.com | connexion et publication | votre jeton et le code publié |

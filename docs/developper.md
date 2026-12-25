@@ -40,7 +40,7 @@ Sur un Mac, le plus simple est de reprendre celle du site public, qui est décou
 
 ```bash
 mkdir -p .cache/custom-distros && cd .cache/custom-distros
-S=https://thesamlepirate.github.io/unkernelos/distros
+S=https://os.samlepirate.org/distros
 D=$(curl -fsS $S/debian.json | jq -r .dir)
 N=$(curl -fsS $S/debian.json | jq '(.size / .part) | ceil')
 seq 0 $((N - 1)) | xargs -P 8 -I{} curl -fsS --retry 3 --create-dirs -o parts/{}.bin "$S/$D/{}.bin"

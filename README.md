@@ -4,7 +4,7 @@
 
 **Un vrai Linux, une IA et vos apps, dans un onglet de navigateur.** Décrivez une application, regardez une IA la construire, puis publiez-la sur GitHub Pages. Rien à installer, aucun compte chez nous, et cela marche aussi sur un téléphone.
 
-**[Ouvrir unkernelOS](https://thesamlepirate.github.io/unkernelos/)** · [Premiers pas](docs/demarrer.md) · [Toute la documentation](docs/README.md)
+**[Ouvrir unkernelOS](https://os.samlepirate.org/)** · [Premiers pas](docs/demarrer.md) · [Toute la documentation](docs/README.md)
 
 *In English: a real Linux kernel (WebAssembly) in a browser tab, with a desktop, coding agents and one-click publishing to GitHub Pages. The interface and the documentation are in French.*
 

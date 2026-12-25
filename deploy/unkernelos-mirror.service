@@ -1,0 +1,21 @@
+[Unit]
+Description=Copy the published unkernelOS site
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=unkernelos
+ExecStart=/usr/bin/python3 -I /usr/local/lib/unkernelos/mirror.py https://thesamlepirate.github.io/unkernelos/ /srv/unkernelos
+UMask=0022
+TimeoutStartSec=30min
+ProtectSystem=strict
+ReadWritePaths=/srv/unkernelos
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=1G
+Nice=10
