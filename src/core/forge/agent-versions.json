@@ -1,0 +1,38 @@
+{
+  "claude": {
+    "version": "2.1.358",
+    "url": "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-arm64/-/claude-code-linux-arm64-2.1.358.tgz",
+    "size": 170289348,
+    "hash": "620a7a730050aee0e000124c1ae36a53dbf30647b4e936365e74ba4d6afeecb8107e2292070aabad3166282202755411648c35f99f0e4e8c4032abd4abe71a12",
+    "testedOn": "2026-12-25"
+  },
+  "codex": {
+    "version": "0.180.0",
+    "url": "https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-linux-arm64.tgz",
+    "size": 165824016,
+    "hash": "f1b881aa3e572eb8df0753ca079fd69598ca506850f24a110558b908847083ded95e571dd37f6f8b327780e7ebff7cffd2c51a23ef51c7c19512d4be7ec439b0",
+    "testedOn": "2026-12-25"
+  },
+  "antigravity": {
+    "version": "1.6.4",
+    "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/linux-arm/cli_linux_arm64.tar.gz",
+    "size": 122308845,
+    "hash": "4ccca64dd7eb8aafcc0513350f4d7f3b46c71c2a71751eca329a0c492b4c59fe627d9e741786dcba0fb02c70143747392eb1380573ce0629690868afee409265",
+    "testedOn": "2026-12-25"
+  },
+  "grok": {
+    "version": "2.0.25",
+    "url": "https://storage.googleapis.com/grok-build-public-artifacts/cli/unified/agent-host-2.0.25-linux-aarch64.zst",
+    "size": 159623297,
+    "hash": "4653fe04dc9084c43b5a917c55c0ef8fcf9d911040150d7249022a214e282678",
+    "inner": "c44083e5302bb9eae96ab6d2a8b6509d26e871dec356832dd3e60c4cbf7f4f0e",
+    "testedOn": "2026-12-25"
+  },
+  "pi": {
+    "version": "1.11.0",
+    "url": "https://registry.npmjs.org/@earendil-works/pi-coding-agent/-/pi-coding-agent-1.11.0.tgz",
+    "size": 8189494,
+    "hash": "7dbad781eb5a5307b9827eab5382947b9933a993b3baea6399eadb4cd09afb428fb64749a55524404302d5617ddd3d734faa82fa83a4f7ad6e5052afdb859b3c",
+    "testedOn": "2026-12-25"
+  }
+}

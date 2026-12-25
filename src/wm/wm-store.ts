@@ -569,6 +569,8 @@ interface WmState {
   readonly dragSnapPreview: SnapZone | null;
   readonly commandPaletteOpen: boolean;
   readonly githubModalOpen: boolean;
+  /** The agent whose account and version are shown, or null. */
+  readonly agentModal: string | null;
   readonly missionControlOpen: boolean;
   readonly controlCenterOpen: boolean;
   readonly launcherOpen: boolean;
@@ -668,6 +670,7 @@ class WindowManagerStore {
     dragSnapPreview: null,
     commandPaletteOpen: false,
     githubModalOpen: false,
+    agentModal: null,
     missionControlOpen: false,
     controlCenterOpen: false,
     launcherOpen: false,
@@ -1714,6 +1717,11 @@ class WindowManagerStore {
       controlCenterOpen: false,
       contextMenu: null,
     }));
+  }
+
+  public setAgentModal(agent: string | null): void {
+    if (agent) uiSounds.playClick();
+    this.setState((s) => ({ ...s, agentModal: agent, controlCenterOpen: false, contextMenu: null }));
   }
 
   public setMissionControl(open: boolean): void {

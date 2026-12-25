@@ -1,7 +1,10 @@
-import { ExternalLink, KeyRound, Terminal } from "lucide-react";
+import { ExternalLink, KeyRound } from "lucide-react";
 import { Effect } from "effect";
-import React from "react";
-import { appRuntime, GithubAuthService, VmService } from "../../../core/runtime.ts";
+import React, { useEffect } from "react";
+import { newer } from "../../../core/forge/agent-releases.ts";
+import { agentStore, useAgents } from "../../../core/forge/agent-store.ts";
+import { accessOf, AGENT_IDS, AGENTS } from "../../../core/forge/agents.ts";
+import { appRuntime, GithubAuthService, useVm, VmService } from "../../../core/runtime.ts";
 import type { CredentialsConfig } from "../../../core/schema.ts";
 import { wmStore } from "../../../wm/wm-store.ts";
 import { Button, Note, Row, SecretRow, Section, SelectRow, TextRow, ToggleRow } from "./kit.tsx";
@@ -20,14 +23,46 @@ const save = async (patch: Partial<CredentialsConfig>) => {
 
 const starts = (prefix: string, what: string) => (v: string) => (v.startsWith(prefix) ? null : `${what} commence d’habitude par « ${prefix} ».`);
 
-const EFFORT = [
-  { value: "default", label: "Par défaut" },
-  { value: "low", label: "Faible" },
-  { value: "medium", label: "Moyen" },
-  { value: "high", label: "Élevé" },
-  { value: "xhigh", label: "Très élevé" },
-  { value: "max", label: "Maximum" },
-] as const;
+/** The five agents: what each works with, its version, and the way to change both. */
+const AgentsSection: React.FC = () => {
+  const c = useCredentials();
+  const { programs, signedIn, ready, latest, checking, unreachable } = useAgents();
+  const running = useVm((v) => v.phase === "running");
+  useEffect(() => {
+    if (running) void agentStore.refresh();
+  }, [running]);
+  const newest = AGENT_IDS.filter((id) => latest[id] && programs[id] && newer(latest[id].version, programs[id].version || "0.0.0"));
+  return (
+    <Section title="Agents de code" intro="Ils écrivent vos apps dans Forge et travaillent dans le Studio d’agents. Chacun se connecte avec votre abonnement, ou avec une clé.">
+      <SelectRow
+        label="Agent par défaut"
+        hint="Dans Forge, chaque projet peut aussi avoir le sien."
+        value={c.defaultAgent}
+        options={AGENT_IDS.map((id) => ({ value: id, label: AGENTS[id].name }))}
+        onChange={(defaultAgent) => void save({ defaultAgent })}
+      />
+      {AGENT_IDS.map((id) => {
+        const access = accessOf(c, signedIn, id);
+        const p = programs[id];
+        const update = agentStore.update(id);
+        return (
+          <Row key={id} label={AGENTS[id].name} hint={ready ? `${access ? access.label : "Pas de compte"}. ${p ? `Version ${p.version || "inconnue"}${update ? `, la ${update.version} est disponible` : ""}.` : "Pas installé."}` : AGENTS[id].tagline}>
+            <Button kind={ready && update ? "primary" : "plain"} disabled={!ready} onClick={() => wmStore.setAgentModal(id)}>
+              {access ? "Gérer" : "Connecter"}
+            </Button>
+          </Row>
+        );
+      })}
+      <Row
+        label="Versions"
+        hint={checking ? "Recherche chez les cinq éditeurs…" : Object.keys(latest).length ? `${newest.length ? `Plus récent chez l’éditeur : ${newest.map((id) => `${AGENTS[id].name} ${latest[id]!.version}`).join(", ")}.` : "Tous les agents installés sont à jour."}${unreachable.length ? ` Sans réponse : ${unreachable.map((id) => AGENTS[id].maker).join(", ")}.` : ""}` : "unkernelOS installe les versions qu’il a vérifiées. Elles sont contrôlées chaque jour."}
+      >
+        <Button busy={checking} disabled={!ready} onClick={() => void agentStore.checkLatest()}>Chercher</Button>
+      </Row>
+      <ToggleRow label="Mettre les agents à jour tout seuls" hint="Quand Forge s’ouvre et qu’aucun agent ne travaille, vers la version que nous avons vérifiée. De 6 à 170 Mo par agent." checked={c.agentAutoUpdate} onChange={(agentAutoUpdate) => void save({ agentAutoUpdate })} />
+    </Section>
+  );
+};
 
 export const AccountsSection: React.FC = () => {
   const c = useCredentials();
@@ -38,38 +73,7 @@ export const AccountsSection: React.FC = () => {
         profil de navigateur peut s’en servir.
       </Note>
 
-      <Section title="Claude" intro="Avec votre abonnement Pro ou Max, ou avec une clé facturée à l’usage.">
-        <SecretRow
-          label="Jeton d’abonnement"
-          hint={
-            <>
-              Dans un terminal où Claude Code est déjà connecté, lancez <code>claude setup-token</code>, puis collez ce qui s’affiche.
-            </>
-          }
-          placeholder="sk-ant-oat…"
-          value={c.claudeOauthToken}
-          check={starts("sk-ant-oat", "Ce jeton")}
-          onSave={(claudeOauthToken) => void save({ claudeOauthToken })}
-        />
-        {!c.claudeOauthToken ? (
-          <Row label="Obtenir le jeton ici" hint="La commande donne une adresse à ouvrir, puis attend le code que claude.ai vous donne.">
-            <Button icon={Terminal} onClick={() => wmStore.openTerminalInDir("/home/user", "claude setup-token", "Jeton Claude")}>
-              Lancer la commande
-            </Button>
-          </Row>
-        ) : null}
-        <SecretRow
-          label="Clé d’API Anthropic"
-          hint="Depuis console.anthropic.com. Facturée à l’usage."
-          placeholder="sk-ant-api…"
-          value={c.anthropicApiKey}
-          check={(v) => (v.startsWith("sk-ant-oat") ? "C’est un jeton d’abonnement : collez-le dans la case du dessus." : starts("sk-ant-", "Cette clé")(v))}
-          onSave={(anthropicApiKey) => void save({ anthropicApiKey })}
-        />
-        {c.claudeOauthToken && c.anthropicApiKey ? (
-          <Note tone="warn">Les deux sont remplis. Forge utilise votre abonnement ; Claude Code lancé dans un terminal prend la clé d’API, facturée à l’usage.</Note>
-        ) : null}
-      </Section>
+      <AgentsSection />
 
       <Section title="GitHub" intro="Pour cloner, envoyer vos versions et publier un site.">
         <Row label="Compte" hint={c.githubToken ? "Un jeton est enregistré." : "Connexion guidée, avec un code à saisir sur github.com."}>
@@ -96,24 +100,33 @@ export const AccountsSection: React.FC = () => {
         />
       </Section>
 
-      <Section title="Autres fournisseurs d’IA" intro="Pour Pi, OpenCode, Codex et les autres agents.">
+      <Section title="Clés d’API" intro="Facturées à l’usage par chaque fournisseur. Les agents de Forge, du Studio et des terminaux s’en servent.">
+        <SecretRow
+          label="Anthropic"
+          hint="Depuis platform.claude.com."
+          placeholder="sk-ant-api…"
+          value={c.anthropicApiKey}
+          check={(v) => (v.startsWith("sk-ant-oat") ? "C’est un jeton d’abonnement : collez-le dans « Jeton d’abonnement Claude »." : starts("sk-ant-", "Cette clé")(v))}
+          onSave={(anthropicApiKey) => void save({ anthropicApiKey })}
+        />
         <SecretRow label="OpenAI" placeholder="sk-…" value={c.openaiApiKey} check={starts("sk-", "Cette clé")} onSave={(openaiApiKey) => void save({ openaiApiKey })} />
         <SecretRow label="Google Gemini" placeholder="AIza…" value={c.geminiApiKey} onSave={(geminiApiKey) => void save({ geminiApiKey })} />
+        <SecretRow label="xAI" placeholder="xai-…" value={c.xaiApiKey} check={starts("xai-", "Cette clé")} onSave={(xaiApiKey) => void save({ xaiApiKey })} />
         <SecretRow label="OpenRouter" placeholder="sk-or-…" value={c.openrouterApiKey} check={starts("sk-or-", "Cette clé")} onSave={(openrouterApiKey) => void save({ openrouterApiKey })} />
+        <SecretRow
+          label="Jeton d’abonnement Claude"
+          hint={<>Forge l’obtient pour vous en vous connectant. Vous pouvez aussi coller celui que donne <code>claude setup-token</code>.</>}
+          placeholder="sk-ant-oat…"
+          value={c.claudeOauthToken}
+          check={starts("sk-ant-oat", "Ce jeton")}
+          onSave={(claudeOauthToken) => void save({ claudeOauthToken })}
+        />
+        {c.claudeOauthToken && c.anthropicApiKey ? (
+          <Note tone="warn">Claude a un abonnement et une clé. Forge utilise ce que vous avez choisi plus haut ; Claude Code lancé dans un terminal prend la clé, facturée à l’usage.</Note>
+        ) : null}
       </Section>
 
-      <Section title="Agents" intro="Comment ils démarrent depuis le Studio d’agents.">
-        <SelectRow
-          label="Agent par défaut"
-          value={c.defaultAgent}
-          options={[
-            { value: "claude", label: "Claude Code" },
-            { value: "pi", label: "Pi" },
-          ]}
-          onChange={(defaultAgent) => void save({ defaultAgent })}
-        />
-        <TextRow label="Modèle de Claude" hint="Vide : celui que Claude Code choisit." mono value={c.claudeModel} placeholder="claude-sonnet-5-6" onSave={(claudeModel) => void save({ claudeModel })} />
-        <SelectRow label="Effort de Claude" hint="Plus d’effort : de meilleures réponses, plus lentes et plus chères." value={c.claudeEffort} options={EFFORT} onChange={(claudeEffort) => void save({ claudeEffort })} />
+      <Section title="Studio d’agents" intro="Ce qui ne vaut que pour les agents lancés dans un terminal.">
         <SelectRow
           label="Autorisations de Claude"
           hint="Ce qu’il peut faire sans demander. Il n’agit que dans la machine, mais il y a vos clés."
@@ -127,14 +140,6 @@ export const AccountsSection: React.FC = () => {
             { value: "bypassPermissions", label: "Tout faire sans demander" },
           ]}
           onChange={(claudePermissionMode) => void save({ claudePermissionMode })}
-        />
-        <TextRow label="Fournisseur de Pi" mono value={c.piProvider} placeholder="anthropic" onSave={(piProvider) => void save({ piProvider })} />
-        <TextRow label="Modèle de Pi" mono value={c.piModel} onSave={(piModel) => void save({ piModel })} />
-        <SelectRow
-          label="Réflexion de Pi"
-          value={c.piThinking}
-          options={[EFFORT[0], { value: "off", label: "Aucune" }, { value: "minimal", label: "Minimale" }, ...EFFORT.slice(1)]}
-          onChange={(piThinking) => void save({ piThinking })}
         />
         <ToggleRow label="Pi agit sans demander" checked={c.piApprove} onChange={(piApprove) => void save({ piApprove })} />
         <Row label="Piloter unkernelOS depuis un agent" hint="Les commandes et le serveur MCP que vos agents peuvent utiliser.">

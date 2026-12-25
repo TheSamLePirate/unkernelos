@@ -5,6 +5,7 @@
  * Recipes for Chromium, Zed, Doom, mpv, llama.cpp and the SDL games follow
  * unkernel's launcher: SPDX MIT, Pooya Parsa / unkernel.
  */
+import { agentApp } from "../forge/agent-setup.ts";
 import chatPage from "./chat-page.ts";
 import { writeFile } from "./scripts.ts";
 import type { AppCategory, LinuxApp } from "./types.ts";
@@ -63,9 +64,9 @@ const ZED_VERSION = "1.29.3";
  * The latest version of a program that comes as an npm archive, unpacked into
  * `dir`. npm unpacks in JavaScript, which takes minutes here: the Store fetches
  * the archive itself, checks it with the hash the registry gives, and lets tar
- * unpack it. `suffix` is what the arm64 build adds to the version, if anything.
+ * unpack it.
  */
-const npmArchive = (id: string, pkg: string, dir: string, bin: string, suffix = ""): string => `echo "kwstage download 2 80 Téléchargement"
+const npmArchive = (id: string, pkg: string, dir: string, bin: string): string => `echo "kwstage download 2 80 Téléchargement"
 python3 -I - "$D/files" <<'PY'
 import base64, json, sys, urllib.request
 def get(url, **headers):
@@ -73,7 +74,7 @@ def get(url, **headers):
 base = "https://registry.npmjs.org/${pkg}/"
 found = json.load(get(base + "latest"))
 print("${pkg}", found["version"])
-dist = (json.load(get(base + found["version"] + "${suffix}")) if "${suffix}" else found)["dist"]
+dist = found["dist"]
 size = get(dist["tarball"], Range="bytes=0-0").headers["Content-Range"].split("/")[1]
 algo, value = dist["integrity"].split()[0].split("-", 1)
 assert algo == "sha512"
@@ -87,8 +88,6 @@ tar -xzf .cache/${id}.tgz -C ${dir} --strip-components=1 --no-same-owner
 chmod 755 ${dir}/${bin}
 ln -sf "$HOME/${dir}/${bin}" .local/bin/${id}
 rm -f .cache/${id}.tgz`;
-
-const CODEX_BIN = "vendor/aarch64-unknown-linux-musl/bin/codex";
 
 const NGINX_SITE = `server {
 	listen 127.0.0.1:8088 default_server;
@@ -264,20 +263,21 @@ ${seed(".config/zed/settings.json", `{\n  // Pas de portail de bureau ici : Zed 
     hint: "Le premier démarrage prend une petite minute.",
     keywords: "agent ia",
   },
+  // Versions, checks and going back: forge/agent-setup.ts.
+  agentApp("codex"),
+  agentApp("antigravity"),
+  agentApp("grok"),
   {
-    id: "codex",
-    name: "Codex",
-    tagline: "L’agent de code d’OpenAI.",
+    id: "pi",
+    name: "Pi",
+    tagline: "Un agent de code libre, avec le fournisseur de votre choix.",
     category: "ai",
-    sizeMiB: 420,
-    downloadMiB: 160,
-    setup: npmArchive("codex", "@openai/codex", ".local/codex", CODEX_BIN, "-linux-arm64"),
-    source: "npm",
-    files: [`.local/codex/${CODEX_BIN}`],
-    remove: [".local/codex", ".local/bin/codex"],
-    launch: { kind: "terminal", command: "codex" },
-    hint: "Se connecte avec un compte ChatGPT ou une clé OpenAI.",
-    keywords: "openai chatgpt agent ia",
+    sizeMiB: 30,
+    downloadMiB: 6,
+    files: ["/usr/local/bin/pi"],
+    launch: { kind: "terminal", command: "pi" },
+    hint: "Ajoutez un compte ou une clé dans Réglages → Comptes.",
+    keywords: "agent ia openai gemini openrouter",
   },
   {
     id: "llama",

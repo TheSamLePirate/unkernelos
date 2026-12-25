@@ -33,7 +33,7 @@ export const WallpaperShaderSchema = Schema.Literal(
 );
 export type WallpaperShaderId = typeof WallpaperShaderSchema.Type;
 
-export const AgentKindSchema = Schema.Literal("claude", "pi");
+export const AgentKindSchema = Schema.Literal("claude", "codex", "antigravity", "grok", "pi");
 export type AgentKind = typeof AgentKindSchema.Type;
 
 export const ClaudeEffortSchema = Schema.Literal("default", "low", "medium", "high", "xhigh", "max");
@@ -142,6 +142,7 @@ export const CredentialsSchema = Schema.Struct({
   openaiApiKey: Schema.String,
   geminiApiKey: Schema.String,
   openrouterApiKey: Schema.String,
+  xaiApiKey: Schema.String,
   githubToken: Schema.String,
   gitUserName: Schema.String,
   gitUserEmail: Schema.String,
@@ -156,6 +157,13 @@ export const CredentialsSchema = Schema.Struct({
   piModel: Schema.String,
   piThinking: PiThinkingSchema,
   piApprove: Schema.Boolean,
+  /** Installs the tested versions by itself. */
+  agentAutoUpdate: Schema.Boolean,
+  /** By agent: how it signs in, and what the person chose for those that have no settings above. */
+  agents: Schema.Record({
+    key: Schema.String,
+    value: Schema.Struct({ auth: Schema.optional(Schema.String), model: Schema.optional(Schema.String), effort: Schema.optional(Schema.String) }).pipe(Schema.mutable),
+  }),
 });
 
 export type CredentialsConfig = typeof CredentialsSchema.Type;
@@ -228,6 +236,7 @@ export const DEFAULT_CREDENTIALS: CredentialsConfig = {
   openaiApiKey: "",
   geminiApiKey: "",
   openrouterApiKey: "",
+  xaiApiKey: "",
   githubToken: "",
   gitUserName: "",
   gitUserEmail: "",
@@ -241,4 +250,10 @@ export const DEFAULT_CREDENTIALS: CredentialsConfig = {
   piModel: "",
   piThinking: "default",
   piApprove: false,
+  agentAutoUpdate: false,
+  agents: {},
 };
+
+/** Every key and token of the person, to look for before something is made public. */
+export const secretsOf = (c: CredentialsConfig): string[] =>
+  [c.anthropicApiKey, c.claudeOauthToken, c.openaiApiKey, c.geminiApiKey, c.openrouterApiKey, c.xaiApiKey, c.githubToken, c.tailscaleAuthKey].filter((k) => k.length >= 12);

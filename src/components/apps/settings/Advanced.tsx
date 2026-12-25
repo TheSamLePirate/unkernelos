@@ -1,6 +1,7 @@
 import { RotateCcw, Trash2 } from "lucide-react";
 import { kernelOptionsProblem } from "../../../core/kernel-options.ts";
 import { Effect } from "effect";
+import { agentStore } from "../../../core/forge/agent-store.ts";
 import React from "react";
 import { appRuntime, GithubAuthService, SettingsService, useVm, VmService } from "../../../core/runtime.ts";
 import type { UnkernelConfig } from "../../../core/schema.ts";
@@ -56,7 +57,7 @@ export const AdvancedSection: React.FC = () => {
             Rétablir
           </ConfirmButton>
         </Row>
-        <Row label="Oublier les comptes et les clés" hint="Les efface de ce navigateur et de la machine." stack>
+        <Row label="Oublier les comptes et les clés" hint="Les efface de ce navigateur et de la machine, comptes des agents compris." stack>
           <ConfirmButton
             icon={Trash2}
             kind="danger"
@@ -66,6 +67,7 @@ export const AdvancedSection: React.FC = () => {
               await appRuntime.runPromise(Effect.flatMap(GithubAuthService, (g) => g.signOut()));
               const empty = await appRuntime.runPromise(Effect.flatMap(SettingsService, (s) => s.clearCredentials));
               await appRuntime.runPromise(Effect.flatMap(VmService, (v) => v.syncCredentials(empty)));
+              await agentStore.forgetAll();
               wmStore.pushToast("Comptes oubliés", "Plus aucune clé dans ce navigateur.", "success");
             }}
           >

@@ -1,7 +1,7 @@
 /** Development only: lets browser tests drive the machine (`__os`). Never in a build. */
 import { Effect, SubscriptionRef } from "effect";
 import { wmStore } from "../wm/wm-store.ts";
-import { appRuntime, SettingsService, VmService } from "./runtime.ts";
+import { appRuntime, GuestFsService, SettingsService, VmService } from "./runtime.ts";
 import type { CredentialsConfig, UnkernelConfig } from "./schema.ts";
 import type { VmApi, VmState } from "./vm-service.ts";
 
@@ -19,6 +19,7 @@ Object.assign(globalThis, {
   __os: {
     state: () => latest,
     sh: (script: string) => run((v) => v.execShell(script)),
+    put: (path: string, bytes: Uint8Array) => appRuntime.runPromise(Effect.flatMap(GuestFsService, (fs) => fs.writeFileBytes(path, bytes))),
     suspend: () => run((v) => v.suspend()),
     resume: () => run((v) => v.resume()),
     reboot: () => run((v) => v.reboot()),

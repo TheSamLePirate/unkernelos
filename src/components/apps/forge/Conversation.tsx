@@ -1,11 +1,12 @@
 import { ArrowUp, Check, ChevronRight, CircleAlert, CircleDashed, LoaderCircle, MousePointerClick, Shield, ShieldOff, Square, X } from "lucide-react";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Timeline, TimelineItem } from "../../../core/forge/agent-log.ts";
+import { AGENTS, type AgentId } from "../../../core/forge/agents.ts";
 import { forgeStore, type Project, type Session } from "../../../core/forge/forge-store.ts";
 import { templateById } from "../../../core/forge/templates.ts";
 import { wmStore } from "../../../wm/wm-store.ts";
 import { askConfirm } from "../../horizon/ask.ts";
-import { ConnectAi } from "./Connect.tsx";
+import { AgentPicker, ConnectAi, UpdateNotice } from "./Agents.tsx";
 import { Markdown } from "./Markdown.tsx";
 import type { Picked } from "./picker.ts";
 
@@ -61,10 +62,10 @@ const Tools: React.FC<{ items: Extract<TimelineItem, { kind: "tool" }>[]; active
   );
 };
 
-const Problem: React.FC<{ item: Extract<TimelineItem, { kind: "error" }>; onConnect: () => void; onRetry?: () => void }> = ({ item, onConnect, onRetry }) => {
+const Problem: React.FC<{ item: Extract<TimelineItem, { kind: "error" }>; name: string; onConnect: () => void; onRetry?: () => void }> = ({ item, name, onConnect, onRetry }) => {
   const words = {
-    auth: "Le compte IA n'est plus reconnu.",
-    quota: "La limite de votre compte IA est atteinte. Réessayez plus tard, ou changez de compte.",
+    auth: `${name} n'a plus accès à son compte. Reconnectez-le, ou choisissez un autre agent.`,
+    quota: `La limite de votre compte ${name} est atteinte. Réessayez plus tard, ou choisissez un autre agent.`,
     network: "L'agent n'arrive pas à joindre l'IA. Le relais réseau est peut-être indisponible.",
     stopped: item.text,
     other: "L'agent s'est arrêté sur une erreur.",
@@ -193,16 +194,16 @@ const Access: React.FC<{ project: Project; busy: boolean }> = ({ project, busy }
 export const Conversation: React.FC<{
   project: Project;
   session: Session;
-  hasAgent: boolean;
+  agent: AgentId | null;
   picked: Picked | null;
   onPicked: (p: Picked | null) => void;
   onPick: () => void;
   picking: boolean;
   draft: string;
   onDraft: (v: string) => void;
-}> = ({ project, session, hasAgent, picked, onPicked, onPick, picking, draft, onDraft }) => {
+}> = ({ project, session, agent, picked, onPicked, onPick, picking, draft, onDraft }) => {
   const { timeline } = session;
-  const [connecting, setConnecting] = useState(false);
+  const [connecting, setConnecting] = useState<AgentId | "any" | null>(null);
   const [error, setError] = useState("");
   const [stopping, setStopping] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
@@ -217,8 +218,8 @@ export const Conversation: React.FC<{
 
   const send = async (text: string) => {
     if (!text.trim() || busy) return;
-    if (!hasAgent) {
-      setConnecting(true);
+    if (!agent) {
+      setConnecting("any");
       return;
     }
     setError("");
@@ -235,6 +236,12 @@ export const Conversation: React.FC<{
   };
   const lastRequest = timeline.items.findLast((i) => i.kind === "user");
   const all = groups(timeline.items);
+  const working = AGENTS[session.sending ? (session.sentTo ?? timeline.agent) : timeline.agent];
+  const thinking = timeline.waiting
+    ? `${working.name} n'arrive pas à joindre son IA, et réessaie`
+    : session.sending || timeline.items.at(-1)?.kind === "user"
+      ? `${working.name} démarre${working.slow ? ", comptez une vingtaine de secondes" : ""}`
+      : `${working.name} réfléchit`;
 
   return (
     <section className="fg-talk" aria-label="Conversation">
@@ -262,19 +269,19 @@ export const Conversation: React.FC<{
             if (item.kind === "user") return <p key={item.id} className="fg-user">{item.text}</p>;
             if (item.kind === "text") return <Markdown key={item.id} text={item.text} />;
             if (item.kind === "error") {
-              return <Problem key={item.id} item={item} onConnect={() => setConnecting(true)} onRetry={n >= all.length - 2 && !busy && lastRequest?.kind === "user" ? () => void send(lastRequest.text) : undefined} />;
+              return <Problem key={item.id} item={item} name={AGENTS[timeline.agent].name} onConnect={() => setConnecting(timeline.agent)} onRetry={n >= all.length - 2 && !busy && lastRequest?.kind === "user" ? () => void send(lastRequest.text) : undefined} />;
             }
             if (item.kind === "end" && item.ok) return <p key={item.id} className="fg-end">Terminé en {seconds(item.durationMs)}</p>;
             return null;
           })}
           {busy && timeline.items.at(-1)?.kind !== "text" && !timeline.items.some((i) => i.kind === "tool" && i.status === "running") && (
-            <p className="fg-thinking"><span />{session.sending || timeline.items.at(-1)?.kind === "user" ? "L'agent démarre" : "L'agent réfléchit"}</p>
+            <p className="fg-thinking"><span />{thinking}</p>
           )}
         </div>
         {connecting && (
           <div className="fg-card">
-            <header><h3>Connectez une IA</h3><button className="hz-icon-btn" onClick={() => setConnecting(false)} aria-label="Fermer"><X size={16} /></button></header>
-            <ConnectAi onDone={() => setConnecting(false)} />
+            <header><h3>{connecting === "any" ? "Choisissez un agent" : "Compte de l'agent"}</h3><button className="hz-icon-btn" onClick={() => setConnecting(null)} aria-label="Fermer"><X size={16} /></button></header>
+            <ConnectAi key={connecting} first={connecting === "any" ? undefined : connecting} onDone={(id) => { setConnecting(null); void forgeStore.setAgent(project.slug, id); }} />
           </div>
         )}
       </div>
@@ -287,6 +294,7 @@ export const Conversation: React.FC<{
           </div>
         )}
         {error && <p className="fg-error" role="alert">{error}</p>}
+        <UpdateNotice agent={agent} busy={busy} />
         {picked && <p className="fg-chip"><MousePointerClick size={13} />{picked.label}<button onClick={() => onPicked(null)} aria-label="Retirer"><X size={13} /></button></p>}
         <Composer
           value={draft}
@@ -303,6 +311,7 @@ export const Conversation: React.FC<{
             <MousePointerClick size={16} /><span>Montrer</span>
           </button>
           {!project.foreign && <Access project={project} busy={busy} />}
+          {!project.foreign && <AgentPicker agent={agent} busy={busy} onAgent={(id) => void forgeStore.setAgent(project.slug, id)} onConnect={(id) => setConnecting(id ?? "any")} />}
           </div>
         </Composer>
       </div>

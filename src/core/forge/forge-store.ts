@@ -7,10 +7,13 @@ import { Effect, Stream, SubscriptionRef } from "effect";
 import type { Subprocess } from "unkernel";
 import { useSyncExternalStore } from "react";
 import { appRuntime, GithubAuthService, SettingsService, VmService } from "../runtime.ts";
-import type { CredentialsConfig } from "../schema.ts";
-import { TimelineReader, EMPTY_TIMELINE, type ForgeAgent, type Timeline } from "./agent-log.ts";
+import { secretsOf, type CredentialsConfig } from "../schema.ts";
+import { EMPTY_TIMELINE, recap, TimelineReader, type Timeline } from "./agent-log.ts";
+import { agentStore } from "./agent-store.ts";
+import { AGENT_IDS, AGENTS, accessOf, choiceOf, pickAgent, type AgentId } from "./agents.ts";
 import { GithubRest } from "./github-rest.ts";
 import { inCage } from "./cage.ts";
+import { guestShell } from "./guest-shell.ts";
 import * as guest from "./guest-scripts.ts";
 import { Publisher, PublishError, repoSlug, siftScript, type PublishReason, type PublishResult, type PublishStep } from "./publish.ts";
 import { agentGuide, guessTemplate, templateById, titleFromPrompt, type TemplateId } from "./templates.ts";
@@ -29,6 +32,8 @@ export interface ProjectMeta {
   readonly foreign?: boolean;
   /** The person opened the whole machine to it: no cage for its agent and its server. */
   readonly full?: boolean;
+  /** The agent the person chose for this project; none: the usual one. */
+  readonly agent?: AgentId;
 }
 
 export interface Project extends ProjectMeta {
@@ -71,6 +76,8 @@ export interface Session {
   readonly loaded: boolean;
   /** Sent, and the agent has not started writing yet. */
   readonly sending: boolean;
+  /** The agent that request went to. */
+  readonly sentTo: AgentId | null;
   readonly preview: PreviewState;
   readonly versions: readonly Version[];
   readonly publish: PublishState;
@@ -83,8 +90,6 @@ export interface ForgeState {
   readonly sessions: Readonly<Record<string, Session>>;
   /** What the running creation is doing, or null. */
   readonly creating: string | null;
-  /** Agents signed in from a terminal, without a key in the settings. */
-  readonly signedIn: readonly ForgeAgent[];
   /** An idea handed over by another part of the desktop. */
   readonly draft: { readonly text: string; readonly send: boolean } | null;
 }
@@ -93,6 +98,7 @@ const NEW_SESSION: Session = {
   timeline: EMPTY_TIMELINE,
   loaded: false,
   sending: false,
+  sentTo: null,
   preview: { status: "off", port: 0, url: "", log: "", revision: 0 },
   versions: [],
   publish: { status: "idle", step: "check", detail: "", reason: null, error: "", result: null },
@@ -105,16 +111,7 @@ const DEV_TIMEOUT_MS = 120_000;
 const vmService = appRuntime.runPromise(VmService);
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-export async function forgeShell(script: string, env: Record<string, string> = {}) {
-  const vm = await vmService;
-  const res = await Effect.runPromise(Effect.either(vm.execShell(`${PATH_PROLOGUE}${script}`, { env })));
-  if (res._tag === "Left") {
-    const e = res.left;
-    return { stdout: "", stderr: "stderr" in e ? e.stderr : "La machine Linux ne tourne pas.", exitCode: -1 };
-  }
-  return { stdout: res.right.stdout, stderr: res.right.stderr, exitCode: res.right.exitCode };
-}
-const PATH_PROLOGUE = `export PATH="$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"\n[ -r "$HOME/.unkernelos_env" ] && eval "$(grep '^export npm_config' "$HOME/.unkernelos_env")"\n`;
+export const forgeShell = guestShell;
 
 /** A shell in the project's cage: for whatever the project's files can influence. */
 const cagedShell = (slug: string) => (script: string, env: Record<string, string> = {}) => {
@@ -131,19 +128,14 @@ async function must(script: string, env: Record<string, string> = {}, shell = fo
 const credentials = (): Promise<CredentialsConfig> =>
   appRuntime.runPromise(Effect.flatMap(SettingsService, (s) => s.getCredentials));
 
-/** The agent that can work with what is connected; Claude Code first. */
-export function pickAgent(creds: CredentialsConfig, signedIn: readonly ForgeAgent[]): ForgeAgent | null {
-  const claude = Boolean(creds.anthropicApiKey || creds.claudeOauthToken) || signedIn.includes("claude");
-  const pi = Boolean(creds.openaiApiKey || creds.geminiApiKey || creds.openrouterApiKey) || signedIn.includes("pi");
-  if (creds.defaultAgent === "pi" && (pi || creds.anthropicApiKey)) return "pi";
-  return claude ? "claude" : pi ? "pi" : null;
+/** The agent a project's next request goes to: its own if it can work, else the usual one. */
+export function agentFor(project: Pick<ProjectMeta, "agent"> | undefined, creds: CredentialsConfig, signedIn: ReturnType<typeof agentStore.getState>["signedIn"]): AgentId | null {
+  const own = project?.agent;
+  return own && accessOf(creds, signedIn, own) ? own : pickAgent(creds, signedIn);
 }
 
-const piProvider = (c: CredentialsConfig) =>
-  c.piProvider || (c.openaiApiKey ? "openai" : c.geminiApiKey ? "google" : c.openrouterApiKey ? "openrouter" : "");
-
 class ForgeStore {
-  private state: ForgeState = { ready: false, projects: [], current: null, sessions: {}, creating: null, signedIn: [], draft: null };
+  private state: ForgeState = { ready: false, projects: [], current: null, sessions: {}, creating: null, draft: null };
   private listeners = new Set<() => void>();
   private readers = new Map<string, TimelineReader>();
   private tails = new Map<string, Subprocess>();
@@ -188,6 +180,7 @@ class ForgeStore {
             this.booted = id;
             this.loading.clear();
             this.tails.clear();
+            agentStore.reset();
             if (!id) {
               this.set({ ready: false });
               return;
@@ -202,7 +195,11 @@ class ForgeStore {
             // Whatever failed (a full disk), the projects that could be read stay usable.
             void opening
               .catch((e) => Effect.runPromise(vm.notify("Forge n'a pas pu tout préparer", e instanceof Error ? e.message : String(e), "error")))
-              .finally(() => { if (this.booted === id) this.set({ ready: true }); });
+              .finally(() => {
+                if (this.booted !== id) return;
+                this.set({ ready: true });
+                void this.keepAgentsCurrent();
+              });
           }),
         ),
       ),
@@ -221,12 +218,7 @@ class ForgeStore {
       GIT_NAME: c.gitUserName || "unkernelOS",
       GIT_EMAIL: c.gitUserEmail || "unkernelos@users.noreply.github.com",
     });
-    await this.checkAccounts();
-  }
-
-  async checkAccounts(): Promise<void> {
-    const { stdout } = await forgeShell(guest.SIGNED_IN);
-    this.set({ signedIn: stdout.split("\n").filter((l): l is ForgeAgent => l === "claude" || l === "pi") });
+    await agentStore.refresh();
   }
 
   async refresh(): Promise<void> {
@@ -277,10 +269,21 @@ class ForgeStore {
       publishedAt: p?.publishedAt,
       foreign: p?.foreign,
       full: p?.full,
+      agent: p?.agent,
       ...patch,
     };
     await must(guest.SAVE_META, { SLUG: slug, META: JSON.stringify(meta) });
     this.set({ projects: this.state.projects.map((x) => (x.slug === slug ? { ...x, ...meta } : x)) });
+  }
+
+  /** When the person asked for it: one agent after the other, while none works. */
+  private async keepAgentsCurrent(): Promise<void> {
+    if (!(await credentials()).agentAutoUpdate) return;
+    for (const id of AGENT_IDS) {
+      if (this.state.projects.some((p) => p.busy) || Object.values(this.state.sessions).some((s) => s.sending || s.timeline.running)) return;
+      // What went wrong shows next to the agent, with the way to try again.
+      if (agentStore.update(id)) await agentStore.install(id).catch(() => {});
+    }
   }
 
   private freePort(): number {
@@ -485,15 +488,25 @@ class ForgeStore {
     // The agent asks nothing, and the folder's own files tell it what to do.
     if (this.project(slug)?.foreign) throw new Error("Dites d'abord que vous faites confiance à ce projet.");
     const creds = await credentials();
-    const agent = pickAgent(creds, this.state.signedIn);
-    if (!agent) throw new Error("Connectez un compte IA pour demander des changements.");
+    // The agent may have been signed in, installed or removed from a terminal meanwhile.
+    await agentStore.refresh();
+    const { signedIn, programs } = agentStore.getState();
+    const agent = agentFor(this.project(slug), creds, signedIn);
+    const access = agent && accessOf(creds, signedIn, agent);
+    if (!agent || !access) throw new Error("Connectez un compte IA pour demander des changements.");
     const session = this.session(slug);
     if (session.timeline.running || session.sending) throw new Error("L'agent travaille déjà.");
     await this.load(slug);
-    this.patch(slug, { sending: true });
+    this.patch(slug, { sending: true, sentTo: agent });
+    try {
+      if (!programs[agent]) await agentStore.install(agent);
+    } catch (e) {
+      this.patch(slug, { sending: false });
+      throw new Error(`${AGENTS[agent].name} n'a pas pu être installé. ${e instanceof Error ? e.message : ""}`.trim());
+    }
     const now = Date.now();
     const previous = this.session(slug).timeline;
-    const effort = agent === "claude" ? creds.claudeEffort : creds.piThinking;
+    const choice = choiceOf(creds, agent);
     try {
       await must(guest.START_AGENT, {
         SLUG: slug,
@@ -504,9 +517,11 @@ class ForgeStore {
         AGENT: agent,
         // A conversation belongs to the agent that held it.
         SESSION: previous.agent === agent ? previous.sessionId : "",
-        MODEL: agent === "claude" ? creds.claudeModel : creds.piModel,
-        PROVIDER: agent === "pi" ? piProvider(creds) : "",
-        EFFORT: effort === "default" ? "" : effort,
+        RECAP: recap(previous),
+        AUTH: access.way,
+        MODEL: choice.model,
+        PROVIDER: access.provider,
+        EFFORT: choice.effort,
         ...guest.rights(this.project(slug)?.full === true),
       });
     } catch (e) {
@@ -563,6 +578,11 @@ class ForgeStore {
   async trust(slug: string): Promise<void> {
     await this.saveMeta(slug, { foreign: false });
     await this.startPreview(slug);
+  }
+
+  /** Gives the project's next requests to another agent; the conversation goes on. */
+  async setAgent(slug: string, agent: AgentId): Promise<void> {
+    if (this.project(slug)?.agent !== agent) await this.saveMeta(slug, { agent });
   }
 
   /** Opens the whole machine to the project's agent and server, or puts them back in the cage. */
@@ -622,7 +642,7 @@ class ForgeStore {
         codeOnly: opts.codeOnly,
         allowSecrets: opts.allowSecrets,
         replaceSite: opts.replaceSite,
-        knownSecrets: [creds.anthropicApiKey, creds.claudeOauthToken, creds.openaiApiKey, creds.geminiApiKey, creds.openrouterApiKey, creds.githubToken, creds.tailscaleAuthKey],
+        knownSecrets: secretsOf(creds),
         description: p.title,
         message: "Mise en ligne",
         onStep: (step, detail) => update({ step, detail }),

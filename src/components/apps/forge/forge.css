@@ -243,3 +243,40 @@
   .fg-thinking span { animation: none; }
 }
 .fg.fg-over { position: fixed; inset: 0; z-index: 104; }
+
+/* Agents: who works, with which account, model and version */
+.fg-agents { display: grid; }
+.fg-agents li + li { border-top: 1px solid var(--hz-line); }
+.fg-agents button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; width: 100%; padding: 12px 8px; border: 0; border-radius: var(--hz-r-s); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fg-agents button:hover { background: var(--hz-raised-hover); }
+.fg-agents strong { font-weight: 600; }
+.fg-agents span { grid-row: 2; grid-column: 1 / -1; color: var(--hz-muted); font-size: var(--hz-text-s); }
+.fg-agents em { display: flex; align-items: center; gap: 5px; color: var(--hz-ok); font-size: var(--hz-text-s); font-style: normal; }
+.fg-back { display: flex; align-items: center; gap: 6px; text-decoration: none; }
+.fg-way { display: grid; justify-items: start; gap: 10px; width: 100%; }
+.fg-way :is(.fg-field, .fg-label) { width: 100%; }
+.fg-ways { display: grid; gap: 2px; width: 100%; }
+.fg-ways legend { color: var(--hz-muted); }
+.fg-ways > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.fg-ways label { display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; }
+.fg :is(.fg-ways, .fg-agent-menu) input[type="radio"] { flex-shrink: 0; margin: 0; accent-color: var(--hz-accent); }
+.fg-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; }
+.fg-options > :is(p, input) { grid-column: 1 / -1; }
+.fg-install { display: grid; gap: 6px; width: 100%; justify-items: start; }
+.fg-install p { display: flex; justify-content: space-between; gap: 12px; width: 100%; color: var(--hz-muted); }
+.fg-install p span:last-child { font-variant-numeric: tabular-nums; }
+.fg-install progress { width: 100%; height: 5px; border: 0; border-radius: 3px; overflow: hidden; background: var(--hz-raised-hover); accent-color: var(--hz-accent); }
+.fg-install progress::-webkit-progress-bar { background: var(--hz-raised-hover); }
+.fg-install progress::-webkit-progress-value { background: var(--hz-accent); transition: inline-size var(--hz-move); }
+.fg-update { display: flex; align-items: center; gap: 10px; color: var(--hz-muted); font-size: var(--hz-text-s); }
+.fg-update p { flex: 1; min-width: 0; }
+.fg-pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fg-pick small { margin-left: 7px; }
+.fg .fg-agent-menu { width: 320px; max-width: calc(100vw - 16px); overflow: auto; padding: 12px; }
+.fg-agent-menu:popover-open { display: grid; gap: 12px; }
+.fg-agent-menu legend { margin-bottom: 2px; color: var(--hz-muted); font-size: var(--hz-text-s); }
+.fg-agent-menu fieldset label { display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; }
+.fg-agent-menu fieldset label > span { flex: 1; }
+/* A narrow conversation keeps the icons; their titles say the rest. */
+@container forge (max-width: 460px) { .fg-picks .fg-pick > span { display: none; } }
+@media (pointer: coarse) { .fg-ways label, .fg-agent-menu fieldset label { min-height: 44px; } }
