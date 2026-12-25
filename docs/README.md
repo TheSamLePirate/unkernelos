@@ -4,11 +4,12 @@
 
 1. [Premiers pas](demarrer.md) : de l'ouverture de la page à une app en ligne.
 2. [Forge](forge.md) : créer, corriger et publier une application avec une IA.
-3. [Le bureau](bureau.md) : fenêtres, espaces, raccourcis, téléphone.
-4. [Les applications](applications.md) : les 33 apps intégrées, une par une.
-5. [Linux](linux.md) : performances, disque, sauvegarde, hors connexion, réseau, appareils, applications Linux.
-6. [Confidentialité et sécurité](confidentialite.md) : où sont vos données et vos clés, qui peut les lire.
-7. [Dépannage](depannage.md) : quand quelque chose ne marche pas.
+3. [Les agents de code](agents.md) : Claude Code, Codex, Antigravity, Grok Build et Pi ; comptes, modèles, mises à jour.
+4. [Le bureau](bureau.md) : fenêtres, espaces, raccourcis, téléphone.
+5. [Les applications](applications.md) : les 33 apps intégrées, une par une.
+6. [Linux](linux.md) : performances, disque, sauvegarde, hors connexion, réseau, appareils, applications Linux.
+7. [Confidentialité et sécurité](confidentialite.md) : où sont vos données et vos clés, qui peut les lire.
+8. [Dépannage](depannage.md) : quand quelque chose ne marche pas.
 
 ## Construire et modifier
 

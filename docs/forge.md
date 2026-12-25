@@ -27,15 +27,19 @@ Forge montre tous les dossiers de `~/workspace`, y compris ceux créés dans un 
 
 ## Connecter une IA
 
-| Vous avez | L'agent utilisé | Coût |
+Forge travaille avec **Claude Code, Codex, Antigravity, Grok Build ou Pi**, au choix :
+
+| Vous avez | L'agent | Coût |
 |---|---|---|
 | un abonnement Claude Pro ou Max | Claude Code | votre forfait |
-| une clé Anthropic | Claude Code | à l'usage |
-| une clé OpenAI, Gemini ou OpenRouter | Pi | à l'usage |
+| un forfait ChatGPT avec Codex | Codex, ou Pi | votre forfait |
+| un compte Google | Antigravity | votre forfait |
+| un forfait SuperGrok, X Premium+ ou Grok Build | Grok Build | votre forfait |
+| GitHub Copilot | Pi | votre forfait |
+| une clé Anthropic, OpenAI, Gemini ou xAI | l'agent de cet éditeur, ou Pi | à l'usage |
+| une clé OpenRouter | Pi | à l'usage |
 
-Le modèle et l'effort se règlent dans « Réglages → Comptes → Agents ». Si un abonnement **et** une clé Anthropic sont enregistrés, Forge prend l'abonnement.
-
-> **Changer de compte ne suffit pas toujours** ([défaut E8](AUDIT.md#e8)). Si l'ancien reste utilisé, effacez-le d'abord dans « Réglages → Comptes ».
+Le bouton au petit robot, sous la zone de texte, choisit l'agent, son modèle et son effort. Tout le détail est dans [Les agents de code](agents.md) : connexions, modèles, versions, mises à jour.
 
 Dans Forge, l'agent travaille **sans demander d'autorisation**, mais seulement dans le dossier du projet, sauf si vous lui [ouvrez tout Linux](#ouvrir-tout-linux-à-un-projet).
 
@@ -49,7 +53,7 @@ Chaque projet tourne dans une **cage** : l'app en aperçu, ses paquets, sa const
 | utiliser Internet et les serveurs de la machine | lire vos clés et votre jeton GitHub |
 | lancer Bun, Node, Python, Git | utiliser `sudo`, `osctl` ou le bureau, voir les autres programmes |
 
-- **L'agent reçoit une seule clé** : celle de l'IA qu'il utilise. Un paquet installé pendant qu'il travaille pourrait la lire : mettez-lui un plafond de dépense.
+- **L'agent reçoit une seule clé, ou un seul compte** : celui de l'IA qu'il utilise, le temps de la demande. Un paquet installé pendant qu'il travaille pourrait la lire : mettez-lui un plafond de dépense.
 - **Un paquet système manque ?** Installez-le vous-même, avec `sudo apt install` dans le Terminal ou depuis le Catalogue : le projet le verra. Ou laissez l'agent le faire en lui ouvrant tout Linux.
 - **Seul Forge utilise la cage.** Le même projet lancé depuis le Terminal, Serveurs ou T3 Code a tous vos droits.
 - L'app en aperçu s'affiche depuis `apercu.samlepirate.org`, une adresse à elle, d'où elle ne peut pas atteindre le bureau. `SharedArrayBuffer` y manque, comme sur GitHub Pages.
@@ -98,8 +102,10 @@ Vous obtenez l'adresse, un code QR et un lien à partager. « Mettre à jour » 
 
 | Message | Que faire |
 |---|---|
-| Le compte IA n'est plus reconnu. | « Reconnecter ». |
-| La limite de votre compte IA est atteinte. | Attendre, ou changer de compte. |
+| … n'a plus accès à son compte. | « Reconnecter », ou choisir un autre agent. |
+| La limite de votre compte … est atteinte. | Attendre, ou choisir un autre agent. |
+| … n'arrive pas à joindre son IA, et réessaie | Attendre un peu. Si cela dure, l'arrêter et vérifier « Réglages → Réseau », ou votre limite d'utilisation. |
+| … n'a pas pu être installé. | Lire la suite du message : disque plein, réseau. Puis renvoyer la demande. |
 | L'agent n'arrive pas à joindre l'IA. | Vérifier « Réglages → Réseau », puis « Réessayer ». |
 | L'app ne démarre pas. | « Demander à l'agent de réparer », ou « Réessayer ». |
 | Rien à lancer : il manque un index.html… | Le projet n'a ni page ni script `dev`. |

@@ -23,7 +23,7 @@
 
 /* Home */
 .fg-home { height: 100%; overflow: auto; padding: clamp(24px, 7cqi, 72px) clamp(16px, 5cqi, 56px) 24px; display: flex; flex-direction: column; gap: 40px; }
-.fg-home > * { width: 100%; max-width: 940px; margin-inline: auto; }
+.fg-home > :not(.fg-sheet-back) { width: 100%; max-width: 940px; margin-inline: auto; }
 .fg-hero { display: grid; gap: 18px; }
 .fg-hero h1 { font-size: clamp(26px, 5.4cqi, 46px); font-weight: 620; line-height: 1.08; letter-spacing: -0.03em; text-wrap: balance; }
 .fg-composer { display: grid; border: 1px solid var(--hz-line); border-radius: var(--hz-r-l); background: var(--hz-raised); transition: border-color var(--hz-fast); }
@@ -116,7 +116,7 @@
 .fg-todos li { display: flex; align-items: baseline; gap: 9px; padding-block: 3px; color: var(--hz-muted); }
 .fg-todos li svg { flex-shrink: 0; translate: 0 2px; }
 .fg-todos li[data-status="completed"] { color: var(--hz-dim); }
-.fg-compose { display: grid; gap: 8px; padding: 10px 12px 12px; }
+.fg-compose { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 12px 12px; }
 .fg-chip { display: flex; align-items: center; gap: 7px; justify-self: start; max-width: 100%; padding: 4px 6px 4px 10px !important; border-radius: 8px; background: var(--hz-soft); font-size: var(--hz-text-s); }
 .fg-chip button { display: grid; place-items: center; width: 24px; height: 24px; border: 0; background: none; color: inherit; cursor: pointer; }
 .fg-pick { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 10px; border: 0; border-radius: 10px; background: none; color: var(--hz-muted); font: inherit; cursor: pointer; }
@@ -150,7 +150,7 @@
 .fg-sheet { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 16px; width: min(440px, 100%); max-height: 100%; overflow: auto; padding: 20px; border: 1px solid var(--hz-line); border-radius: var(--hz-r-l); background: var(--hz-panel-solid); box-shadow: 0 24px 70px var(--hz-shadow); outline: none; }
 .fg-sheet > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .fg-sheet h2 { font-size: var(--hz-text-xl); font-weight: 620; letter-spacing: -0.015em; }
-.fg-sheet form { display: grid; gap: 14px; }
+.fg-sheet form:not(.fg-field) { display: grid; gap: 14px; }
 .fg-connect { display: grid; justify-items: start; gap: 14px; }
 .fg-connect > form { width: 100%; }
 .fg-tabs { display: flex; width: 100%; border-bottom: 1px solid var(--hz-line); }
@@ -243,3 +243,50 @@
   .fg-thinking span { animation: none; }
 }
 .fg.fg-over { position: fixed; inset: 0; z-index: 104; }
+
+/* Agents: who works, with which account, model and version */
+.fg-agents { display: grid; }
+.fg-agents li + li { border-top: 1px solid var(--hz-line); }
+.fg-agents button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; width: 100%; padding: 12px 8px; border: 0; border-radius: var(--hz-r-s); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fg-agents button:hover { background: var(--hz-raised-hover); }
+.fg-agents strong { font-weight: 600; }
+.fg-agents span { grid-row: 2; grid-column: 1 / -1; color: var(--hz-muted); font-size: var(--hz-text-s); }
+.fg-agents em { display: flex; align-items: center; gap: 5px; color: var(--hz-ok); font-size: var(--hz-text-s); font-style: normal; }
+.fg-connect > h3 { font-size: var(--hz-text-l); font-weight: 600; }
+.fg-back { display: flex; align-items: center; gap: 6px; text-decoration: none; }
+.fg-way { display: grid; justify-items: start; gap: 10px; width: 100%; }
+.fg-way :is(.fg-field, .fg-label) { width: 100%; }
+.fg-ways { display: grid; gap: 2px; width: 100%; }
+.fg-ways legend { color: var(--hz-muted); }
+.fg-ways > .fg-link { justify-self: start; }
+.fg-ways > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.fg-ways label { display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; }
+.fg :is(.fg-ways, .fg-agent-menu) input[type="radio"] { flex-shrink: 0; margin: 0; accent-color: var(--hz-accent); }
+.fg-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; }
+.fg-options > :is(p, input) { grid-column: 1 / -1; }
+.fg-install { display: grid; gap: 6px; width: 100%; justify-items: start; }
+.fg-install p { display: flex; justify-content: space-between; gap: 12px; width: 100%; color: var(--hz-muted); }
+.fg-install p span:last-child { font-variant-numeric: tabular-nums; }
+.fg-install progress { width: 100%; height: 5px; border: 0; border-radius: 3px; overflow: hidden; background: var(--hz-raised-hover); accent-color: var(--hz-accent); }
+.fg-install progress::-webkit-progress-bar { background: var(--hz-raised-hover); }
+.fg-install progress::-webkit-progress-value { background: var(--hz-accent); transition: inline-size var(--hz-move); }
+.fg-update { display: flex; align-items: center; gap: 10px; color: var(--hz-muted); font-size: var(--hz-text-s); }
+.fg-update p { flex: 1; min-width: 0; }
+.fg-pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fg-pick small { margin-left: 7px; }
+.fg .fg-agent-menu { width: 320px; max-width: calc(100vw - 16px); overflow: auto; padding: 12px; }
+.fg-agent-menu:popover-open { display: grid; gap: 12px; }
+.fg-agent-menu legend { margin-bottom: 2px; color: var(--hz-muted); font-size: var(--hz-text-s); }
+.fg-agent-menu fieldset label { display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; }
+.fg-agent-menu fieldset label > span { flex: 1; }
+/* The box says how much room there is. Little: the icons stay, their titles say the rest, and the agent keeps its name. */
+.fg-composer { container: composer / inline-size; grid-template-columns: minmax(0, 1fr); }
+.fg-composer-bar > div { flex: 1; min-width: 0; }
+.fg-picks { overflow: hidden; }
+.fg-picks > * { flex-shrink: 0; }
+.fg-picks > :is(.fg-pick:has(+ [popover]), .fg-kind) { flex-shrink: 1; min-width: 0; }
+@container composer (max-width: 440px) { .fg-picks > .fg-pick:not(:has(+ [popover]), [data-full]) > span { display: none; } }
+@container composer (max-width: 340px) { .fg-picks > .fg-pick[data-full] > span { display: none; } }
+.fg-picks svg { flex-shrink: 0; }
+.fg-kind-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (pointer: coarse) { .fg-ways label, .fg-agent-menu fieldset label { min-height: 44px; } }

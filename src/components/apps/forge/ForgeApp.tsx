@@ -4,7 +4,9 @@ import {
   Pencil, RotateCcw, Rocket, Search, Server, Terminal, Trash2, type LucideIcon,
 } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
-import { forgeStore, pickAgent, useForge, useForgeSession, type Project, type Version } from "../../../core/forge/forge-store.ts";
+import { saveCredentials, useAgents } from "../../../core/forge/agent-store.ts";
+import { accessOf, AGENTS, isAgent, pickAgent, type AgentId } from "../../../core/forge/agents.ts";
+import { agentFor, forgeStore, useForge, useForgeSession, type Project, type Version } from "../../../core/forge/forge-store.ts";
 import { GithubRest, type Repo } from "../../../core/forge/github-rest.ts";
 import { guessTemplate, TEMPLATES, templateById, type TemplateId } from "../../../core/forge/templates.ts";
 import { INITIAL_GITHUB_AUTH } from "../../../core/github-auth-service.ts";
@@ -12,7 +14,8 @@ import { appRuntime, GithubAuthService, SettingsService, useSubscriptionRef, use
 import { DEFAULT_CREDENTIALS } from "../../../core/schema.ts";
 import { wmStore } from "../../../wm/wm-store.ts";
 import { askConfirm, askText } from "../../horizon/ask.ts";
-import { ConnectAi, ConnectGithub } from "./Connect.tsx";
+import { AgentPicker, ConnectAi } from "./Agents.tsx";
+import { ConnectGithub } from "./Connect.tsx";
 import { Composer, Conversation } from "./Conversation.tsx";
 import type { Picked } from "./picker.ts";
 import { Preview } from "./Preview.tsx";
@@ -36,12 +39,13 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 function useAccounts() {
   const creds = useSubscriptionRef(Effect.map(SettingsService, (s) => s.credsRef), DEFAULT_CREDENTIALS);
   const github = useSubscriptionRef(Effect.map(GithubAuthService, (s) => s.stateRef), INITIAL_GITHUB_AUTH);
-  const { signedIn, ready } = useForge();
+  const { ready } = useForge();
+  const { signedIn } = useAgents();
   const token = creds.githubToken;
   useEffect(() => {
     if (ready && token && github.status === "disconnected") void appRuntime.runPromise(Effect.flatMap(GithubAuthService, (s) => s.checkAuth()));
   }, [ready, token, github.status]);
-  return { agent: pickAgent(creds, signedIn), login: token ? (github.user?.login ?? "") : "", token };
+  return { creds, signedIn, agent: pickAgent(creds, signedIn), login: token ? (github.user?.login ?? "") : "", token };
 }
 
 export const ForgeApp: React.FC<{ initialPrompt?: string }> = ({ initialPrompt = "" }) => {
@@ -60,9 +64,9 @@ export const ForgeApp: React.FC<{ initialPrompt?: string }> = ({ initialPrompt =
 };
 
 type Accounts = ReturnType<typeof useAccounts>;
-type Dialog = "ai" | "github" | "import" | null;
+type Dialog = "ai" | "github" | "import" | AgentId | null;
 
-const Home: React.FC<Accounts> = ({ agent, login, token }) => {
+const Home: React.FC<Accounts> = ({ agent, creds, signedIn, login, token }) => {
   const forge = useForge();
   const phase = useVm((s) => s.phase);
   const [prompt, setPrompt] = useState("");
@@ -120,6 +124,7 @@ const Home: React.FC<Accounts> = ({ agent, login, token }) => {
           rows={3}
           autoFocus={matchMedia("(pointer: fine)").matches}
         >
+          <div className="fg-picks">
           <label className="fg-kind">
             {React.createElement(ICONS[guess]!, { size: 15 })}
             <span className="fg-kind-name">{prompt || choice ? template.name : "Type choisi tout seul"}</span>
@@ -128,6 +133,8 @@ const Home: React.FC<Accounts> = ({ agent, login, token }) => {
               {TEMPLATES.filter((t) => t.id !== "blank").map((t) => <option key={t.id} value={t.id}>{t.name} ({t.tech})</option>)}
             </select>
           </label>
+          <AgentPicker agent={agent} busy={Boolean(creating)} onAgent={(defaultAgent) => void saveCredentials({ defaultAgent })} onConnect={(id) => setDialog(id ?? "ai")} />
+          </div>
         </Composer>
         {creating && <p className="fg-wait" role="status"><LoaderCircle className="fg-spin" size={14} /> {creating}</p>}
         {!forge.ready && !creating && <p className="fg-wait" role="status">{phase === "error" ? "La machine Linux n'a pas démarré." : <><LoaderCircle className="fg-spin" size={14} /> Linux démarre</>}</p>}
@@ -166,14 +173,14 @@ const Home: React.FC<Accounts> = ({ agent, login, token }) => {
       </section>
 
       <footer className="fg-accounts">
-        <Account ok={Boolean(agent)} name={agent === "pi" ? "IA (Pi)" : "Claude"} missing="Aucune IA connectée" onClick={() => setDialog("ai")} />
+        <Account ok={Boolean(agent)} name={agent ? `${AGENTS[agent].name} (${accessOf(creds, signedIn, agent)?.label})` : ""} missing="Aucune IA connectée" onClick={() => setDialog("ai")} />
         <Account ok={Boolean(token)} name={login ? `GitHub (${login})` : "GitHub"} missing="GitHub non connecté" onClick={() => setDialog("github")} />
       </footer>
 
       {dialog && (
-        <Sheet title={dialog === "ai" ? "Connectez une IA" : dialog === "github" || !token ? "Connectez GitHub" : "Importer de GitHub"} onClose={() => { setDialog(null); setPending(false); }}>
-          {dialog === "ai" ? (
-            <ConnectAi onDone={() => { setDialog(null); if (pending) void create({ prompt, template: guess }); setPending(false); }} />
+        <Sheet title={dialog === "ai" || isAgent(dialog) ? "Connecter un agent" : dialog === "github" || !token ? "Connectez GitHub" : "Importer de GitHub"} onClose={() => { setDialog(null); setPending(false); }}>
+          {dialog === "ai" || isAgent(dialog) ? (
+            <ConnectAi key={dialog} first={isAgent(dialog) ? dialog : undefined} onDone={() => { setDialog(null); if (pending) void create({ prompt, template: guess }); setPending(false); }} />
           ) : dialog === "import" && token ? (
             <Import token={token} onPick={(r) => { setDialog(null); setError(""); void forgeStore.importRepo(r, r.split("/")[0]!.toLowerCase() === login.toLowerCase()).catch((e) => setError(message(e))); }} />
           ) : (
@@ -291,7 +298,8 @@ const Versions: React.FC<{ project: Project; versions: readonly Version[]; onClo
   );
 };
 
-const ProjectView: React.FC<Accounts & { project: Project }> = ({ project, agent, login, token }) => {
+const ProjectView: React.FC<Accounts & { project: Project }> = ({ project, creds, signedIn, login, token }) => {
+  const agent = agentFor(project, creds, signedIn);
   const session = useForgeSession(project.slug);
   const [tab, setTab] = useState<"talk" | "view">("talk");
   const [picking, setPicking] = useState(false);
@@ -322,7 +330,7 @@ const ProjectView: React.FC<Accounts & { project: Project }> = ({ project, agent
       </header>
       <div className="fg-panes">
         <Conversation
-          project={project} session={session} hasAgent={Boolean(agent)} picked={picked} onPicked={setPicked} picking={picking}
+          project={project} session={session} agent={agent} picked={picked} onPicked={setPicked} picking={picking}
           onPick={() => { setPicking(!picking); setTab("view"); }} draft={draft} onDraft={setDraft}
         />
         <Preview project={project} session={session} picking={picking} canFix={canFix} onFix={fix} onPicked={(p) => { setPicking(false); if (p) { setPicked(p); setTab("talk"); } }} />

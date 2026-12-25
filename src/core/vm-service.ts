@@ -358,6 +358,7 @@ export const VmLive = Layer.effect(
         }
         if (creds.openaiApiKey) lines.push(`export OPENAI_API_KEY=${shellQuote(creds.openaiApiKey)}`);
         if (creds.geminiApiKey) lines.push(`export GEMINI_API_KEY=${shellQuote(creds.geminiApiKey)}`);
+        if (creds.xaiApiKey) lines.push(`export XAI_API_KEY=${shellQuote(creds.xaiApiKey)}`);
         if (creds.openrouterApiKey) lines.push(`export OPENROUTER_API_KEY=${shellQuote(creds.openrouterApiKey)}`);
         if (creds.githubToken) {
           lines.push(`export GH_TOKEN=${shellQuote(creds.githubToken)}`);

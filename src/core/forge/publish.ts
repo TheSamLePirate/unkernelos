@@ -89,6 +89,7 @@ export const SECRET_PATTERN = [
   "sk-(proj-|or-v1-|svcacct-|admin-)[A-Za-z0-9_-]{20,}",
   "sk-[A-Za-z0-9]{40,}",
   "AIza[A-Za-z0-9_-]{35}",
+  "xai-[A-Za-z0-9]{40,}",
   "gh[pousr]_[A-Za-z0-9]{30,}",
   "github_pat_[A-Za-z0-9_]{40,}",
   "AKIA[0-9A-Z]{16}",

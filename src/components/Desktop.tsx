@@ -36,7 +36,7 @@ import { ContextMenu } from "./ContextMenu.tsx";
 import { ControlCenter } from "./ControlCenter.tsx";
 import { DesktopWidgets } from "./DesktopWidgets.tsx";
 import { Dock } from "./Dock.tsx";
-import { GithubConnectModal } from "./GithubConnectModal.tsx";
+import { AgentAccountModal, GithubConnectModal } from "./GithubConnectModal.tsx";
 import { LockScreen } from "./LockScreen.tsx";
 import { MissionControlOverlay } from "./MissionControlOverlay.tsx";
 import { MobileNavBar } from "./MobileNavBar.tsx";
@@ -1082,6 +1082,7 @@ export const Desktop: React.FC = () => {
 
       {/* 1-Click GitHub OAuth Device Flow Modal */}
       <GithubConnectModal />
+      <AgentAccountModal />
 
       {/* Animated WebGPU Lock Screen */}
       <LockScreen />

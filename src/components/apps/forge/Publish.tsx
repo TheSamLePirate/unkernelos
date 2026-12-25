@@ -3,7 +3,8 @@ import React, { useMemo, useRef, useState } from "react";
 import { encode } from "uqr";
 import { forgeStore, type Project, type Session } from "../../../core/forge/forge-store.ts";
 import { repoSlug, type PublishStep } from "../../../core/forge/publish.ts";
-import { ConnectGithub, copyText } from "./Connect.tsx";
+import { ConnectGithub } from "./Connect.tsx";
+import { copyText } from "./keys.ts";
 import { Sheet } from "./Sheet.tsx";
 
 const STEPS: readonly (readonly [PublishStep, string])[] = [

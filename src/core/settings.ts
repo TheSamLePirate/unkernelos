@@ -100,8 +100,11 @@ function loadCredentials(): CredentialsConfig {
     const raw = localStorage.getItem(CREDS_KEY);
     if (!raw) return DEFAULT_CREDENTIALS;
     const parsed = JSON.parse(raw);
-    const merged = { ...DEFAULT_CREDENTIALS, ...parsed };
-    return Schema.decodeUnknownSync(CredentialsSchema)(merged);
+    // One value this version does not know (saved by a newer one) must not take the keys with it.
+    const known = Object.entries(CredentialsSchema.fields).flatMap(([name, field]) =>
+      name in parsed && Schema.is(field as Schema.Schema<unknown>)(parsed[name]) ? [[name, parsed[name]]] : [],
+    );
+    return Schema.decodeUnknownSync(CredentialsSchema)({ ...DEFAULT_CREDENTIALS, ...Object.fromEntries(known) });
   } catch {
     return DEFAULT_CREDENTIALS;
   }

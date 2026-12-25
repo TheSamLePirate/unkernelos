@@ -41,14 +41,14 @@ describe("catalogue", () => {
     for (const d of APPS.flatMap((a) => a.downloads ?? [])) {
       expect(d.url).toMatch(/^https:\/\//);
       expect(d.url).not.toContain("unkernel.dev");
-      expect(d.sha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(d.sha256).toMatch(/^([0-9a-f]{64}|[0-9a-f]{128})$/);
       expect(d.size).toBeGreaterThan(0);
       expect(d.path).not.toMatch(/^\/|\.\.|\s/);
     }
   });
 
   test("ce qui est retiré reste dans le dossier personnel et ne touche pas aux documents", () => {
-    for (const p of APPS.flatMap((a) => a.remove ?? [])) expect(p).toMatch(/^(\.(local|cache)\/[a-z.]+|\.opencode\/bin$)/);
+    for (const p of APPS.flatMap((a) => a.remove ?? [])) expect(p).toMatch(/^(\.(local|cache)\/[a-z.]+|\.opencode\/bin$|\.grok\/runtime$)/);
   });
 
   test("les ports des serveurs ne se recouvrent pas", () => {

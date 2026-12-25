@@ -31,6 +31,9 @@ my $f = join "", map { pack("SCCL", @$_) } @i;
 bad("seccomp") if syscall(167, 22, 2, pack("Sx6P", scalar(@i), $f), 0, 0);
 exec { $ARGV[0] } @ARGV; bad($ARGV[0]);`;
 
+/** Where the agents keep their conversations: each project has its own, seen by its agent only. */
+const AGENT_HOMES = [".claude", ".pi", ".codex", ".gemini", ".grok"];
+
 /**
  * cage.sh <project> <agent|dev|run> <command…>   runs it, in $IN (a folder of the project)
  * cage.sh --full <project> <agent|dev> <command…> runs it without the cage, with all of $PATH and the environment
@@ -75,15 +78,22 @@ case "$1" in
   D="$H/.forge/$P/home"
   keep() { mkdir -p "$N/$1"; mount --bind "$D/$1" "$N/$1"; }
   keep .cache
-  [ "$G" != agent ] || { keep .claude; keep .pi; }
-  for d in .bun/bin .local/bin .local/share/claude .cargo/bin .rustup; do
+  if [ "$G" = agent ]; then
+    for d in ${AGENT_HOMES.join(" ")}; do keep $d; done
+    # Grok unpacks the same 375 MB engine in every home: this one is shared, what it writes to it is not.
+    if [ -d "$H/.grok/runtime" ]; then
+      mkdir -p "$N/.grok/runtime" $R/grok/up $R/grok/work; chown "$U:$W" $R/grok/up
+      mount -t overlay -o "lowerdir=$H/.grok/runtime,upperdir=$R/grok/up,workdir=$R/grok/work" cage "$N/.grok/runtime"
+    fi
+  fi
+  for d in .bun/bin .local/bin .local/share/claude .local/share/unkernelos/agents .local/codex .cargo/bin .rustup; do
     [ -d "$H/$d" ] || continue
     mkdir -p "$N/$d"; mount --bind "$H/$d" "$N/$d"; mount -o remount,bind,ro "$N/$d"
   done
   cp "$H/.forge/gitconfig" "$N/.gitconfig" 2>/dev/null || true
   mkdir -p "$N/workspace/$P"
   mount --bind "$H/workspace/$P" "$N/workspace/$P"
-  chown "$U:$W" "$N" "$N/.gitconfig" "$N"/.[a-z]*/ "$N/.local/share" "$N/workspace" 2>/dev/null || true
+  chown "$U:$W" "$N" "$N/.gitconfig" "$N"/.[a-z]*/ "$N/.local/share" "$N/.local/share/unkernelos" "$N/workspace" 2>/dev/null || true
   mount -t tmpfs -o mode=755 cage $R/dev
   for n in null zero full random urandom tty; do : >$R/dev/$n; mount --bind /dev/$n $R/dev/$n; done
   mkdir $R/dev/pts $R/dev/shm
@@ -107,7 +117,7 @@ case "$1" in
 esac
 name "$1"; name "$2"; P=$1 G=$2; shift 2
 [ -d "$HOME/workspace/$P" ] && [ ! -L "$HOME/workspace/$P" ] || { echo "cage: pas de projet « $P »." >&2; exit 125; }
-for d in .cache .claude .pi; do mkdir -p "$HOME/.forge/$P/home/$d"; done
+for d in .cache ${AGENT_HOMES.join(" ")}; do mkdir -p "$HOME/.forge/$P/home/$d"; done
 KW_LOCK='${LOCK_PL.replace(/'/g, `'\\''`)}'; export KW_LOCK
 V=KW_LOCK; for k in $KEEP; do V="$V,$k"; done
 exec sudo -n --preserve-env="$V" unshare --mount --pid --ipc --uts --fork --kill-child --mount-proc \\

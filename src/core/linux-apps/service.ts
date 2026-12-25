@@ -171,11 +171,34 @@ class LinuxAppsStore {
   install = (id: string): void => this.enqueue(id, "install");
   uninstall = (id: string): void => this.enqueue(id, "uninstall");
 
-  private enqueue(id: string, kind: JobKind): void {
-    const app = appById(id);
+  /** Installs `app` as given (a version of an agent, say) and waits for the end. Throws what went wrong. */
+  async installNow(app: LinuxApp): Promise<void> {
+    // Only once the machine is known: finding out empties the queue.
+    this.wire();
+    for (let i = 0; i < 100 && !this.snap.ready; i++) await sleep(100);
+    if (!this.snap.ready) throw new Error("La machine Linux ne tourne pas.");
+    const busy = this.snap.activity[app.id]?.phase;
+    if (busy !== "running" && busy !== "queued") this.enqueue(app.id, "install", app);
+    return new Promise((resolve, reject) => {
+      const off = this.subscribe(() => look());
+      const look = () => {
+        const act = this.snap.activity[app.id];
+        if (act?.phase === "running" || act?.phase === "queued") return;
+        off();
+        if (act) reject(new Error(act.error ?? "L’installation a échoué."));
+        else if (this.cancelled.has(app.id)) reject(new Error("Installation arrêtée."));
+        else resolve();
+      };
+      look();
+    });
+  }
+
+  private enqueue(id: string, kind: JobKind, as?: LinuxApp): void {
+    const app = as ?? appById(id);
     const phase = this.snap.activity[id]?.phase;
     if (!app || phase === "running" || phase === "queued") return;
     this.wire();
+    this.cancelled.delete(id);
     this.logs.set(id, []);
     this.setActivity(id, { kind, phase: "queued", progress: START_PROGRESS, speed: null, error: null, startedAt: Date.now() });
     this.queue.push({ app, kind });
@@ -287,6 +310,7 @@ class LinuxAppsStore {
     if (!app || !act) return;
     if (act.phase === "queued") {
       this.queue = this.queue.filter((j) => j.app.id !== id);
+      this.cancelled.add(id);
       this.setActivity(id, null);
     } else if (act.phase === "running" && !act.progress.locked) {
       this.cancelled.add(app.id);

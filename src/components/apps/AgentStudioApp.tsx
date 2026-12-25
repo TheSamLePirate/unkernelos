@@ -2,7 +2,10 @@ import { Effect } from "effect";
 import { Code2, Ellipsis, Eraser, FolderOpen, GitBranch, Hammer, History, Play, SlidersHorizontal, Square, X } from "lucide-react";
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { WindowSessionContext } from "../../core/app-surface-registry.tsx";
-import { forgeShell, forgeStore, useForge } from "../../core/forge/forge-store.ts";
+import { agentStore, useAgents } from "../../core/forge/agent-store.ts";
+import { AGENT_IDS, AGENTS, accessOf, choiceOf, choose, effortName } from "../../core/forge/agents.ts";
+import { forgeStore, useForge } from "../../core/forge/forge-store.ts";
+import { AGY_KEY_SETTINGS } from "../../core/forge/guest-scripts.ts";
 import { appRuntime, GuestFsService, SettingsService, useSubscriptionRef, useVm } from "../../core/runtime.ts";
 import {
   DEFAULT_CREDENTIALS,
@@ -18,12 +21,11 @@ import { ActionMenu, below } from "../horizon/ActionMenu.tsx";
 import { askText } from "../horizon/ask.ts";
 import { KittyTerminalPane, type KittyTerminalHandle } from "./KittyTerminalPane.tsx";
 import { agentLine, ENDED, quitAgent, sq } from "./shared/agent-shell.ts";
-import { CopyButton, errorText, homePath, IconButton, Note, Popover, Segmented } from "./shared/tool.tsx";
+import { CopyButton, errorText, homePath, IconButton, Note, Popover } from "./shared/tool.tsx";
 
 const ROOT = "/home/user/workspace";
 const CONTEXT_FILE = "/home/user/.cache/agent-context.txt";
 
-const AGENTS = [{ value: "claude", label: "Claude Code" }, { value: "pi", label: "Pi" }] as const;
 /** Aliases always point to the current model of each family. */
 const MODELS = [
   { value: "", label: "Par défaut" },
@@ -61,11 +63,24 @@ const PROVIDERS = [
   { value: "google", label: "Google Gemini" },
   { value: "openrouter", label: "OpenRouter" },
   { value: "xai", label: "xAI" },
+  { value: "openai-codex", label: "Compte ChatGPT" },
+  { value: "github-copilot", label: "GitHub Copilot" },
   { value: "groq", label: "Groq" },
 ] as const;
 
-function agentCommand(agent: AgentKind, c: CredentialsConfig, resume: boolean, message = ""): string {
-  const parts: string[] = [agent];
+/** What starts the agent in a terminal. `byKey`: it works with a key from the settings, not with an account. */
+function agentCommand(agent: AgentKind, c: CredentialsConfig, resume: boolean, message = "", byKey = false): string {
+  const parts: string[] = [AGENTS[agent].command];
+  if (agent !== "claude" && agent !== "pi") {
+    const { model, effort } = choiceOf(c, agent);
+    if (agent === "codex" && resume) parts.push("resume", "--last");
+    if (agent === "antigravity" && byKey) parts.push("--settings", sq(AGY_KEY_SETTINGS));
+    if (model) parts.push("--model", sq(model));
+    if (effort) parts.push(...(agent === "codex" ? ["-c", sq(`model_reasoning_effort=${effort}`)] : ["--effort", sq(effort)]));
+    if (agent !== "codex" && resume) parts.push("--continue");
+    if (message) parts.push(...(agent === "antigravity" ? ["--prompt-interactive"] : []), sq(message));
+    return parts.join(" ");
+  }
   if (agent === "claude") {
     if (c.claudeModel.trim()) parts.push("--model", sq(c.claudeModel.trim()));
     if (c.claudeEffort !== "default") parts.push("--effort", c.claudeEffort);
@@ -95,15 +110,16 @@ const Choice: React.FC<{
   </label>
 );
 
-const ModelChoice: React.FC<{ value: string; placeholder: string; onChange: (v: string) => void }> = ({ value, placeholder, onChange }) => {
+type Models = readonly { readonly value: string; readonly label: string }[];
+const ModelChoice: React.FC<{ value: string; placeholder: string; models?: Models; onChange: (v: string) => void }> = ({ value, placeholder, models = MODELS, onChange }) => {
   const [typing, setTyping] = useState(false);
-  const other = typing || !MODELS.some((m) => m.value === value);
+  const other = typing || !models.some((m) => m.value === value);
   return (
     <>
       <Choice
         label="Modèle"
         value={other ? OTHER : value}
-        options={[...MODELS, { value: OTHER, label: "Autre modèle…" }]}
+        options={[...models, { value: OTHER, label: "Autre modèle…" }]}
         onChange={(v) => { setTyping(v === OTHER); if (v !== OTHER) onChange(v); }}
       />
       {other && (
@@ -126,11 +142,12 @@ export const AgentStudioApp: React.FC<{ windowFocused?: boolean }> = ({ windowFo
   const session = useContext(WindowSessionContext);
 
   const agent = creds.defaultAgent;
-  const agentName = agent === "claude" ? "Claude Code" : "Pi";
+  const agents = useAgents();
+  const agentName = AGENTS[agent].name;
+  const access = accessOf(creds, agents.signedIn, agent);
   const [dir, setDir] = useState(wm.activeWorkspaceDir || ROOT);
   const [projects, setProjects] = useState<readonly string[]>([]);
   const [running, setRunning] = useState(false);
-  const [missing, setMissing] = useState(false);
   const [context, setContext] = useState("");
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const term = useRef<KittyTerminalHandle | null>(null);
@@ -157,10 +174,13 @@ export const AgentStudioApp: React.FC<{ windowFocused?: boolean }> = ({ windowFo
   // Looked at again when the window comes back to the front: it may have been installed meanwhile.
   useEffect(() => {
     if (!ready || !windowFocused) return;
-    let live = true;
-    void forgeShell(`command -v ${agent}`).then((r) => { if (live) setMissing(r.exitCode === 1 || r.exitCode === 127); });
-    return () => { live = false; };
+    void agentStore.refresh();
   }, [ready, agent, windowFocused]);
+  const missing = agents.ready && !agents.programs[agent];
+  const installed = Boolean(agents.programs[agent]);
+  useEffect(() => {
+    if (installed && access) void agentStore.loadModels(agent);
+  }, [installed, access?.label, agent]);
 
   // A new machine is a new shell.
   useEffect(() => { setRunning(false); shellDir.current = dir; }, [bootId]);
@@ -196,21 +216,18 @@ export const AgentStudioApp: React.FC<{ windowFocused?: boolean }> = ({ windowFo
       setContext("");
     }
     shellDir.current = dir;
-    t.write(agentLine(dir, agentCommand(agent, creds, resume, message)));
+    t.write(agentLine(dir, agentCommand(agent, creds, resume, message, access?.way === "key")));
     t.focus();
     setRunning(true);
   };
   const slug = forge.projects.find((p) => p.dir === dir)?.slug;
-  const hasAccount = agent === "claude"
-    ? Boolean(creds.anthropicApiKey || creds.claudeOauthToken) || forge.signedIn.includes("claude")
-    : Boolean(creds.anthropicApiKey || creds.openaiApiKey || creds.geminiApiKey || creds.openrouterApiKey) || forge.signedIn.includes("pi");
-  const model = (agent === "claude" ? creds.claudeModel : creds.piModel).trim();
-  const effort = agent === "claude" ? creds.claudeEffort : creds.piThinking;
+  const { model, effort } = choiceOf(creds, agent);
+  const own = agents.models[agent] ?? AGENTS[agent].models;
   const summary = [
-    model ? (MODELS.find((m) => m.value === model)?.label.split(",")[0] ?? model) : "Modèle par défaut",
-    effort !== "default" && `effort ${PI_EFFORTS.find((e) => e.value === effort)!.label.toLowerCase()}`,
+    model ? (own.find((m) => m.id === model)?.name ?? model) : "Modèle par défaut",
+    effort && `effort ${effortName(effort).toLowerCase()}`,
   ].filter(Boolean).join(", ");
-  const command = agentCommand(agent, creds, false);
+  const command = agentCommand(agent, creds, false, "", access?.way === "key");
   const options = [...new Set([dir, ROOT, ...projects, ...wm.recentWorkspaces])];
 
   return (
@@ -232,7 +249,9 @@ export const AgentStudioApp: React.FC<{ windowFocused?: boolean }> = ({ windowFo
         </div>
         <div className="flex min-w-0 flex-[0_1_auto] flex-wrap items-center gap-1.5">
           <fieldset disabled={running} className="flex min-w-0 items-center gap-1.5">
-            <Segmented label="Agent" value={agent} options={AGENTS} onChange={(defaultAgent) => save({ defaultAgent })} />
+            <select className="tl-field" aria-label="Agent" value={agent} onChange={(e) => save({ defaultAgent: e.target.value as AgentKind })}>
+              {AGENT_IDS.map((id) => <option key={id} value={id}>{AGENTS[id].name}</option>)}
+            </select>
             <Popover label={`Options : ${summary}`} icon={SlidersHorizontal}>
               <div className="tl-form">
                 {agent === "claude" ? (
@@ -241,6 +260,17 @@ export const AgentStudioApp: React.FC<{ windowFocused?: boolean }> = ({ windowFo
                     <Choice label="Effort de réflexion" value={creds.claudeEffort} options={EFFORTS} onChange={(v) => save({ claudeEffort: v as ClaudeEffort })} />
                     <Choice label="Permissions" value={creds.claudePermissionMode} options={PERMISSIONS} onChange={(v) => save({ claudePermissionMode: v as ClaudePermissionMode })} />
                     {creds.claudePermissionMode === "bypassPermissions" && <Note tone="warn">L’agent pourra tout faire dans la machine Linux, y compris supprimer des fichiers.</Note>}
+                  </>
+                ) : agent !== "pi" ? (
+                  <>
+                    <ModelChoice
+                      key={agent} value={model} placeholder="Nom exact du modèle" models={[{ value: "", label: "Par défaut" }, ...own.map((m) => ({ value: m.id, label: m.name }))]}
+                      onChange={(m) => save(choose(creds, agent, { model: m }))}
+                    />
+                    <Choice
+                      label="Effort de réflexion" value={effort} options={["", ...(own.find((m) => m.id === model)?.efforts ?? AGENTS[agent].efforts)].map((e) => ({ value: e, label: effortName(e) }))}
+                      onChange={(v) => save(choose(creds, agent, { effort: v }))}
+                    />
                   </>
                 ) : (
                   <>
@@ -275,12 +305,12 @@ export const AgentStudioApp: React.FC<{ windowFocused?: boolean }> = ({ windowFo
       {missing ? (
         <Strip>
           {agentName} n’est pas encore installé.
-          <button type="button" className="hz-btn" onClick={() => wmStore.openApp("toolchain")}>Installer</button>
+          <button type="button" className="hz-btn" onClick={() => wmStore.setAgentModal(agent)}>Installer</button>
         </Strip>
-      ) : !hasAccount && !running ? (
+      ) : agents.ready && !access && !running ? (
         <Strip>
           Aucun compte connecté pour {agentName}. Vous pourrez aussi vous connecter dans le terminal.
-          <button type="button" className="hz-btn" onClick={() => wmStore.openApp("settings", { tab: "credentials" })}>Connecter un compte</button>
+          <button type="button" className="hz-btn" onClick={() => wmStore.setAgentModal(agent)}>Connecter un compte</button>
         </Strip>
       ) : null}
       {context && (

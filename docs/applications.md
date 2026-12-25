@@ -8,7 +8,7 @@ Pour ajouter des programmes Linux comme Firefox ou GIMP, voir [Linux](linux.md#a
 
 **Forge** (`forge`) : d'une idée à une app en ligne. [Son guide](forge.md).
 
-**Studio d'agents** (`agent-studio`) : Claude Code ou Pi dans un vrai terminal, sur le projet choisi. Modèle, effort et autorisations au choix ; « Reprendre » continue la dernière conversation ; « Commande exacte » montre ce qui est lancé.
+**Studio d'agents** (`agent-studio`) : Claude Code, Codex, Antigravity, Grok Build ou Pi dans un vrai terminal, sur le projet choisi. Modèle, effort et autorisations au choix ; « Reprendre » continue la dernière conversation ; « Commande exacte » montre ce qui est lancé.
 
 **Équipe d'agents** (`agent-swarm`) : plusieurs agents côte à côte sur le même dossier, une mission envoyée à tous, un tableau de tâches. Rien n'est gardé après un rechargement, et fermer la fenêtre arrête les agents.
 

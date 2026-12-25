@@ -2,6 +2,7 @@ import { Context, Effect, Layer } from "effect";
 import { GitError } from "./errors.ts";
 import { GUARD_GIT, inCage, projectOf } from "./forge/cage.ts";
 import { ENSURE_GITIGNORE_SNIPPET, pagesScript, sq } from "./git-pages-script.ts";
+import { secretsOf } from "./schema.ts";
 import { SettingsService } from "./settings.ts";
 import { VmService } from "./vm-service.ts";
 
@@ -122,9 +123,7 @@ export const GitLive = Layer.effect(
         // A script's text shows in the process list; its environment does not.
         const env: Record<string, string> = {
           ...(creds.githubToken ? { GH_TOKEN: creds.githubToken, GITHUB_TOKEN: creds.githubToken } : {}),
-          KNOWN_SECRETS: [creds.anthropicApiKey, creds.claudeOauthToken, creds.openaiApiKey, creds.geminiApiKey, creds.openrouterApiKey, creds.githubToken, creds.tailscaleAuthKey]
-            .filter((k) => k.length >= 12)
-            .join("\n"),
+          KNOWN_SECRETS: secretsOf(creds).join("\n"),
         };
 
         const fullScript = withAuth

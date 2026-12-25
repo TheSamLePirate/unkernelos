@@ -1,0 +1,113 @@
+# The daily watch over the coding agents: each publisher's latest version is tried with what Forge
+# does with it (scripts/agents/contract.ts). What passes waits in a branch for a person to merge;
+# what breaks opens an issue, or adds to the one already open. See docs/agents.md.
+name: Veille des agents
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  # What Forge does with the agents changed: the versions in use must still pass.
+  pull_request:
+    paths: ["src/core/forge/**", "scripts/agents/**", ".github/workflows/agents.yml"]
+  workflow_dispatch:
+    inputs:
+      all:
+        description: "Réessayer aussi les versions en service"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agents-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Runs programs just downloaded: with no right on the repository, and no secret.
+  try:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    outputs:
+      changed: ${{ steps.watch.outputs.changed }}
+      alert: ${{ steps.watch.outputs.alert }}
+      title: ${{ steps.watch.outputs.title }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - if: github.event_name == 'pull_request'
+        run: bun scripts/agents/contract.ts --one-by-one
+      - id: watch
+        if: github.event_name != 'pull_request'
+        env:
+          ALL: ${{ inputs.all }}
+        run: |
+          [ "$(date -u +%u)" = 1 ] && ALL=true
+          bun scripts/agents/watch.ts $([ "$ALL" = true ] && echo --all) --report report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: watch
+          path: |
+            report.md
+            src/core/forge/agent-versions.json
+          retention-days: 14
+
+  # Writes, and runs nothing that came from outside.
+  tell:
+    needs: try
+    if: needs.try.outputs.changed == 'true' || needs.try.outputs.alert == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TITLE: ${{ needs.try.outputs.title }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - uses: actions/download-artifact@v4
+        with:
+          name: watch
+          path: watch
+      - name: Check that only versions, addresses and hashes changed
+        run: bun scripts/agents/check-versions.ts watch/src/core/forge/agent-versions.json
+      - name: Offer the versions that passed
+        if: needs.try.outputs.changed == 'true'
+        run: |
+          cp watch/src/core/forge/agent-versions.json src/core/forge/agent-versions.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B veille/agents
+          git add src/core/forge/agent-versions.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Agents : $TITLE"
+          git push --force origin veille/agents
+          # A pull request needs a setting of the repository; the issue links to the branch otherwise.
+          gh pr view veille/agents --json state -q .state 2>/dev/null | grep -q OPEN \
+            && gh pr edit veille/agents --title "Agents : $TITLE" --body-file watch/report.md \
+            || gh pr create --head veille/agents --title "Agents : $TITLE" --body-file watch/report.md \
+            || echo "PR_REFUSED=1" >> "$GITHUB_ENV"
+      - name: Tell what broke
+        if: needs.try.outputs.alert == 'true' || env.PR_REFUSED == '1'
+        run: |
+          if [ "$PR_REFUSED" = 1 ]; then
+            printf '\n\nLes versions vérifiées attendent dans [veille/agents](https://github.com/%s/compare/main...veille/agents?expand=1).\n' "$GITHUB_REPOSITORY" >> watch/report.md
+          fi
+          gh label create veille --color D9C08F --description "Veille quotidienne des agents" 2>/dev/null || true
+          N="$(gh issue list --label veille --state open --json number -q '.[0].number')"
+          if [ -z "$N" ]; then gh issue create --label veille --title "Veille des agents" --body-file watch/report.md
+          elif ! gh issue view "$N" --json body,comments -q '[.body, .comments[].body] | last' | diff -q - watch/report.md >/dev/null; then gh issue comment "$N" --body-file watch/report.md; fi
