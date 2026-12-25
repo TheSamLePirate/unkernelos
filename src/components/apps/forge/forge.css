@@ -116,7 +116,7 @@
 .fg-todos li { display: flex; align-items: baseline; gap: 9px; padding-block: 3px; color: var(--hz-muted); }
 .fg-todos li svg { flex-shrink: 0; translate: 0 2px; }
 .fg-todos li[data-status="completed"] { color: var(--hz-dim); }
-.fg-compose { display: grid; gap: 8px; padding: 10px 12px 12px; }
+.fg-compose { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 12px 12px; }
 .fg-chip { display: flex; align-items: center; gap: 7px; justify-self: start; max-width: 100%; padding: 4px 6px 4px 10px !important; border-radius: 8px; background: var(--hz-soft); font-size: var(--hz-text-s); }
 .fg-chip button { display: grid; place-items: center; width: 24px; height: 24px; border: 0; background: none; color: inherit; cursor: pointer; }
 .fg-pick { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 10px; border: 0; border-radius: 10px; background: none; color: var(--hz-muted); font: inherit; cursor: pointer; }
@@ -279,6 +279,14 @@
 .fg-agent-menu legend { margin-bottom: 2px; color: var(--hz-muted); font-size: var(--hz-text-s); }
 .fg-agent-menu fieldset label { display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; }
 .fg-agent-menu fieldset label > span { flex: 1; }
-/* A narrow conversation keeps the icons; their titles say the rest. */
-@container forge (max-width: 460px) { .fg-picks .fg-pick > span { display: none; } }
+/* The box says how much room there is. Little: the icons stay, their titles say the rest, and the agent keeps its name. */
+.fg-composer { container: composer / inline-size; grid-template-columns: minmax(0, 1fr); }
+.fg-composer-bar > div { flex: 1; min-width: 0; }
+.fg-picks { overflow: hidden; }
+.fg-picks > * { flex-shrink: 0; }
+.fg-picks > :is(.fg-pick:has(+ [popover]), .fg-kind) { flex-shrink: 1; min-width: 0; }
+@container composer (max-width: 440px) { .fg-picks > .fg-pick:not(:has(+ [popover]), [data-full]) > span { display: none; } }
+@container composer (max-width: 340px) { .fg-picks > .fg-pick[data-full] > span { display: none; } }
+.fg-picks svg { flex-shrink: 0; }
+.fg-kind-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (pointer: coarse) { .fg-ways label, .fg-agent-menu fieldset label { min-height: 44px; } }
