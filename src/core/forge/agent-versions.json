@@ -29,10 +29,10 @@
     "testedOn": "2026-12-25"
   },
   "pi": {
-    "version": "1.11.0",
-    "url": "https://registry.npmjs.org/@earendil-works/pi-coding-agent/-/pi-coding-agent-1.11.0.tgz",
-    "size": 8189494,
-    "hash": "7dbad781eb5a5307b9827eab5382947b9933a993b3baea6399eadb4cd09afb428fb64749a55524404302d5617ddd3d734faa82fa83a4f7ad6e5052afdb859b3c",
+    "version": "1.12.0",
+    "url": "https://registry.npmjs.org/@earendil-works/pi-coding-agent/-/pi-coding-agent-1.12.0.tgz",
+    "size": 8189975,
+    "hash": "0c8ed86a84672e8b9d243d45a23f9e3756aa4ee5e8c0c90cf018a2c7e200b2d95234f38c49d7044aa40ef3f6062de9dffc964e073b790a0738159b3e64036d5d",
     "testedOn": "2026-12-25"
   }
 }
