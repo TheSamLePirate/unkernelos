@@ -16,6 +16,13 @@ alive() { ours "$1" && kill -0 "$P" 2>/dev/null; }
 `;
 const NOTE = '"$(cat /proc/sys/kernel/random/boot_id)"';
 
+/** What the agent is told of its rights; its AGENTS.md is the same in both modes. */
+const RIGHTS = {
+  apart: "Tu travailles à part du reste de la machine : tu ne vois que ce projet, sans sudo, sans osctl et sans compte GitHub. Si un paquet système ou un accès te manque, dis-le : la personne peut l'installer, ou t'ouvrir toute la machine avec le bouton « À part », sous la conversation.",
+  full: "La personne t'a ouvert toute la machine pour ce projet : sudo sans mot de passe, apt, ses autres projets dans ~/workspace, le bureau avec osctl (« osctl schema » liste tout), son compte GitHub avec git et gh s'il est connecté. Sers-t'en pour ce qu'elle demande. Hors de ce projet, n'efface, n'écrase et ne publie rien qu'elle n'ait demandé.",
+};
+export const rights = (full: boolean): Record<string, string> => ({ FULL: full ? "1" : "", RIGHTS: full ? RIGHTS.full : RIGHTS.apart });
+
 /** Runs one agent turn to its end, whether or not a page is watching, then saves a version. */
 const AGENT_SH = `#!/bin/sh
 # unkernelOS Forge: one turn of a coding agent. Usage: agent.sh <project> <run>
@@ -25,12 +32,14 @@ trap ':' TERM INT
 export GIT_TERMINAL_PROMPT=0 CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1 DISABLE_AUTOUPDATER=1 CI=1 NO_COLOR=1
 KEEP="npm_config_registry npm_config_omit_lockfile_registry_resolved PIP_INDEX_URL PIP_TRUSTED_HOST GIT_TERMINAL_PROMPT CLAUDE_CODE_DISABLE_TERMINAL_TITLE DISABLE_AUTOUPDATER CI NO_COLOR"
 cage() { KEEP="$KEEP $KEYS" /bin/sh "$HOME/.forge/cage.sh" "$P" "$@"; }
+# $FULL: the person opened the whole machine to this project.
+agent() { if [ -n "$FULL" ]; then /bin/sh "$HOME/.forge/cage.sh" --full "$P" agent "$@"; else cage agent "$@"; fi; }
 
 # The agent works in the project's cage (cage.ts), with the one key it needs. Signed in from a
 # terminal, it has a file instead: lent for the turn, and taken back if the agent renewed it.
 KEYS=""; LENT=""
 lend() {
-  [ -s "$HOME/$1" ] || return 0
+  [ -z "$FULL" ] && [ -s "$HOME/$1" ] || return 0
   LENT="$1"; X="$(dirname "$IN_CAGE/$1")"; [ ! -L "$X" ] || rm -f "$X"; mkdir -p "$X"; rm -rf "$IN_CAGE/$1"
   (umask 077; set -C; cat "$HOME/$1" >"$IN_CAGE/$1")
 }
@@ -49,27 +58,43 @@ W="$(printf '%s' "$P" | tr -c 'A-Za-z0-9' '-')"
 [ -e "$IN_CAGE/.claude/projects" ] || { mkdir -p "$IN_CAGE/.claude/projects"; cp -r "$HOME/.claude/projects/-home-user-workspace-$W" "$IN_CAGE/.claude/projects/" 2>/dev/null; }
 [ -e "$IN_CAGE/.pi/agent/sessions" ] || { mkdir -p "$IN_CAGE/.pi/agent/sessions"; cp -r "$HOME/.pi/agent/sessions/"*"workspace-$P--" "$IN_CAGE/.pi/agent/sessions/" 2>/dev/null; }
 
+# A conversation begun in the cage goes on outside it, but not the other way round: it may hold
+# what the agent read there. Back in the cage, the agent goes on from what it knew.
+case "$SESSION" in *[!A-Za-z0-9-]*) SESSION="" ;; esac
+if [ "$AGENT" = pi ]; then S=".pi/agent/sessions"; else S=".claude/projects"; fi
+if [ -n "$SESSION" ]; then
+  if [ -n "$FULL" ]; then
+    for f in "$IN_CAGE/$S/"*/*"$SESSION.jsonl"; do
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      T="$HOME/$S/$(basename "$(dirname "$f")")"; mkdir -p "$T"
+      [ -e "$T/$(basename "$f")" ] && [ ! "$f" -nt "$T/$(basename "$f")" ] || cp "$f" "$T/"
+    done
+    B="$HOME"
+  else B="$IN_CAGE"; fi
+  ls "$B/$S/"*/*"$SESSION.jsonl" >/dev/null 2>&1 || SESSION=""
+fi
+
 if [ "$AGENT" = pi ]; then
   case "$PROVIDER" in
     openai) KEYS=OPENAI_API_KEY ;; google) KEYS=GEMINI_API_KEY ;; openrouter) KEYS=OPENROUTER_API_KEY ;; anthropic) KEYS=ANTHROPIC_API_KEY ;;
     *) lend .pi/agent/auth.json ;;
   esac
-  set -- --mode json --approve
+  set -- --mode json --approve --append-system-prompt "$RIGHTS"
   [ -n "$SESSION" ] && set -- "$@" --session "$SESSION"
   [ -n "$PROVIDER" ] && set -- "$@" --provider "$PROVIDER"
   [ -n "$MODEL" ] && set -- "$@" --model "$MODEL"
   [ -n "$EFFORT" ] && set -- "$@" --thinking "$EFFORT"
-  cage agent pi "$@" -- "$PROMPT" </dev/null >>"$LOG" 2>"$ERR"
+  agent pi "$@" -- "$PROMPT" </dev/null >>"$LOG" 2>"$ERR"
 else
   # A key would be used first, and billed, though the person has a subscription.
-  if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then KEYS=CLAUDE_CODE_OAUTH_TOKEN
+  if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then KEYS=CLAUDE_CODE_OAUTH_TOKEN; unset ANTHROPIC_API_KEY
   elif [ -n "$ANTHROPIC_API_KEY" ]; then KEYS=ANTHROPIC_API_KEY
   else lend .claude/.credentials.json; fi
-  set -- -p --output-format stream-json --verbose --include-partial-messages --permission-mode bypassPermissions
+  set -- -p --output-format stream-json --verbose --include-partial-messages --permission-mode bypassPermissions --append-system-prompt "$RIGHTS"
   [ -n "$SESSION" ] && set -- "$@" --resume "$SESSION"
   [ -n "$MODEL" ] && set -- "$@" --model "$MODEL"
   [ -n "$EFFORT" ] && set -- "$@" --effort "$EFFORT"
-  printf '%s' "$PROMPT" | cage agent claude "$@" >>"$LOG" 2>"$ERR"
+  printf '%s' "$PROMPT" | agent claude "$@" >>"$LOG" 2>"$ERR"
 fi
 CODE=$?
 take_back
@@ -84,11 +109,11 @@ rm -f "$ERR"
 `;
 
 const DEV_SH = `#!/bin/sh
-# unkernelOS Forge: the preview server of a project, in its cage. Usage: dev.sh <project>
+# unkernelOS Forge: the preview server of a project, in its cage unless $FULL. Usage: dev.sh <project>
 export HOST=127.0.0.1 BROWSER=none NO_COLOR=1 FORCE_COLOR=0
 [ -n "$npm_config_registry" ] || { [ -r "$HOME/.unkernelos_env" ] && eval "$(grep '^export npm_config' "$HOME/.unkernelos_env")"; }
 export KEEP="PORT HOST BROWSER NO_COLOR FORCE_COLOR npm_config_registry npm_config_omit_lockfile_registry_resolved"
-exec /bin/sh "$HOME/.forge/cage.sh" "$1" dev /bin/sh -c '
+exec /bin/sh "$HOME/.forge/cage.sh" \${FULL:+--full} "$1" dev /bin/sh -c '
 if [ -f package.json ] && [ ! -d node_modules ] && grep -qE "\\"(devD|d)ependencies\\"" package.json; then
   echo "Installation des dépendances…"
   bun install || exit 1
@@ -164,6 +189,9 @@ export const STOP_AGENT = `${ALIVE}for i in 1 2 3 4 5 6 7 8 9 10; do
   /bin/sh "$HOME/.forge/cage.sh" --kill "$SLUG" agent
   sleep 0.3
 done`;
+
+/** What an agent with the whole machine may have left running. */
+export const STOP_AGENT_REST = `/bin/sh "$HOME/.forge/cage.sh" --kill "$SLUG" agent`;
 
 export const START_DEV = `${ALIVE}D="$HOME/.forge/$SLUG"; mkdir -p "$D"
 if alive "$D/dev.pid"; then echo "$P"; exit 0; fi

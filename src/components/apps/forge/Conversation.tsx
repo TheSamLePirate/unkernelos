@@ -1,8 +1,10 @@
-import { ArrowUp, Check, ChevronRight, CircleAlert, CircleDashed, LoaderCircle, MousePointerClick, Square, X } from "lucide-react";
+import { ArrowUp, Check, ChevronRight, CircleAlert, CircleDashed, LoaderCircle, MousePointerClick, Shield, ShieldOff, Square, X } from "lucide-react";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Timeline, TimelineItem } from "../../../core/forge/agent-log.ts";
 import { forgeStore, type Project, type Session } from "../../../core/forge/forge-store.ts";
 import { templateById } from "../../../core/forge/templates.ts";
+import { wmStore } from "../../../wm/wm-store.ts";
+import { askConfirm } from "../../horizon/ask.ts";
 import { ConnectAi } from "./Connect.tsx";
 import { Markdown } from "./Markdown.tsx";
 import type { Picked } from "./picker.ts";
@@ -162,6 +164,32 @@ export const Composer: React.FC<{
   );
 };
 
+/** Says what the agent may touch, where the request is written, and changes it. */
+const Access: React.FC<{ project: Project; busy: boolean }> = ({ project, busy }) => {
+  const change = async () => {
+    const full = !project.full;
+    const ok = await askConfirm(full ? {
+      title: "Ouvrir tout Linux à ce projet ?",
+      text: `L'agent et l'app pourront tout faire dans la machine, sans demander : utiliser sudo, lire vos clés et votre compte GitHub, changer vos autres projets, piloter le bureau, et toucher à un dossier relié de votre ordinateur.${project.others ? " Ce projet vient de quelqu'un d'autre : son code aura les mêmes droits." : ""} Vous pourrez revenir en arrière ici.`,
+      action: "Ouvrir tout Linux",
+      danger: true,
+    } : {
+      title: "Remettre ce projet à part ?",
+      text: "L'agent et l'app ne verront plus que ce projet, sans vos clés ni sudo. Ce qu'ils ont déjà changé ou installé dans la machine reste.",
+      action: "Remettre à part",
+    });
+    if (ok) await forgeStore.setFull(project.slug, full).catch((e) => wmStore.pushToast("Accès inchangé", e instanceof Error ? e.message : String(e), "error"));
+  };
+  return (
+    <button
+      type="button" className="fg-pick" data-full={project.full || undefined} disabled={busy} onClick={() => void change()}
+      title={project.full ? "L'agent et l'app ont tous les droits dans Linux. Cliquez pour les remettre à part." : "L'agent et l'app ne voient que ce projet. Cliquez pour leur ouvrir tout Linux."}
+    >
+      {project.full ? <ShieldOff size={16} /> : <Shield size={16} />}<span>{project.full ? "Tout Linux" : "À part"}</span>
+    </button>
+  );
+};
+
 export const Conversation: React.FC<{
   project: Project;
   session: Session;
@@ -270,9 +298,12 @@ export const Conversation: React.FC<{
           label="Votre demande"
           placeholder={busy ? "L'agent travaille…" : picked ? "Que faut-il y changer ?" : timeline.items.length ? "Demandez une suite…" : "Décrivez votre app…"}
         >
+          <div className="fg-picks">
           <button type="button" className="fg-pick" aria-pressed={picking} disabled={session.preview.status !== "ready"} onClick={onPick} title="Montrer un élément de l'app">
             <MousePointerClick size={16} /><span>Montrer</span>
           </button>
+          {!project.foreign && <Access project={project} busy={busy} />}
+          </div>
         </Composer>
       </div>
     </section>

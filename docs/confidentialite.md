@@ -18,7 +18,7 @@
 ## Vos clés
 
 - L'enregistrement d'une clé ne l'envoie qu'à son fournisseur, pour la vérifier.
-- **Un projet lancé par Forge ne les voit pas** : il tourne [à part](forge.md#à-part-du-reste). Son agent reçoit seulement la clé de l'IA qu'il utilise.
+- **Un projet lancé par Forge ne les voit pas** : il tourne [à part](forge.md#à-part-du-reste), sauf si vous lui [ouvrez tout Linux](forge.md#ouvrir-tout-linux-à-un-projet). Son agent reçoit seulement la clé de l'IA qu'il utilise.
 - **Tout le reste de la machine Linux peut les lire** : une commande dans le Terminal, un paquet installé à la main, un agent lancé hors de Forge.
 - Déconnecter GitHub ici ne retire pas l'autorisation : faites-le aussi sur [github.com](https://github.com/settings/applications).
 - Pour limiter les dégâts, utilisez une clé d'API avec un plafond de dépense, créée pour unkernelOS.
@@ -34,7 +34,7 @@
 | Une app que vous prévisualisez et qui ferait une erreur | Oui, ses données locales sont séparées |
 | Une app **malveillante** lancée dans Forge | Oui : elle ne voit ni vos clés, ni le bureau, ni vos autres projets. Elle peut lire ce que d'autres apps en aperçu ont gardé dans le navigateur, et utiliser Internet |
 | L'agent, dans un dépôt inconnu | En partie : il ne voit que ce projet, mais une consigne piégée peut utiliser votre compte IA |
-| Le même projet lancé hors de Forge (Terminal, Serveurs, T3 Code) | **Non** |
+| Le même projet lancé hors de Forge (Terminal, Serveurs, T3 Code), ou en mode « Tout Linux » | **Non** |
 | Un aperçu à l'ancienne adresse ou dans votre copie | **Non**, sans [adresse à part](deployer.md#une-adresse-pour-les-aperçus) |
 | Une mini-app venue d'ailleurs | Jusqu'à votre accord. Ensuite, **non** |
 | Un fichier d'apparence venu d'ailleurs | Ses programmes arrivent éteints. Allumés, **non** |

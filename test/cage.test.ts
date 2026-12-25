@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CAGE_SH, GUARD_GIT, inCage, projectOf } from "../src/core/forge/cage.ts";
-import { DEV_STATUS, LIST, SETUP, SETUP_ENV, START_AGENT, START_DEV, STOP_AGENT, STOP_DEV } from "../src/core/forge/guest-scripts.ts";
+import { DEV_STATUS, LIST, rights, SETUP, SETUP_ENV, START_AGENT, START_DEV, STOP_AGENT, STOP_DEV } from "../src/core/forge/guest-scripts.ts";
 import { readPicked } from "../src/components/apps/forge/picker.ts";
 import { previewsAt } from "../src/core/site.ts";
 
@@ -39,6 +39,16 @@ test("the agent gets no GitHub token, the preview server no key at all", () => {
   expect(kept).not.toMatch(/GH_|GITHUB|KEY|TOKEN/);
   expect(SETUP_ENV.AGENT_SH).not.toMatch(/KEYS=\S*GH_/);
   expect(SETUP_ENV.DEV_SH).not.toMatch(/API_KEY|TOKEN/);
+});
+
+test("the whole machine is opened only when the store says so, and told to the agent", () => {
+  expect(rights(false)).toMatchObject({ FULL: "" });
+  expect(rights(false).RIGHTS).toContain("sans sudo");
+  expect(rights(true)).toMatchObject({ FULL: "1" });
+  expect(rights(true).RIGHTS).toContain("sudo sans mot de passe");
+  // Git, builds and the search for keys: always apart.
+  expect(inCage("p", "x").script).not.toContain("--full");
+  expect(SETUP_ENV.AGENT_SH).toMatch(/^cage run .*git add/m);
 });
 
 test("with the token, git takes only a repository whose settings start nothing", () => {

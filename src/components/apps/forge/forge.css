@@ -122,6 +122,8 @@
 .fg-pick { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 10px; border: 0; border-radius: 10px; background: none; color: var(--hz-muted); font: inherit; cursor: pointer; }
 .fg-pick:hover:not(:disabled), .fg-pick[aria-pressed="true"] { background: var(--hz-raised-hover); color: var(--hz-ink); }
 .fg-pick:disabled { opacity: 0.45; cursor: default; }
+.fg-picks { display: flex; gap: 2px; min-width: 0; }
+.fg-pick[data-full] { color: var(--hz-warn); }
 
 /* Preview */
 .fg-view { display: flex; flex-direction: column; min-width: 0; min-height: 0; }

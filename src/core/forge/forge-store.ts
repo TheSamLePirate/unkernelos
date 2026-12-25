@@ -27,6 +27,8 @@ export interface ProjectMeta {
   readonly publishedAt?: number;
   /** Someone else's repository: nothing of it runs until the user says so. */
   readonly foreign?: boolean;
+  /** The person opened the whole machine to it: no cage for its agent and its server. */
+  readonly full?: boolean;
 }
 
 export interface Project extends ProjectMeta {
@@ -35,6 +37,8 @@ export interface Project extends ProjectMeta {
   readonly changedAt: number;
   /** Has a page GitHub Pages can host. */
   readonly web: boolean;
+  /** Its origin is not this GitHub account. */
+  readonly others?: boolean;
   readonly busy: boolean;
 }
 
@@ -251,6 +255,7 @@ class ForgeStore {
         changedAt: Number(changed) * 1000,
         web: web === "1",
         busy: busy === "1",
+        others: guest.isForeign(undefined, false, origin ?? "", login),
         foreign: guest.isForeign(m.foreign, Boolean(m.createdAt), origin ?? "", login),
       });
     }
@@ -271,6 +276,7 @@ class ForgeStore {
       isPrivate: p?.isPrivate,
       publishedAt: p?.publishedAt,
       foreign: p?.foreign,
+      full: p?.full,
       ...patch,
     };
     await must(guest.SAVE_META, { SLUG: slug, META: JSON.stringify(meta) });
@@ -501,6 +507,7 @@ class ForgeStore {
         MODEL: agent === "claude" ? creds.claudeModel : creds.piModel,
         PROVIDER: agent === "pi" ? piProvider(creds) : "",
         EFFORT: effort === "default" ? "" : effort,
+        ...guest.rights(this.project(slug)?.full === true),
       });
     } catch (e) {
       this.patch(slug, { sending: false });
@@ -521,7 +528,7 @@ class ForgeStore {
     this.patchPreview(slug, { status: "starting", log: "" });
     try {
       if (restart) await forgeShell(guest.STOP_DEV, { SLUG: slug });
-      await must(guest.START_DEV, { SLUG: slug, PORT: String(p.port) });
+      await must(guest.START_DEV, { SLUG: slug, PORT: String(p.port), ...guest.rights(p.full === true) });
       const vm = await vmService;
       await vm.previewRelay.ready();
       const deadline = Date.now() + DEV_TIMEOUT_MS;
@@ -556,6 +563,18 @@ class ForgeStore {
   async trust(slug: string): Promise<void> {
     await this.saveMeta(slug, { foreign: false });
     await this.startPreview(slug);
+  }
+
+  /** Opens the whole machine to the project's agent and server, or puts them back in the cage. */
+  async setFull(slug: string, full: boolean): Promise<void> {
+    const p = this.project(slug);
+    const session = this.session(slug);
+    if (!p || Boolean(p.full) === full) return;
+    if (p.foreign) throw new Error("Dites d'abord que vous faites confiance à ce projet.");
+    if (session.timeline.running || session.sending) throw new Error("L'agent travaille : arrêtez-le, ou attendez qu'il ait fini.");
+    await this.saveMeta(slug, { full });
+    await forgeShell(guest.STOP_AGENT_REST, { SLUG: slug });
+    await this.startPreview(slug, true);
   }
 
   reloadPreview(slug: string): void {

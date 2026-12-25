@@ -37,7 +37,7 @@ Le modèle et l'effort se règlent dans « Réglages → Comptes → Agents ». 
 
 > **Changer de compte ne suffit pas toujours** ([défaut E8](AUDIT.md#e8)). Si l'ancien reste utilisé, effacez-le d'abord dans « Réglages → Comptes ».
 
-Dans Forge, l'agent travaille **sans demander d'autorisation**, mais seulement dans le dossier du projet.
+Dans Forge, l'agent travaille **sans demander d'autorisation**, mais seulement dans le dossier du projet, sauf si vous lui [ouvrez tout Linux](#ouvrir-tout-linux-à-un-projet).
 
 ## À part du reste
 
@@ -50,9 +50,20 @@ Chaque projet tourne dans une **cage** : l'app en aperçu, ses paquets, sa const
 | lancer Bun, Node, Python, Git | utiliser `sudo`, `osctl` ou le bureau, voir les autres programmes |
 
 - **L'agent reçoit une seule clé** : celle de l'IA qu'il utilise. Un paquet installé pendant qu'il travaille pourrait la lire : mettez-lui un plafond de dépense.
-- **Un paquet système manque ?** Installez-le vous-même, avec `sudo apt install` dans le Terminal ou depuis le Catalogue. Le projet le verra.
+- **Un paquet système manque ?** Installez-le vous-même, avec `sudo apt install` dans le Terminal ou depuis le Catalogue : le projet le verra. Ou laissez l'agent le faire en lui ouvrant tout Linux.
 - **Seul Forge utilise la cage.** Le même projet lancé depuis le Terminal, Serveurs ou T3 Code a tous vos droits.
 - L'app en aperçu s'affiche depuis `apercu.samlepirate.org`, une adresse à elle, d'où elle ne peut pas atteindre le bureau. `SharedArrayBuffer` y manque, comme sur GitHub Pages.
+
+### Ouvrir tout Linux à un projet
+
+Le bouton **À part**, sous la conversation, dit ce que l'agent peut toucher. Cliquez dessus, puis « Ouvrir tout Linux » : il devient **Tout Linux**, pour ce projet seulement, jusqu'à ce que vous reveniez en arrière.
+
+L'agent et l'app ont alors tous vos droits dans la machine : `sudo`, `apt`, vos autres projets, vos clés, votre compte GitHub, le bureau avec `osctl`, un dossier relié de votre ordinateur. L'agent ne demande toujours rien avant d'agir.
+
+- **Sauvegardez d'abord** ce qui compte ([comment](linux.md#sauvegarder)). « Versions » ne remet en place que les fichiers du projet, pas le reste de la machine.
+- **Évitez-le pour le projet de quelqu'un d'autre** : son code aurait les mêmes droits.
+- **Remettre à part** arrête ce qui tournait, mais ne défait pas ce qui a été installé ou changé. L'agent oublie alors ce qui s'est dit avec tous les droits, car il a pu y lire des clés.
+- La publication, sa construction et Git restent à part dans les deux modes.
 
 ## Travailler avec l'agent
 
