@@ -4,6 +4,7 @@
  * the machine reads; here it is measured, completed and erased. The cache name,
  * the keys and the piece size are the service worker's.
  */
+import { SITE_BASE } from "./site.ts";
 const CACHE = "unkernelos-linux-v1";
 const PIECE = 262144;
 const SPAN = 16 * PIECE;
@@ -14,7 +15,7 @@ export interface OfflineCopy {
 }
 
 export const imageUrl = (distro: string): string =>
-  new URL(`${(import.meta.env.BASE_URL || "/").replace(/\/?$/, "/")}distros/${distro}.erofs`, window.location.href).href;
+  new URL(`${SITE_BASE}distros/${distro}.erofs`, window.location.href).href;
 
 export interface Span {
   readonly from: number;
@@ -102,7 +103,7 @@ export async function offlineCopy(distro: string): Promise<OfflineCopy | null> {
  */
 export async function keepApps(all: boolean, signal?: AbortSignal): Promise<void> {
   if (!import.meta.env.PROD || !supported()) return;
-  const base = new URL(import.meta.env.BASE_URL || "/", window.location.href);
+  const base = new URL(SITE_BASE, window.location.href);
   const files = (await fetch(new URL("files.json", base), { cache: "no-store", signal }).then((r) => (r.ok ? r.json() : []))) as string[];
   for (const f of files) {
     if (!all && !/\.(js|css)$/.test(f)) continue;

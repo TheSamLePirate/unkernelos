@@ -1,0 +1,46 @@
+# unkernelOS on a domain of its own. mirror.py keeps /srv/unkernelos up to date.
+os.example.org {
+	header {
+		# Shared memory needs an isolated page. (The site's service worker adjusts this for Safari.)
+		Cross-Origin-Opener-Policy same-origin
+		Cross-Origin-Embedder-Policy credentialless
+		Cross-Origin-Resource-Policy same-origin
+		Content-Security-Policy "frame-ancestors 'self'"
+		Strict-Transport-Security max-age=31536000
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	# The former address asks for this file before it sends anyone here.
+	header /manifest.webmanifest Access-Control-Allow-Origin *
+	# The names of these files carry a hash of what is in them.
+	@hashed path_regexp ^/(assets/.+-[\w-]{8}\.\w+|distros/debian-[0-9a-f]+/\d+\.bin)$
+	header @hashed Cache-Control "public, max-age=31536000, immutable"
+	@named not path_regexp ^/(assets/.+-[\w-]{8}\.\w+|distros/debian-[0-9a-f]+/\d+\.bin)$
+	header @named Cache-Control no-cache
+	handle_errors {
+		header Cache-Control no-store
+		respond "{err.status_code}"
+	}
+
+	# A tab opened before an update still finds the files of its version.
+	@before {
+		path /assets/* /distros/*
+		not file {
+			root /srv/unkernelos/current
+			try_files {path}
+		}
+	}
+	handle @before {
+		root * /srv/unkernelos/previous
+		file_server {
+			precompressed gzip
+		}
+	}
+	handle {
+		root * /srv/unkernelos/current
+		file_server {
+			precompressed gzip
+		}
+	}
+}

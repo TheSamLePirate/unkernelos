@@ -3,11 +3,14 @@ import ReactDOM from "react-dom/client";
 import { Desktop } from "./components/Desktop.tsx";
 import { keepApps, keepTools, onPieceMissed } from "./core/offline-image.ts";
 import { pwaStore } from "./core/pwa-service.ts";
+import { goHome, movedTo } from "./core/site.ts";
 import { wmStore } from "./wm/wm-store.ts";
 import "./fonts.css";
 import "./index.css";
 import { bootstrapCompanion } from "./core/companion-config.ts";
 import { startCompanionBridge } from "./core/companion-bridge.ts";
+
+if (await goHome()) await new Promise(() => {});
 
 // Shared memory (several processors, the kernel in workers) needs an isolated
 // page. Where the host does not send the headers the worker does, after a reload.
@@ -55,6 +58,16 @@ onPieceMissed(() =>
     { label: "Ouvrir", run: () => wmStore.openApp("settings", { tab: "storage" }) },
   ),
 );
+
+if (movedTo) {
+  setTimeout(() =>
+    wmStore.pushToast(
+      "unkernelOS a une nouvelle adresse",
+      `${movedTo}. Vos fichiers restent ici : sauvegardez-les, puis restaurez-les là-bas.`,
+      "info",
+      { label: "Comment faire", run: () => window.open("https://github.com/TheSamLePirate/unkernelos/blob/main/docs/linux.md#changer-dadresse", "_blank", "noopener") },
+    ), 4000);
+}
 
 // Once the machine has started, the apps not opened yet come quietly: they
 // open at once afterwards, and without a connection.

@@ -1329,7 +1329,7 @@ button{background:rgba(16,185,129,.25);border:1px solid rgba(52,211,153,.45);col
 <div class="list" id="list"></div>
 <script>
 const servers=[
-  {name:'unkernelOS Pages',url:'https://thesamlepirate.github.io/unkernelos/',hist:[]},
+  {name:'unkernelOS Pages',url:'https://os.samlepirate.org/',hist:[]},
   {name:'GitHub API',url:'https://api.github.com',hist:[]},
   {name:'Cloudflare Edge',url:'https://1.1.1.1',hist:[]},
 ];

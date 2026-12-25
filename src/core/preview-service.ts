@@ -1,3 +1,4 @@
+import { SITE_BASE } from "./site.ts";
 import type { GuestSocket, KernelHandle } from "unkernel";
 import { networkStore } from "./network-store.ts";
 
@@ -49,13 +50,9 @@ export class GuestPreviewRelay {
     return typeof navigator !== "undefined" && "serviceWorker" in navigator && window.isSecureContext;
   }
 
-  private baseUrl(): string {
-    return (import.meta.env.BASE_URL || "/").replace(/\/?$/, "/");
-  }
-
   public previewUrl(port: number, path = "/"): string {
     const clean = path.startsWith("/") ? path : `/${path}`;
-    return `${this.baseUrl()}vm/${this.vmId}/${port}${clean}`;
+    return `${SITE_BASE}vm/${this.vmId}/${port}${clean}`;
   }
 
   public attach(vm: KernelHandle | null): void {
@@ -85,9 +82,8 @@ export class GuestPreviewRelay {
     }
     if (!this.swReady) {
       this.swReady = (async () => {
-        const base = this.baseUrl();
-        const reg = await navigator.serviceWorker.register(`${base}vm-sw.js`, {
-          scope: `${base}vm/`,
+        const reg = await navigator.serviceWorker.register(`${SITE_BASE}vm-sw.js`, {
+          scope: `${SITE_BASE}vm/`,
           updateViaCache: "none",
         });
         if (reg.active) {

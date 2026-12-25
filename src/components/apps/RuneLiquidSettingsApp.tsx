@@ -1,3 +1,4 @@
+import { SITE_BASE } from "../../core/site.ts";
 import { Effect } from "effect";
 import { Code2, FolderPlus, Package, RefreshCw, Settings } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -98,10 +99,8 @@ export const RuneLiquidSettingsApp: React.FC = () => {
   const initialSnapshotRef = useRef(snapshot);
 
   const iframeSrc = useMemo(() => {
-    const rawBase = import.meta.env.BASE_URL ?? "/";
-    const base = rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
     const nonce = reloadNonce > 0 ? `?r=${reloadNonce}` : "";
-    return `${base}rune-apps/liquid-metal-settings/index.html${nonce}#state=${encodeURIComponent(
+    return `${SITE_BASE}rune-apps/liquid-metal-settings/index.html${nonce}#state=${encodeURIComponent(
       initialSnapshotRef.current
     )}`;
   }, [reloadNonce]);

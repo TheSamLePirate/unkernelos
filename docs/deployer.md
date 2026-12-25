@@ -19,7 +19,7 @@ Ensuite, chaque envoi sur `main` redéploie. Comptez trois minutes quand l'image
 3. construit la démo Rust et le site ;
 4. découpe l'image en morceaux de 1 Mo (`split-image.ts`) : GitHub Pages met jusqu'à 30 secondes à répondre pour un fichier de 950 Mo que personne n'a demandé récemment ;
 5. joue un démarrage et les modèles de Forge pour noter les morceaux à envoyer en premier (`record-start.ts`) ;
-6. publie.
+6. écrit la liste des fichiers et leurs empreintes (`site.sha256`), puis publie.
 
 L'image est reconstruite quand changent `build-debian-dev.sh`, `install-microml.sh`, `install-t3code.sh` ou `bun.lock`. Elle prend alors les dernières versions de Node, Bun, Claude Code, Pi et T3 Code, et les visiteurs retéléchargent leur copie hors connexion.
 
@@ -30,7 +30,8 @@ L'image est reconstruite quand changent `build-debian-dev.sh`, `install-microml.
 | Variable | Où | Rôle | Défaut |
 |---|---|---|---|
 | `VITE_WISP_URL` | variable du dépôt GitHub | relais réseau, séparés par des virgules | `wss://wisp.mercurywork.shop/` |
-| `VITE_BASE_PATH` | construction | dossier du site ; le workflow met `/<dépôt>/` | `/` |
+| `VITE_HOME_URL` | variable du dépôt GitHub | [adresse principale](#un-domaine-à-part), si le site en a une autre | aucune |
+| `VITE_BASE_PATH` | construction | dossier du site ; le workflow met `./`, qui convient partout | `/` |
 | `PORT` | `dev`, `start` | port local | 3080 |
 | `UNKERNEL_CACHE_DIR` | scripts, serveur | images de base | `.cache/distros` |
 
@@ -104,7 +105,27 @@ Puis, dans votre dépôt : `gh variable set VITE_WISP_URL --body "wss://relais.e
 
 Sur `votre-compte.github.io/unkernelos/`, unkernelOS partage son adresse avec **tous vos autres sites GitHub Pages**. Le navigateur leur donne le même stockage : une app publiée avec le même compte peut lire les clés enregistrées ici.
 
-Pour séparer, donnez au dépôt un domaine à lui (**Settings → Pages → Custom domain**) et mettez `VITE_BASE_PATH` à `/` dans le workflow. Attention : une nouvelle adresse est un nouveau stockage. Chacun doit [sauvegarder](linux.md#sauvegarder) puis restaurer sa machine.
+Une nouvelle adresse est un nouveau stockage : chacun doit [emporter ses fichiers](linux.md#changer-dadresse). Le site construit marche dans n'importe quel dossier, sans réglage.
+
+**Le plus simple** : donnez un domaine au dépôt, dans **Settings → Pages → Custom domain**. GitHub renvoie alors l'ancienne adresse vers la nouvelle, et les fichiers qui s'y trouvent ne sont plus accessibles : faites-le avant d'avoir des utilisateurs.
+
+**Avec un serveur à vous**, comme `os.samlepirate.org`, l'ancienne adresse reste ouverte. Le serveur recopie le site publié toutes les cinq minutes : GitHub n'a besoin d'aucun accès à votre machine. Il faut un nom de domaine qui pointe dessus, 3 Go libres, Python 3.11 et [Caddy](https://caddyserver.com). Les fichiers sont dans [`deploy/`](../deploy) ; remplacez-y l'adresse du site publié et le domaine.
+
+```bash
+sudo useradd --system --home-dir /srv/unkernelos --shell /usr/sbin/nologin unkernelos
+sudo install -d -o unkernelos -g unkernelos /srv/unkernelos
+sudo install -D -m 644 deploy/mirror.py /usr/local/lib/unkernelos/mirror.py
+sudo install -m 644 deploy/unkernelos-mirror.* /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now unkernelos-mirror.timer
+journalctl -u unkernelos-mirror      # « 1040 files, 1003 MB downloaded »
+```
+
+Ajoutez ensuite [`deploy/Caddyfile`](../deploy/Caddyfile) à votre configuration de Caddy, qui obtient le certificat HTTPS tout seul.
+
+- `mirror.py` compare chaque fichier à son empreinte SHA-256, et ne change de version que si tout est juste. La version d'avant reste servie aux onglets déjà ouverts.
+- Si vous avez votre relais, ajoutez le domaine à `WISP_ORIGINS`.
+- Quand la nouvelle adresse marche : `gh variable set VITE_HOME_URL --body "https://os.example.org/"`, puis redéployez. L'ancienne y envoie les nouveaux visiteurs, et prévient ceux qui ont déjà des fichiers.
 
 ## Ailleurs que GitHub Pages
 

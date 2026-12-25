@@ -1,3 +1,4 @@
+import { SITE_BASE } from "./site.ts";
 import { useSyncExternalStore } from "react";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -62,9 +63,14 @@ class PwaStore {
    */
   public async registerServiceWorker(): Promise<boolean> {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator) || !window.isSecureContext) return false;
-    const base = (import.meta.env.BASE_URL || "/").replace(/\/?$/, "/");
+    // Listens before it registers: the worker can take the page before the next line runs.
+    // Ten seconds without one: start with one processor rather than not at all.
+    const taken = new Promise<boolean>((resolve) => {
+      navigator.serviceWorker.addEventListener("controllerchange", () => resolve(true), { once: true });
+      setTimeout(() => resolve(false), 10_000);
+    });
     try {
-      const reg = await navigator.serviceWorker.register(`${base}sw.js`, { scope: base, updateViaCache: "none" });
+      const reg = await navigator.serviceWorker.register(`${SITE_BASE}sw.js`, { scope: SITE_BASE, updateViaCache: "none" });
       this.update({ swReady: Boolean(reg.active || navigator.serviceWorker.controller) });
     } catch (err) {
       console.warn("[unkernelOS] service worker registration failed:", err);
@@ -76,15 +82,11 @@ class PwaStore {
       return false;
     }
     if (sessionStorage.getItem(RELOADED)) return false;
-    // Ten seconds without a worker: start with one processor rather than not at all.
     const controlled =
       navigator.serviceWorker.controller !== null ||
       // A forced reload goes around a worker that is already there.
-      (await navigator.serviceWorker.getRegistration(base))?.active?.state === "activated" ||
-      (await new Promise<boolean>((resolve) => {
-        const timer = setTimeout(() => resolve(false), 10_000);
-        navigator.serviceWorker.addEventListener("controllerchange", () => { clearTimeout(timer); resolve(true); }, { once: true });
-      }));
+      (await navigator.serviceWorker.getRegistration(SITE_BASE))?.active?.state === "activated" ||
+      (await taken);
     if (!controlled) return false;
     sessionStorage.setItem(RELOADED, "1");
     window.location.reload();

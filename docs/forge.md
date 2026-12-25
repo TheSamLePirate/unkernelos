@@ -96,4 +96,4 @@ Vous obtenez l'adresse, un code QR et un lien à partager. « Mettre à jour » 
 
 ## Lien direct
 
-`https://thesamlepirate.github.io/unkernelos/?app=forge&prompt=Un%20quiz%20sur%20les%20oiseaux` ouvre Forge avec l'idée déjà écrite. Elle n'est jamais envoyée toute seule.
+`https://os.samlepirate.org/?app=forge&prompt=Un%20quiz%20sur%20les%20oiseaux` ouvre Forge avec l'idée déjà écrite. Elle n'est jamais envoyée toute seule.

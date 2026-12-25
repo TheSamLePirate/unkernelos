@@ -88,7 +88,10 @@ jobs:
 
       - name: Build static bundle for GitHub Pages
         env:
-          VITE_BASE_PATH: /${{ github.event.repository.name }}/
+          # Relative: the same files work here and on a domain of their own.
+          VITE_BASE_PATH: ./
+          # Optional repository variable: the site's main address, when this is not it.
+          VITE_HOME_URL: ${{ vars.VITE_HOME_URL }}
           # Optional repository variable: your own Wisp proxies, comma-separated.
           VITE_WISP_URL: ${{ vars.VITE_WISP_URL }}
         run: bun run build
@@ -105,6 +108,10 @@ jobs:
           echo "Site: ${SIZE} MB"
           # GitHub documents a 1 GB limit for a published site.
           [ "$SIZE" -le 1000 ] || echo "::warning::The site is ${SIZE} MB, over GitHub Pages' documented 1 GB limit. Trim scripts/build-debian-dev.sh."
+
+      # What a mirror needs to copy the site and check each file (deploy/mirror.py).
+      - name: List the files and their hashes
+        run: cd dist && find . -type f ! -name site.sha256 -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > /tmp/site.sha256 && mv /tmp/site.sha256 . && wc -l site.sha256
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

@@ -1,3 +1,4 @@
+import { SITE_BASE } from "./site.ts";
 import { getCompanionConfig } from "./companion-config.ts";
 import { Context, Effect, Fiber, Layer, PubSub, Schedule, SubscriptionRef } from "effect";
 import {
@@ -501,11 +502,10 @@ export const VmLive = Layer.effect(
         : 1;
 
       const isDebian = cfg.distro === "debian";
-      const base = (import.meta.env.BASE_URL || "/").replace(/\/?$/, "/");
       const distroUrl =
         cfg.distro === "none"
           ? undefined
-          : new URL(`${base}distros/${cfg.distro}.erofs`, window.location.href).href;
+          : new URL(`${SITE_BASE}distros/${cfg.distro}.erofs`, window.location.href).href;
 
       const cmdParts: string[] = [];
       if (cfg.safeMode) cmdParts.push("kw.root=initramfs");

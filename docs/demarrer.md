@@ -4,7 +4,7 @@ De la page vide à une application en ligne. Comptez dix minutes, surtout pour c
 
 ## 1. Ouvrir
 
-Allez sur **<https://thesamlepirate.github.io/unkernelos/>**. La page peut se recharger une fois toute seule : c'est normal. Linux démarre en quelques secondes, puis l'accueil s'affiche.
+Allez sur **<https://os.samlepirate.org/>**. Vous veniez de `thesamlepirate.github.io` ? Voyez [Changer d'adresse](linux.md#changer-dadresse). Linux démarre en quelques secondes, puis l'accueil s'affiche.
 
 La première visite télécharge environ 50 Mo pour démarrer. Une fois lancé, unkernelOS va chercher en arrière-plan environ 130 Mo de plus, pour que Forge marche aussi sans connexion. Il ne le fait pas si votre navigateur est en économie de données ou signale un réseau mobile. **Un iPhone ne le signale jamais** : préférez le Wi-Fi pour la première ouverture.
 

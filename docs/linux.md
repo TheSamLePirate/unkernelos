@@ -69,6 +69,18 @@ Ils sont sur un disque virtuel, dans le stockage privé du navigateur. Il fait 8
 
 Restaurer remplace tout le disque. Pour changer d'ordinateur ou de navigateur, sauvegardez dans l'un et restaurez dans l'autre.
 
+### Changer d'adresse
+
+unkernelOS est maintenant à **<https://os.samlepirate.org/>**. Le navigateur range les fichiers par adresse : ceux de `thesamlepirate.github.io/unkernelos` y restent, et cette adresse continue de marcher. Pour les emporter :
+
+1. **À l'ancienne adresse** : « Réglages → Stockage → Sauvegarder ». Si vous avez changé des réglages ou ajouté des mini-apps, « Pont des agents » → menu → « Enregistrer mon profil » aussi.
+2. **À la nouvelle** : « Réglages → Stockage → Restaurer », avec le fichier `.kwsparse`, puis votre profil au même endroit qu'à l'étape 1.
+3. Reconnectez vos comptes, dans « Réglages → Comptes ».
+4. **Vérifiez vos fichiers**, puis, à l'ancienne adresse : « Réglages → Avancé → Oublier les comptes et les clés ». Elle est partagée avec d'autres sites, qui pourraient les lire.
+5. Supprimez le fichier `.kwsparse`, ou gardez-le en lieu sûr : il contient vos clés.
+
+La musique, les tiroirs et l'apparence ont [leur propre sauvegarde](#sauvegarder).
+
 ### Un dossier de votre ordinateur
 
 Avec Chrome ou Edge, « Fichiers → Ajouter → Relier un dossier de cet ordinateur » le fait apparaître dans `/mnt/host/`.
