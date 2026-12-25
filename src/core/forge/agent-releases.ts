@@ -3,7 +3,7 @@
  * (« Chercher une version plus récente »), and each day by scripts/agents/watch.ts.
  */
 import type { AgentId } from "./agents.ts";
-import versions from "./agent-versions.json";
+import versions from "./agent-versions.json" with { type: "json" };
 
 export interface AgentRelease {
   readonly version: string;

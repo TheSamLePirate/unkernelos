@@ -18,6 +18,12 @@ test("every script for the guest is a script", () => {
   }
 });
 
+test("Node reads them too: the deployment records the machine's start with it (scripts/record-start.ts)", () => {
+  const r = Bun.spawnSync(["node", "--input-type=module", "-e", `await import("${join(import.meta.dir, "../src/core/forge/guest-scripts.ts")}")`]);
+  expect(r.stderr.toString().replace(/.*Warning.*\n?/g, "")).not.toContain("Error");
+  expect(r.exitCode).toBe(0);
+});
+
 test("a folder leads to the cage of its project, and never to another", () => {
   expect(projectOf("/home/user/workspace/blog")).toEqual({ slug: "blog", inside: "" });
   expect(projectOf("/home/user/workspace/blog/src/a")).toEqual({ slug: "blog", inside: "src/a" });
