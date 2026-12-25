@@ -1,3 +1,4 @@
+import { escapeHtml, holdPrograms } from "./untrusted.ts";
 import { Effect } from "effect";
 import { useSyncExternalStore } from "react";
 import { modStore, type AmbientParticlesKind } from "./mod-store.ts";
@@ -940,12 +941,12 @@ class ReactiveModEngine {
     return this.state.signals[key]?.value ?? fallback;
   }
 
-  /** Interpolates `{{signal.key}}` placeholders inside HTML templates */
+  /** Interpolates `{{signal.key}}` inside HTML. A value can come from a repository or a web service: it is text, never markup. */
   public interpolateTemplate(html: string): string {
     return html.replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (_m, key: string) => {
       const s = this.state.signals[key];
       if (!s) return "--";
-      return String(s.value);
+      return escapeHtml(String(s.value));
     });
   }
 
@@ -1618,8 +1619,27 @@ class ReactiveModEngine {
     };
   }
 
-  public importConfig(data: Partial<ReactiveModState> | undefined): void {
-    if (!data || typeof data !== "object") return;
+  /**
+   * Sources, bindings, scripts and surfaces are programs with every right of the page. From a
+   * file, the ones this desktop does not already have arrive switched off; `trusted` is for undoing.
+   * Returns how many were switched off.
+   */
+  public importConfig(given: Partial<ReactiveModState> | undefined, trusted = false): number {
+    if (!given || typeof given !== "object") return 0;
+    let off = 0;
+    const known = <T extends { readonly id: string; readonly enabled: boolean }>(list: readonly T[] | undefined, ours: readonly T[]) => {
+      if (!Array.isArray(list) || trusted) return list;
+      const held = holdPrograms<T>(list, ours);
+      off += held.off;
+      return held.list;
+    };
+    const data = {
+      ...given,
+      sources: known(given.sources, this.state.sources),
+      bindings: known(given.bindings, this.state.bindings),
+      scripts: known(given.scripts, this.state.scripts),
+      surfaces: known(given.surfaces, this.state.surfaces),
+    };
     this.state = {
       ...this.state,
       engineEnabled: typeof data.engineEnabled === "boolean" ? data.engineEnabled : this.state.engineEnabled,
@@ -1631,6 +1651,7 @@ class ReactiveModEngine {
     this.syncSchedulers();
     if (this.state.engineEnabled) this.evaluateBindings();
     this.emit(true);
+    return off;
   }
 
   public resetAll(): void {
@@ -1654,7 +1675,7 @@ export const reactiveEngine = new ReactiveModEngine();
 // Wire full reactive config (sources, bindings, scripts, surfaces) into Mod Pack v3 JSON export/import!
 modStore.attachReactiveBundleHooks({
   exportConfig: () => reactiveEngine.exportConfig(),
-  importConfig: (data) => reactiveEngine.importConfig(data as Partial<ReactiveModState>),
+  importConfig: (data, trusted) => reactiveEngine.importConfig(data as Partial<ReactiveModState>, trusted),
 });
 
 export function useReactiveMod(): ReactiveModState {

@@ -6,6 +6,7 @@ import {
   type ReactiveSurface,
   type SurfaceSlot,
 } from "../core/reactive-mod-engine.ts";
+import { frameSandbox } from "../core/untrusted.ts";
 import { spatial3dBridge } from "../gpu/spatial-3d-bridge.ts";
 
 /** Renders a live 60fps Canvas 2D surface scripted by a Reactive Mod */
@@ -167,7 +168,7 @@ const ReactiveIframeSurface: React.FC<{ surface: ReactiveSurface }> = ({ surface
       title={surface.name}
       src={surface.iframeUrl?.trim() ? surface.iframeUrl.trim() : undefined}
       srcDoc={!surface.iframeUrl?.trim() ? surface.html ?? "" : undefined}
-      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
+      sandbox={frameSandbox(surface.iframeUrl, window.location.href)}
       onLoad={() => {
         iframeRef.current?.contentWindow?.postMessage(
           {

@@ -3,6 +3,8 @@
 interface Ask {
   readonly title: string;
   readonly text?: string;
+  /** Shown whole, as it is, in a box that scrolls. */
+  readonly detail?: string;
   readonly action: string;
   readonly danger?: boolean;
 }
@@ -22,6 +24,12 @@ function open(q: Ask, value?: string): Promise<string | null> {
       const p = document.createElement("p");
       p.textContent = q.text;
       form.append(p);
+    }
+    if (q.detail) {
+      const pre = document.createElement("pre");
+      pre.textContent = q.detail;
+      pre.tabIndex = 0;
+      form.append(pre);
     }
     const input = document.createElement("input");
     if (value !== undefined) {
@@ -57,6 +65,7 @@ function open(q: Ask, value?: string): Promise<string | null> {
     });
     document.body.append(dialog);
     dialog.showModal();
+    if (q.detail) no.focus();
     if (value !== undefined) {
       input.focus();
       const dot = value.lastIndexOf(".");
@@ -68,3 +77,13 @@ function open(q: Ask, value?: string): Promise<string | null> {
 /** The typed text, or null when cancelled or empty. */
 export const askText = async (q: Ask & { readonly value?: string }): Promise<string | null> => (await open(q, q.value ?? "")) || null;
 export const askConfirm = async (q: Ask): Promise<boolean> => (await open(q)) !== null;
+export const askReplace = (names: readonly string[]): Promise<boolean> => {
+  const one = names.length === 1;
+  return askConfirm({
+    title: one ? `Remplacer « ${names[0]} » ?` : `Remplacer ${names.length} fichiers ?`,
+    text: one ? "Un fichier de ce nom existe déjà ici. Il n’y a pas de corbeille : son contenu sera perdu." : "Des fichiers de ces noms existent déjà ici. Il n’y a pas de corbeille : leur contenu sera perdu.",
+    detail: one ? undefined : names.join("\n"),
+    action: "Remplacer",
+    danger: true,
+  });
+};

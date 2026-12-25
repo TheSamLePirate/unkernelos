@@ -1,4 +1,5 @@
 import { RotateCcw, Trash2 } from "lucide-react";
+import { kernelOptionsProblem } from "../../../core/kernel-options.ts";
 import { Effect } from "effect";
 import React from "react";
 import { appRuntime, GithubAuthService, SettingsService, useVm, VmService } from "../../../core/runtime.ts";
@@ -33,7 +34,7 @@ export const AdvancedSection: React.FC = () => {
           checked={cfg.safeMode}
           onChange={(safeMode) => updateConfig({ safeMode })}
         />
-        <TextRow label="Options du noyau" hint="Ajoutées à la ligne de commande de Linux." mono value={cfg.cmdlineAppend} placeholder="quiet" onSave={(cmdlineAppend) => updateConfig({ cmdlineAppend })} />
+        <TextRow label="Options du noyau" hint={kernelOptionsProblem(cfg.cmdlineAppend) ?? "Ajoutées à la ligne de commande de Linux."} mono value={cfg.cmdlineAppend} placeholder="quiet" onSave={(cmdlineAppend) => updateConfig({ cmdlineAppend })} />
       </Section>
       <Section title="Moteur" intro={`Isolation de la page : ${isolated ? "active" : "absente"}. Transport en cours : ${transport}.`}>
         <ToggleRow label="Traduire le code en WebAssembly (JIT)" hint="Éteint, tout est bien plus lent. Utile seulement pour chercher une panne." checked={cfg.jit} onChange={(jit) => updateConfig({ jit })} />

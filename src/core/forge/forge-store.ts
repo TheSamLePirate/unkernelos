@@ -3,10 +3,10 @@
  * conversation, preview, versions and publication. The guest holds the truth;
  * this reads it, so closing the window, the tab or the lid loses nothing.
  */
-import { Effect, Stream } from "effect";
+import { Effect, Stream, SubscriptionRef } from "effect";
 import type { Subprocess } from "unkernel";
 import { useSyncExternalStore } from "react";
-import { appRuntime, SettingsService, VmService } from "../runtime.ts";
+import { appRuntime, GithubAuthService, SettingsService, VmService } from "../runtime.ts";
 import type { CredentialsConfig } from "../schema.ts";
 import { TimelineReader, EMPTY_TIMELINE, type ForgeAgent, type Timeline } from "./agent-log.ts";
 import { GithubRest } from "./github-rest.ts";
@@ -221,9 +221,11 @@ class ForgeStore {
   async refresh(): Promise<void> {
     const { stdout, exitCode } = await forgeShell(guest.LIST);
     if (exitCode !== 0) return;
+    const account = await appRuntime.runPromise(Effect.flatMap(GithubAuthService, (g) => SubscriptionRef.get(g.stateRef)));
+    const login = account.user?.login ?? "";
     const projects: Project[] = [];
     for (const line of stdout.split("\n")) {
-      const [slug, changed, web, busy, meta] = line.split("\t");
+      const [slug, changed, web, busy, origin, meta] = line.split("\t");
       if (!slug) continue;
       let m: Partial<ProjectMeta> = {};
       try {
@@ -242,6 +244,7 @@ class ForgeStore {
         changedAt: Number(changed) * 1000,
         web: web === "1",
         busy: busy === "1",
+        foreign: guest.isForeign(m.foreign, Boolean(m.createdAt), origin ?? "", login),
       });
     }
     projects.sort((a, b) => b.changedAt - a.changedAt);
@@ -466,6 +469,8 @@ class ForgeStore {
   async send(slug: string, text: string, context = ""): Promise<void> {
     const words = text.trim();
     if (!words) return;
+    // The agent asks nothing, and the folder's own files tell it what to do.
+    if (this.project(slug)?.foreign) throw new Error("Dites d'abord que vous faites confiance à ce projet.");
     const creds = await credentials();
     const agent = pickAgent(creds, this.state.signedIn);
     if (!agent) throw new Error("Connectez un compte IA pour demander des changements.");

@@ -13,6 +13,8 @@
 .fg option { color: #162b31; background: #fff; }
 .fg-spin { animation: fg-spin 900ms linear infinite; }
 @keyframes fg-spin { to { rotate: 1turn; } }
+/* Someone else's project: the question comes before the request. */
+.fg-trust { display: grid; justify-items: start; gap: 10px; padding: 12px 14px; border: 1px solid var(--hz-line); border-radius: var(--hz-r-m); font-size: var(--hz-text-m); line-height: 1.5; }
 .fg-error { color: var(--hz-danger); }
 .fg-fine { color: var(--hz-dim); font-size: var(--hz-text-s); }
 .fg-fine svg { display: inline; vertical-align: -2px; }

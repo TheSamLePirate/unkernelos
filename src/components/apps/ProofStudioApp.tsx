@@ -34,7 +34,7 @@ import { appRuntime, GuestFsService, useSubscriptionRef, useVm } from "../../cor
 import { ToolchainService, type ToolchainSnapshot } from "../../core/toolchain-service.ts";
 import { useWm, wmStore } from "../../wm/wm-store.ts";
 import { ActionMenu, below } from "../horizon/ActionMenu.tsx";
-import { askText } from "../horizon/ask.ts";
+import { askReplace, askText } from "../horizon/ask.ts";
 import { StoryView } from "./proof/StoryView.tsx";
 import { CodeEditor, type CodeEditorHandle, type EditorMarker } from "./shared/CodeEditor.tsx";
 import { CopyButton, Empty, IconButton, Note, PaneSwitch, Popover, Segmented } from "./shared/tool.tsx";
@@ -396,16 +396,22 @@ export const ProofStudioApp: React.FC = () => {
     if (vmReady) void check(ex.source);
   };
 
+  const savedTo = useRef("");
   const saveToWorkspace = async () => {
     const dir = activeWorkspaceDir || "/home/user/workspace";
     const defaultName = `${activeExample?.id || "preuves"}.poule`;
     const chosen = await askText({ title: "Enregistrer la preuve", text: `Dans ${dir}`, value: defaultName, action: "Enregistrer" });
     if (!chosen?.trim()) return;
     const full = chosen.startsWith("/") ? chosen.trim() : `${dir}/${chosen.trim()}`.replace(/\/+/g, "/");
+    if (full !== savedTo.current) {
+      const there = await appRuntime.runPromise(Effect.either(Effect.flatMap(GuestFsService, (fs) => fs.exists(full))));
+      if (there._tag === "Right" && there.right && !(await askReplace([full.split("/").pop()!]))) return;
+    }
     const res = await appRuntime.runPromise(
       Effect.either(Effect.flatMap(GuestFsService, (fs) => fs.writeFileText(full, source)))
     );
     if (res._tag === "Right") {
+      savedTo.current = full;
       wmStore.pushToast("Preuve enregistrée", full, "success");
     } else {
       wmStore.pushToast("La preuve n’a pas été enregistrée", res.left.message, "error");

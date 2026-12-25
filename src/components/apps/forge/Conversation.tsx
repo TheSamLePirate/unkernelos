@@ -252,6 +252,12 @@ export const Conversation: React.FC<{
       </div>
       <Todos timeline={timeline} />
       <div className="fg-compose">
+        {project.foreign && (
+          <div className="fg-trust">
+            <p>Ce projet vient de quelqu'un d'autre. L'agent y suivrait ses consignes, avec vos clés à portée.</p>
+            <button type="button" className="hz-btn" onClick={() => void forgeStore.trust(project.slug)}>Je lui fais confiance</button>
+          </div>
+        )}
         {error && <p className="fg-error" role="alert">{error}</p>}
         {picked && <p className="fg-chip"><MousePointerClick size={13} />{picked.label}<button onClick={() => onPicked(null)} aria-label="Retirer"><X size={13} /></button></p>}
         <Composer

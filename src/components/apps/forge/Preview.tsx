@@ -77,7 +77,7 @@ export const Preview: React.FC<{
         )}
         {project.foreign && (
           <div className="fg-cover">
-            <p>Ce projet n'est pas dans votre compte GitHub. Une fois lancé, son code tourne dans votre machine, où se trouvent vos clés : ne le lancez que si vous faites confiance à son auteur.</p>
+            <p>Ce projet n'est pas dans votre compte GitHub. Une fois lancé, son code tourne dans votre machine, où se trouvent vos clés, et l'agent suit les consignes qu'il contient. Continuez seulement si vous faites confiance à son auteur.</p>
             <div><button className="hz-btn hz-btn-primary" onClick={() => void forgeStore.trust(project.slug)}>Lancer l'app</button></div>
           </div>
         )}

@@ -79,7 +79,7 @@ git config --file "$HOME/.forge/gitconfig" user.email "$GIT_EMAIL"
 git config --file "$HOME/.forge/gitconfig" init.defaultBranch main`;
 export const SETUP_ENV = { AGENT_SH, DEV_SH };
 
-/** One project a line: slug, last change, publishable, agent alive, meta.json. */
+/** One project a line: slug, last change, publishable, agent alive, where it was cloned from, meta.json. */
 export const LIST = `${ALIVE}cd "$HOME/workspace" 2>/dev/null || exit 0
 for d in */; do
   d="\${d%/}"; [ "$d" = '*' ] && continue
@@ -87,8 +87,19 @@ for d in */; do
   if [ -f "$d/index.html" ] || grep -qs '"build"[[:space:]]*:' "$d/package.json"; then W=1; else W=0; fi
   A=0; alive "$M/agent.pid" && A=1
   T="$(git -C "$d" log -1 --format=%ct 2>/dev/null || stat -c %Y "$d")"
-  printf '%s\\t%s\\t%s\\t%s\\t%s\\n' "$d" "$T" "$W" "$A" "$(cat "$M/meta.json" 2>/dev/null | tr -d '\\n\\t')"
+  O=""; [ -d "$d/.git" ] && O="$(git -C "$d" config --get remote.origin.url 2>/dev/null | tr -d '\\n\\t')"
+  printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$d" "$T" "$W" "$A" "$O" "$(cat "$M/meta.json" 2>/dev/null | tr -d '\\n\\t')"
 done`;
+
+/**
+ * Whether nothing of a folder may run before the user agrees. Forge's own note decides; a folder
+ * it does not know (cloned in a terminal) is someone else's unless it comes from this account.
+ */
+export function isForeign(noted: boolean | undefined, known: boolean, origin: string, login: string): boolean {
+  if (noted !== undefined || known || !origin) return Boolean(noted);
+  const owner = /github\.com[:/]([^/]+)\//i.exec(origin)?.[1]?.toLowerCase();
+  return !login || owner !== login.toLowerCase();
+}
 
 export const SAVE_META = `mkdir -p "$HOME/.forge/$SLUG/runs"; printf '%s' "$META" > "$HOME/.forge/$SLUG/meta.json"`;
 

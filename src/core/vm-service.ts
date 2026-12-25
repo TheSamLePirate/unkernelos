@@ -42,6 +42,7 @@ import { clearSession, loadSession, readSessionMeta, saveSession } from "./sessi
 import { GuestAudioEngine } from "./audio-engine.ts";
 import { GuestExecError, KernelBootError, KernelNotRunningError } from "./errors.ts";
 import { imageReady } from "./offline-image.ts";
+import { safeKernelOptions } from "./kernel-options.ts";
 import { resolveWispServers } from "./net-config.ts";
 import { GuestPreviewRelay } from "./preview-service.ts";
 import type { CredentialsConfig, UnkernelConfig } from "./schema.ts";
@@ -510,7 +511,8 @@ export const VmLive = Layer.effect(
       if (cfg.safeMode) cmdParts.push("kw.root=initramfs");
       if (cfg.wayland && isDebian) cmdParts.push("kw.wayland=1");
       if (cfg.gl && isDebian && !cfg.gpu) cmdParts.push("kw.gl=1");
-      if (cfg.cmdlineAppend.trim()) cmdParts.push(cfg.cmdlineAppend.trim());
+      const extra = safeKernelOptions(cfg.cmdlineAppend);
+      if (extra) cmdParts.push(extra);
 
       const localCompanion = getCompanionConfig();
       const wispServers = localCompanion

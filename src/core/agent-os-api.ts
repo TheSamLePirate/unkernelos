@@ -1,5 +1,6 @@
 import { parseBrowserAddress } from "./browser-address.ts";
 import { SKILL_MODDING_MD, SKILL_REACTIVE_MD, SKILL_OS_CONTROL_MD } from "./builtin-agent-skills.ts";
+import { describeCall, judge, type AgentPermissionMode, type CallSource } from "./agent-permissions.ts";
 import { listAgentSkills, readAgentSkill } from "./agent-skills-service.ts";
 import { surfaceRegistry } from './app-surface-registry.tsx';
 import { contextStore } from './context-store.ts';
@@ -91,7 +92,7 @@ export interface OsApiMethodDef {
 export interface AgentApiCallRecord {
   readonly id: string;
   readonly timestamp: number;
-  readonly source: "guest-cli" | "mcp" | "ui" | "window-api";
+  readonly source: CallSource;
   readonly method: string;
   readonly params: Record<string, unknown>;
   readonly ok: boolean;
@@ -1444,55 +1445,6 @@ const AGENT_KV_PREFIX = "unkernelos:agent-kv:";
 const SERVICES_STORAGE_KEY = "unkernelos:services:v1";
 const PERM_MODE_STORAGE_KEY = "unkernelos:agent-perm-mode:v1";
 
-export type AgentPermissionMode = "auto" | "supervised" | "read-only";
-
-const READ_ONLY_METHODS = new Set([
-  "skills.list",
-  "skills.read",
-  "guest.fs.list",
-  "guest.fs.read",
-  "horizon.status",
-  "horizon.sessions",
-  "horizon.session.read",
-  "system.info",
-  "system.clipboard.read",
-  "system.clipboard.history",
-  "system.screenshot",
-  "wm.apps",
-  "wm.windows",
-  "workspace.get",
-  "preview.ports",
-  "preview.url",
-  "theme.list",
-  "config.get",
-  "wayland.list",
-  "github.status",
-  "browser.storage.get",
-  "services.list",
-  "mount.list",
-  "app.list",
-  "app.sdk",
-  "workflow.list",
-  "swarm.status",
-]);
-
-const SENSITIVE_METHODS = new Set([
-  "guest.exec",
-  "guest.fs.write",
-  "guest.fs.mkdir",
-  "guest.fs.remove",
-  "guest.fs.rename",
-  "guest.fs.copy",
-  "github.deployPages",
-  "system.vm",
-  "app.install",
-  "app.uninstall",
-  "config.set",
-  "browser.download",
-  "wm.close",
-  "system.lock",
-]);
-
 function loadPermMode(): AgentPermissionMode {
   if (typeof localStorage === "undefined") return "auto";
   const v = localStorage.getItem(PERM_MODE_STORAGE_KEY);
@@ -1570,6 +1522,49 @@ export function useAgentApi(): AgentApiState {
   return useSyncExternalStore(agentApiStore.subscribe, agentApiStore.getSnapshot);
 }
 
+interface CallMeta {
+  readonly source: CallSource;
+  readonly callerPid?: number;
+  readonly callerCwd?: string;
+  /** The mini-app that calls. `key` changes with its code: a new version asks again. */
+  readonly app?: { readonly key: string; readonly title: string };
+}
+
+/** Answers given to mini-apps; forgotten with the page. */
+const appConsents = new Map<string, Promise<boolean>>();
+
+export function forgetAppConsent(key: string): void {
+  appConsents.delete(key);
+}
+
+async function requireConsent(method: string, params: Record<string, unknown>, meta: CallMeta): Promise<void> {
+  const verdict = judge(meta.source, agentApiStore.getSnapshot().permissionMode, method, params);
+  if (verdict === "allow") return;
+  if (verdict === "refuse") throw new Error(`Blocked by Agent OS Firewall (Read-Only mode): '${method}' is disabled.`);
+  if (verdict === "ask-once" && meta.app) {
+    const { key, title } = meta.app;
+    let answer = appConsents.get(key);
+    if (!answer) {
+      answer = askConfirm({
+        title: `Laisser « ${title} » agir sur votre machine ?`,
+        text: "Cette mini-app pourra lire vos fichiers, lancer des commandes Linux et publier, jusqu’au rechargement de la page. Acceptez seulement si vous faites confiance à son auteur. Elle demande d’abord :",
+        detail: describeCall(method, params),
+        action: "Autoriser",
+      });
+      appConsents.set(key, answer);
+    }
+    if (await answer) return;
+    throw new Error(`User denied mini-app action '${method}'`);
+  }
+  const ok = await askConfirm({
+    title: meta.app ? `« ${meta.app.title} » demande votre accord` : "Un agent demande votre accord",
+    text: "Voici tout ce qu’il veut faire :",
+    detail: describeCall(method, params),
+    action: "Autoriser",
+  });
+  if (!ok) throw new Error(`User denied agent action '${method}'`);
+}
+
 /**
  * Execute any host WebOS action directly and return structured JSON.
  * Used by: native `osctl` Linux host command, MCP stdio server (`osctl mcp`),
@@ -1578,27 +1573,11 @@ export function useAgentApi(): AgentApiState {
 export async function executeOsAction(
   method: string,
   params: Record<string, unknown> = {},
-  meta: { source: AgentApiCallRecord["source"]; callerPid?: number; callerCwd?: string } = { source: "ui" }
+  meta: CallMeta = { source: "ui" }
 ): Promise<unknown> {
   const t0 = performance.now();
   try {
-    // Enforce Agent Permission Firewall for external guest/MCP callers
-    if (meta.source === "guest-cli" || meta.source === "mcp") {
-      const mode = agentApiStore.getSnapshot().permissionMode;
-      if (mode === "read-only" && !READ_ONLY_METHODS.has(method)) {
-        throw new Error(`Blocked by Agent OS Firewall (Read-Only mode): '${method}' is disabled.`);
-      }
-      if (mode === "supervised" && SENSITIVE_METHODS.has(method)) {
-        const ok = await askConfirm({
-          title: "Un agent demande votre accord",
-          text: `Il veut utiliser « ${method} » avec : ${JSON.stringify(params).slice(0, 400)}`,
-          action: "Autoriser",
-        });
-        if (!ok) {
-          throw new Error(`User denied agent action '${method}'`);
-        }
-      }
-    }
+    await requireConsent(method, params, meta);
 
     const result = await dispatchOsAction(method, params);
     // Feed real-time AI agent activity & estimated token usage into the Reactive Signal Bus
@@ -1769,8 +1748,8 @@ async function dispatchOsAction(method: string, p: Record<string, unknown>): Pro
             : method === "guest.fs.remove"
               ? f.remove(path)
               : method === "guest.fs.rename"
-                ? f.rename(path, requiredGuestPath(p.to))
-                : f.copy(path, requiredGuestPath(p.to)),
+                ? f.rename(path, requiredGuestPath(p.to), true)
+                : f.copy(path, requiredGuestPath(p.to), true),
         ),
       );
       return { ok: true, path };

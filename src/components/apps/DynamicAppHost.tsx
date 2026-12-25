@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { executeOsAction } from "../../core/agent-os-api.ts";
+import { executeOsAction, forgetAppConsent } from "../../core/agent-os-api.ts";
 import {
   dynamicAppsStore,
   useDynamicApps,
@@ -40,6 +40,9 @@ export const DynamicAppHost: React.FC<{ dynamicAppId: string }> = ({
   const [error, setError] = useState<string | null>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
+  const source = useRef("");
+  const consent = useRef({ key: "", title: "" });
+  consent.current = { key: `${dynamicAppId}\n${source.current}`, title: app?.title ?? dynamicAppId };
   const token = useRef(crypto.randomUUID()),
     pending = useRef(
       new Map<
@@ -98,6 +101,7 @@ export const DynamicAppHost: React.FC<{ dynamicAppId: string }> = ({
       );
       if (loadingToken !== token.current) return;
       if (res._tag === "Right") {
+        source.current = res.right;
         setSrcDoc(injectBridge(res.right, token.current));
         setReloadKey((k) => k + 1);
       } else {
@@ -105,6 +109,7 @@ export const DynamicAppHost: React.FC<{ dynamicAppId: string }> = ({
       }
       return;
     }
+    source.current = app.html ?? "";
     setSrcDoc(
       injectBridge(
         app.html ||
@@ -236,7 +241,8 @@ export const DynamicAppHost: React.FC<{ dynamicAppId: string }> = ({
         sender = ev.source;
       try {
         const result = await executeOsAction(d.method, d.params ?? {}, {
-          source: "window-api",
+          source: "mini-app",
+          app: consent.current,
         });
         if (
           token.current !== documentToken ||
@@ -292,7 +298,7 @@ export const DynamicAppHost: React.FC<{ dynamicAppId: string }> = ({
       <div className="tl-bar !min-h-10 !py-0.5">
         <span className="tl-grow tl-cut tl-muted px-1" title={app.guestPath ?? app.description}>{app.description}</span>
         {app.guestPath && <IconButton label="Modifier le code" icon={Code2} onClick={() => wmStore.openFileInIde(app.guestPath!)} />}
-        <IconButton label="Recharger" icon={RefreshCw} onClick={() => void loadContent()} />
+        <IconButton label="Recharger" icon={RefreshCw} onClick={() => { forgetAppConsent(consent.current.key); void loadContent(); }} />
         <IconButton label="Supprimer cette mini-app" icon={Trash2} onClick={() => void uninstall()} />
       </div>
 

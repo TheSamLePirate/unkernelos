@@ -517,7 +517,7 @@ const Mods: React.FC = () => {
     const res = modStore.importBundleJson(await file.text());
     if (res.ok) {
       setCss(modStore.getSnapshot().userCss);
-      wmStore.pushToast("Apparence importée", file.name, "success");
+      wmStore.pushToast("Apparence importée", res.off ? `${res.off} élément${res.off > 1 ? "s" : ""} en direct, resté${res.off > 1 ? "s" : ""} éteint${res.off > 1 ? "s" : ""} : ce sont des programmes. Lisez-les avant de les allumer.` : file.name, res.off ? "warn" : "success");
     } else wmStore.pushToast("Fichier refusé", res.error ?? "Ce n’est pas un fichier d’apparence.", "error");
   };
   return (
