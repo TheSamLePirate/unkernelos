@@ -1,24 +1,20 @@
-# Horizon — interface principale d’unkernelOS
+# Horizon : fonctionnement interne
 
-Horizon compose les applications réelles du bureau dans un plan de travail central et une profondeur continue vers les deux côtés. Chaque fenêtre reste montée avec sa session React, son terminal ou sa surface Linux. Les vues latérales ne sont pas des captures recréées.
+Pour s'en servir, lisez [Le bureau](bureau.md). Cette page s'adresse à qui modifie Horizon ou écrit une app qui s'y intègre.
 
-## Utilisation
+Horizon compose les applications réelles dans un plan central et une profondeur continue vers les deux côtés. Chaque fenêtre reste montée avec sa session React, son terminal ou sa surface Linux : les vues latérales ne sont pas des captures.
 
-- Ouvrir une app dans le dock ou le lanceur ; une nouvelle fenêtre prend sa place au centre et les autres restent accessibles dans les ailes.
-- Glisser l’en-tête vers un côté : la fenêtre recule, tourne et diminue progressivement selon sa position. Le relâchement conserve sa profondeur et sa hauteur ; les côtés ne sont pas des rectangles de snapping.
-- Aller jusqu’à l’extrémité gauche/droite pour docker la session. Le repère annonce **Relâcher pour docker**. L’élément du dock garde la vraie app montée. Glisser son icône vers le centre la ressort ; sa flèche de rappel offre une alternative sans drag. Le menu propose aussi **Docker à gauche/droite**.
-- Échap, annulation du pointeur ou perte de fenêtre annulent le geste. Le mode à plat conserve les tailles progressives, en supprimant la rotation.
-- Rappeler avec le titre d’une carte, le dock, **Toutes les fenêtres** ou le menu de fenêtre. Les boutons du chrome offrent aussi un placement sans drag.
-- Choisir une, deux ou trois fenêtres centrales dans la barre d’espace. Les huit bords/coins permettent le resize ; le menu offre une taille numérique.
-- Le bouton vert **Plein écran**, le double-clic sur le titre ou le menu de fenêtre couvrent toute la largeur et toute la hauteur du navigateur, au-dessus des barres et du dock. **Restaurer la fenêtre** retrouve la taille et la disposition précédentes, sans recréer l’app. Le tiroir coulisse alors à l’intérieur de l’écran. La vue des fenêtres reste accessible par F3. Les agents utilisent `wm.snap` avec `zone: "maximize"`, puis `zone: "none"` pour restaurer.
-- F3 montre toutes les fenêtres ; F4 toutes les applications. Les boutons restent disponibles lorsque le système ou le navigateur réserve une touche.
-- Ctrl/⌘ + Alt + flèche gauche/droite/haut place la fenêtre active dans une aile ou au centre ; Ctrl/⌘ + Alt + Z annule le placement et Shift permet de rétablir.
-- Les raccourcis de l’app, la saisie et la composition IME ont priorité sur les raccourcis généraux non explicites. Les raccourcis ne constituent pas un keymap personnalisable dans cette version.
-- Le tiroir est directement attaché au bord de sa propre fenêtre, dans le même plan transformé. L’onglet latéral et le bouton de barre de titre le font coulisser. Plusieurs tiroirs peuvent rester ouverts ; fermer l’un ne ferme pas les autres et conserve son brouillon.
-- Sélectionner du texte, puis ouvrir le tiroir de cette fenêtre et choisir **Garder la sélection**. Les copies attribuables dans les apps intégrées alimentent aussi sa liste d’extraits et de copies. Ce tiroir est non modal : il ne bloque pas le reste du bureau.
-- Déposer des textes, images, fichiers hôtes ou références de fichiers Linux. Les fichiers Linux restent des références au fichier courant ; leur téléchargement peut échouer si la source a disparu.
-- Dans l’explorateur, glisser un fichier vers un autre dossier le copie ; Shift demande un déplacement. Les collisions de noms créent une destination distincte.
-- Les **Réglages rapides** proposent une apparence claire/sombre, les surfaces à plat, les mouvements réduits et le mode privé. Le bureau classique est accessible même avec des apps ouvertes.
+## Placement
+
+- Une fenêtre est `center`, `left` ou `right`, avec une profondeur, une hauteur et un point de saisie de 0 à 1 (`src/wm/horizon-layout.ts`).
+- Sa taille suit `exp(-2,65 × profondeur)`, sa rotation `22° × profondeur`. « Fenêtres à plat » supprime la rotation, pas la réduction.
+- Le geste commence après 5 px à la souris, 10 px au doigt. À partir d'une profondeur de 0,94, elle devient une icône latérale ; le repère annonce « Relâchez pour réduire en icône ».
+- Échap, l'annulation du pointeur ou un changement de taille de la page annulent le geste. 30 placements peuvent être annulés.
+- Une, deux ou trois fenêtres au centre ; les autres vont dans l'aile la moins remplie (`settleHorizon`).
+- Le plein écran couvre tout le navigateur sans recréer l'app. Agents : `wm.snap` avec `zone: "maximize"`, puis `zone: "none"`.
+- Le terminal garde toutes les touches, F3 et F4 compris. Ailleurs, l'app, la saisie et la composition passent avant les raccourcis du bureau.
+
+**Ne sont pas gardés au rechargement** : les fenêtres ouvertes, la disposition 1/2/3, le mode à plat, le mode privé, les partages avec les agents.
 
 Ouvrir un tiroir sur une surface distante ou dockée agrandit temporairement son plan pour permettre la lecture, tout en conservant sa profondeur mémorisée et sa session. Le fermer retrouve sa taille précédente. Le tiroir est ajusté au viewport avec son propriétaire ; il ne devient pas un panneau global du bureau. Sur téléphone, il coulisse à l’intérieur de la fenêtre.
 
@@ -26,13 +22,13 @@ Sur téléphone, chaque app occupe tout l’écran au-dessus d’une barre **Acc
 
 ## Bureaux, thèmes et mods
 
-Horizon est le bureau par défaut des nouvelles installations. **Réglages → Apparence** et **Mod Studio → Votre bureau** permettent de passer entre Horizon et le bureau classique. Les fenêtres, sessions, brouillons, terminaux et surfaces applicatives restent montés pendant la bascule. Les coordonnées classiques sont conservées ; revenir à Horizon retrouve les placements spatiaux mémorisés.
+Horizon est le bureau par défaut des nouvelles installations. **Réglages → Apparence → Thème** et **Personnalisation → Bureaux** permettent de passer entre Horizon et le bureau classique. Les fenêtres, sessions, brouillons, terminaux et surfaces applicatives restent montés pendant la bascule. Les coordonnées classiques sont conservées ; revenir à Horizon retrouve les placements spatiaux mémorisés.
 
 Choisir une variante Windows, GNOME, KDE, XFCE, Compiz, macOS ou visionOS active son vrai bureau classique et ses décors. Une décoration classique, un réglage de dock/taskbar ou un effet de fenêtres classique active également ce bureau. Activer une scène 3D sélectionne le compositor 3D classique. La variante **Horizon** rétablit le profil spatial par défaut. Une simple bascule de bureau conserve les réglages de thème en cours.
 
-Les couleurs, polices, transparences et flous partagent les tokens du moteur de thèmes. Les fenêtres Horizon publient aussi les sélecteurs `.glass-surface` / `.glass-surface-focused`, le dock `.glass-dock`, la barre `.glass-bar` et les titres `[data-unkernel-titlebar]`. Les mods CSS existants et le CSS utilisateur peuvent ainsi cibler les deux bureaux. Les widgets et effets globaux sont disponibles dans Horizon ; les emplacements réactifs `topbar`, `dock` et `titlebar` le sont aussi.
+Les couleurs, polices, transparences et flous partagent les tokens du moteur de thèmes. Les fenêtres Horizon publient aussi les sélecteurs `.glass-surface` / `.glass-surface-focused`, le dock `.glass-dock`, la barre `.glass-bar` et les titres `[data-unkernel-titlebar]`. Les mods CSS existants et le CSS utilisateur peuvent ainsi cibler les deux bureaux. Les widgets HTML et les effets sont disponibles dans Horizon (« Horloge et notes » est propre au bureau classique) ; les emplacements réactifs `topbar`, `dock` et `titlebar` le sont aussi.
 
-Choisir une image ou un shader remplace le paysage d’origine dans Horizon. **Réglages → Apparence → Paysage Horizon** le rétablit. Le choix du bureau et du fond est conservé dans les variantes personnalisées et les exports/imports de configuration.
+Choisir une image ou un shader remplace le paysage d’origine dans Horizon. **Réglages → Apparence → Thème**, fond « Paysage Horizon », le rétablit. Le choix du bureau et du fond est conservé dans les variantes personnalisées et les exports/imports de configuration.
 
 Le contenu applicatif utilise un hôte DOM stable lors d’un changement de décor. La bascule utilise [les déplacements DOM atomiques](https://developer.mozilla.org/en-US/docs/Web/API/Element/moveBefore) lorsqu’ils sont disponibles pour conserver aussi les documents d’iframe. Sur un navigateur sans cette API, les composants React et leurs états restent montés, mais les iframes peuvent se recharger lors de la bascule.
 
@@ -42,9 +38,9 @@ Les métadonnées, extraits, événements et dispositions sont dans IndexedDB `u
 
 Deux fenêtres ont des tiroirs distincts. Notes, l’éditeur et l’explorateur associent leur contexte au document/dossier et à la vue. Une réouverture peut retrouver un contexte non utilisé de ce document, avec priorité au plus récent. La reprise d’un espace conserve les identifiants et les placements. Les documents Notes et IDE ainsi que le dossier de l’explorateur sont réouverts depuis leurs références.
 
-Une disposition enregistrée ne constitue pas un snapshot de la mémoire Linux : un terminal fermé rouvre un processus ; une app Wayland disparue doit être relancée. Un document non enregistré est protégé par le dialogue de fermeture de sa fenêtre intégrée. La fermeture de l’onglet reste soumise au cycle de vie du navigateur et de la VM.
+Une disposition enregistrée ne constitue pas un snapshot de la mémoire Linux : un terminal fermé rouvre un processus ; une app Wayland disparue doit être relancée. Un document non enregistré est protégé par le dialogue de fermeture du **cadre Horizon** seulement : ni le menu du dock, ni le bureau classique, ni la fermeture de la page ne posent la question ([défaut E11](AUDIT.md#e11)).
 
-Le mode privé empêche les nouveaux ajouts et événements. Il ne supprime pas les données déjà conservées. Les exports du tiroir contiennent les références et extraits ; les blobs se téléchargent individuellement.
+Le mode privé empêche les nouveaux ajouts dans les tiroirs et leurs événements. Il ne supprime rien, ne couvre pas les textes copiés et s’éteint au rechargement ([défaut E18](AUDIT.md#e18)). Les exports du tiroir contiennent les références et extraits ; les blobs se téléchargent individuellement.
 
 ## Applications compatibles avec le dock
 
@@ -71,17 +67,17 @@ useAppSurface({
 
 Champs disponibles : `label`, `value`, `detail`, `glyph`, `primaryAction`, `progress` (0–1). Les glyphes fournis sont `play`, `pause`, `sun`, `cloud`, `rain`, `snow`, `activity` ; sans glyphe, l’icône de l’application est utilisée. Une météo pourrait publier `glyph: "sun", value: "21°"` depuis ses vraies données. Ce contrat ne crée pas un lecteur ou un service météo factice.
 
-Sonora, le lecteur MP3, utilise cette interface pour proposer play/pause et la progression dans les docks gauche/droite. Le Shader/Synth utilise aussi cette interface : son élément de dock devient une commande pause/reprise et expose son scénario courant. Notes montre son état enregistré/modifié. Pour les autres apps, l’icône rappelle la fenêtre ; les commandes de contexte et de rappel restent distinctes. Les actions du dock sont déclenchées par l’utilisateur ; les agents continuent à utiliser les grants et contrôles de révision décrits ci-dessous.
+Musique utilise cette interface pour proposer play/pause et la progression dans les docks gauche/droite. Images et sons utilise aussi cette interface : son élément de dock devient une commande pause/reprise et expose son scénario courant. Notes montre son état enregistré/modifié. Pour les autres apps, l’icône rappelle la fenêtre ; les commandes de contexte et de rappel restent distinctes. Les actions du dock sont déclenchées par l’utilisateur ; les agents continuent à utiliser les grants et contrôles de révision décrits ci-dessous.
 
 La vue de dock ne remplace pas le composant applicatif et ne suspend pas implicitement son processus. Une app non compatible reste ouverte avec une icône de rappel. Plusieurs colonnes se forment si un dock contient plus d’éléments que la hauteur disponible.
 
 ## Agents
 
-Notes, IDE, Explorer, terminal, Preview et Shader/Synth publient des capacités adaptées à ce qu’ils savent réellement exposer. Une prévisualisation iframe reste opaque : son URL et sa commande de rechargement sont disponibles, pas un accès fictif à son DOM.
+Notes, Éditeur, Fichiers, Terminal, Musique, Navigateur, Images et sons et les mini-apps publient des capacités adaptées à ce qu’ils savent exposer. Toutes les autres fenêtres publient au moins `ui.activate`, `ui.input` et `ui.scroll`. Une prévisualisation iframe reste opaque : son URL et sa commande de rechargement sont disponibles, pas un accès fictif à son DOM.
 
-Le contexte et toutes les actions publiées sont partagés par défaut avec les agents du système. Le tiroir permet de rendre une session privée. Les grants explicites restent disponibles pour limiter un accès aux éléments et aux actions sélectionnés ; ils expirent après 15 minutes et sont révocables. Le mode privé global coupe le partage par défaut. Préparer un prompt dans Agent Studio n’exécute pas automatiquement une mission.
+Le contexte et toutes les actions publiées sont partagés par défaut avec les agents du système. Le tiroir permet de rendre une session privée. Les grants explicites restent disponibles pour limiter un accès aux éléments et aux actions sélectionnés ; ils expirent après 15 minutes et sont révocables. Le mode privé global coupe le partage par défaut. Préparer une demande dans le Studio d’agents n’exécute pas automatiquement une mission.
 
-Méthodes disponibles via `window.unkernelOS.call`, `osctl` et MCP :
+Méthodes (voir aussi [API et agents](api.md#piloter-une-fenêtre)) :
 
 - `horizon.status` : mode, disposition et placements.
 - `wm.desktop.set` avec `mode: "horizon"` ou `mode: "classic"` : changer de bureau en conservant les sessions. `mod.variant.apply` active également le bureau de la variante choisie ; `mod.status` expose le bureau et le fond actifs.
@@ -93,26 +89,9 @@ Les nouveaux grants complètent le pare-feu OS existant ; ils ne remplacent pas 
 
 ## Vérification
 
-```sh
-bun run typecheck
-bun test test
-bun run build
-```
+Les commandes et la préparation du navigateur sont dans [Développer](developper.md#tester).
 
-La vérification du navigateur utilise un profil Chromium séparé et le protocole CDP, sans dépendance de production ni endpoint de test dans l’application :
-
-```sh
-bun run dev
-# Lancer un Chromium isolé avec --remote-debugging-port=9333,
-# ouvrir http://localhost:3080/?app=notes et laisser Linux démarrer.
-bun run test:horizon-browser
-```
-
-`bun run dev`, puis `bun run test:fullscreen-browser`, vérifie le plein écran dans un Chromium isolé : bord à bord, tiroir interne, resize mobile, restauration, Exposé et shells classiques 2D/3D. Les artefacts sont dans `.cache/fullscreen-qa/`.
-
-Sur ce même serveur, `bun run test:modding-browser` vérifie les variantes intégrées, la conservation des brouillons et documents d’iframe, les thèmes, le CSS partagé, les slots réactifs, les widgets, les fonds et les commandes agent. Le profil et le rapport sont isolés dans `.cache/modding-qa/`.
-
-Les captures et le rapport sont générés dans `.cache/horizon-qa/`. Les tests vérifient les vraies fenêtres, les gestes via le pointeur, la sélection, les tiroirs, la persistance, les fichiers Linux et les permissions. Les gestes tactiles sur matériel réel, les lecteurs d’écran et toutes les variantes de pilotes Wayland/GPU nécessitent une validation dédiée ; le profil émulé ne certifie pas ces appareils.
+Les captures et les rapports sont dans `.cache/horizon-qa/`, `.cache/fullscreen-qa/` et `.cache/modding-qa/`. Les tests vérifient les vraies fenêtres, les gestes via le pointeur, la sélection, les tiroirs, la persistance, les fichiers Linux et les permissions. Les gestes tactiles sur matériel réel, les lecteurs d’écran et toutes les variantes de pilotes Wayland/GPU nécessitent une validation dédiée ; le profil émulé ne certifie pas ces appareils.
 
 La projection des pointeurs du terminal, de GL et de l’adaptateur d’entrée Wayland utilise les coordonnées locales du plan transformé. Les menus de shell et de l’explorateur sont rendus dans le repère écran. Les popups natifs complexes des clients Wayland dépendent aussi du comportement du compositor wland et doivent être vérifiés client par client.
 

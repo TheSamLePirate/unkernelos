@@ -13,6 +13,7 @@
     "fetch-distros": "bun run server/fetch-distros.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test test",
+    "docs:api": "bun scripts/gen-api-docs.ts",
     "test:horizon-browser": "bun scripts/test-horizon-browser.mjs",
     "test:fullscreen-browser": "bun scripts/test-fullscreen-browser.mjs",
     "test:modding-browser": "bun scripts/test-modding-browser.mjs",

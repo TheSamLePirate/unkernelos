@@ -1,5 +1,7 @@
 # unkernelOS Companion
 
+*Part of the [unkernelOS documentation](../docs/README.md) (French).*
+
 Native Rust macOS app using Rune (pinned to the same revision as the existing Rune settings app). Runs a local Wisp relay, serves the browser OS and bridges **the complete live OS API** to external agents through **MCP and a JSON CLI**. The VM itself continues to execute in the browser.
 
 ## Build and run
@@ -36,7 +38,7 @@ unkernelos-companion horizon.session.read --params '{"windowId":"<app-window-id>
 
 Use `--session <id>` to select a browser explicitly. Multiple sessions require a selection; the CLI never guesses. `--stdin` reads a JSON parameter object instead of `--params`. JSON result on stdout, JSON error on stderr with exit 1. No shell expansion or command generation by the companion. `guest.exec` explicitly targets the Linux VM; your agent's ordinary shell still targets the Mac. Guest exec has a 1–60 second timeout and 128 KiB limit per output stream. File reads support offset/length and UTF-8/base64, up to 256 KiB per call; writes are limited to 256 KiB. Use commands inside the guest for larger transfers or background jobs.
 
-**Every method in `schema` is callable**, including UI/window control, clipboard, shared app context/actions, app installation, previews, Git, and capabilities published by future apps through `horizon.session.*`. No separate CLI list needs maintaining. App actions retain their revision/requestId replay checks. Private sessions require their existing explicit grants. All external calls are recorded with source `mcp` and pass the OS agent firewall (automatic/supervised/read-only).
+**Every method in `schema` is callable**, including UI/window control, clipboard, shared app context/actions, app installation, previews, Git, and capabilities published by future apps through `horizon.session.*`. No separate CLI list needs maintaining. App actions retain their revision/requestId replay checks. Private sessions require their existing explicit grants. All external calls are recorded with source `mcp` and pass the OS agent firewall (automatic/supervised/read-only). See [API et agents](../docs/api.md#permissions) for what each mode covers.
 
 ## Discover skills (OS and VM only)
 
@@ -88,9 +90,9 @@ Tools: `companion_sessions`, `companion_schema`, `companion_call`. These expose 
 
 The OS browser now accepts ordinary HTTP and HTTPS addresses, bare domains, and guest server addresses. Internet pages run in an installed Chrome/Chromium engine on the Mac, with their rendered view inside the OS window. This avoids iframe embedding restrictions without rewriting sites or disabling CSP, same-origin security, TLS validation or the Chromium sandbox. Chrome, Chromium, Edge or Arc must be installed; UNKERNELOS_BROWSER_BINARY can select an explicit executable.
 
-    unkernelos browser.open --params '{"url":"https://www.wikipedia.org"}'
-    unkernelos browser.open --params '{"url":"https://github.com","newWindow":true}'
-    unkernelos preview.open --params '{"port":3000,"path":"/"}'
+    unkernelos-companion browser.open --params '{"url":"https://www.wikipedia.org"}'
+    unkernelos-companion browser.open --params '{"url":"https://github.com","newWindow":true}'
+    unkernelos-companion preview.open --params '{"port":3000,"path":"/"}'
 
 Each OS browser window owns its Chromium page and its shared app context. Back/forward, reload/stop, responsive viewports, keyboard/IME, pointer selection, touch scrolling, copy/paste and JavaScript dialogs use the real page. Agents discover navigate, snapshot, click, fill, scroll, key and dialog actions through horizon.sessions. Page snapshots expose visible text and control selectors/rectangles, omitting input values. A private app session keeps its existing sharing rules.
 
@@ -104,9 +106,9 @@ Native engine checks: scripts/test-browser-engine.mjs covers protected-frame pag
 
 ## Storage and migration
 
-The local address is a **new browser origin**. It does not inherit your public site's IndexedDB, cookies, settings or session context. Each browser profile has its own VM data.
+The local address is a **new browser origin**. It does not inherit the public site's IndexedDB, cookies, settings or session context. Each browser profile has its own VM data.
 
-To migrate Linux files, export `.kwsparse` from the old OS's Settings → Disque & Snapshots VM, then import that image from the local OS's same settings. This covers the persistent data disk; browser settings, Sonora's audio library and desktop context are separate and are not automatically transferred. Keep the old origin/profile until you verify the import. Do not clear browser storage expecting the companion to hold a backup.
+To migrate Linux files, export `.kwsparse` from the old OS's **Réglages → Stockage → Sauvegarder**, then use **Restaurer** in the local OS. This covers the persistent data disk; browser settings, Sonora's audio library and desktop context are separate and are not automatically transferred. Keep the old origin/profile until you verify the import. Do not clear browser storage expecting the companion to hold a backup.
 
 Developer overrides: `UNKERNELOS_COMPANION_PORT`, `UNKERNELOS_COMPANION_HOME`, `UNKERNELOS_COMPANION_WEB`, `UNKERNELOS_COMPANION_DISTROS`. Changing the port changes browser origin/storage. Tests should use an isolated support directory and browser profile.
 
