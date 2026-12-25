@@ -1,3 +1,4 @@
+import { inCage, projectOf } from "./forge/cage.ts";
 import { Context, Effect, Layer } from "effect";
 import { FileSystemError } from "./errors.ts";
 import { COPY, COPY_OVER, CREATE, MOVE, MOVE_OVER, TAKEN } from "./fs-scripts.ts";
@@ -100,9 +101,14 @@ NF >= 9 {
 
           // Optional git status badges if inside a git repository
           const gitMap = new Map<string, string>();
-          const gitRes = yield* vm
-            .execShell(`cd ${sq(clean)} && command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1 && git status --porcelain --untracked-files=normal . 2>/dev/null`)
-            .pipe(Effect.either);
+          const status = `git status --porcelain --untracked-files=normal . 2>/dev/null`;
+          const project = projectOf(clean);
+          // Git obeys the repository's settings: for a project, in its cage.
+          const caged = project && inCage(project.slug, status, {}, project.inside);
+          const gitRes = yield* (caged
+            ? vm.execShell(`[ -e "$HOME/workspace/$CAGE_SLUG/.git" ] || exit 1\n${caged.script}`, { env: caged.env })
+            : vm.execShell(`cd ${sq(clean)} && command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1 && ${status}`)
+          ).pipe(Effect.either);
           if (gitRes._tag === "Right" && gitRes.right.exitCode === 0) {
             for (const line of gitRes.right.stdout.split("\n")) {
               if (line.length < 4) continue;

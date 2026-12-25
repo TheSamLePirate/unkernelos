@@ -92,6 +92,8 @@ jobs:
           VITE_BASE_PATH: ./
           # Optional repository variable: the site's main address, when this is not it.
           VITE_HOME_URL: ${{ vars.VITE_HOME_URL }}
+          # And the address its previews get there, under the same domain.
+          VITE_PREVIEW_URL: ${{ vars.VITE_PREVIEW_URL }}
           # Optional repository variable: your own Wisp proxies, comma-separated.
           VITE_WISP_URL: ${{ vars.VITE_WISP_URL }}
         run: bun run build

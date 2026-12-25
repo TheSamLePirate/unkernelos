@@ -31,6 +31,7 @@ L'image est reconstruite quand changent `build-debian-dev.sh`, `install-microml.
 |---|---|---|---|
 | `VITE_WISP_URL` | variable du dépôt GitHub | relais réseau, séparés par des virgules | `wss://wisp.mercurywork.shop/` |
 | `VITE_HOME_URL` | variable du dépôt GitHub | [adresse principale](#un-domaine-à-part), si le site en a une autre | aucune |
+| `VITE_PREVIEW_URL` | variable du dépôt GitHub | [adresse des aperçus](#une-adresse-pour-les-aperçus) | celle du bureau |
 | `VITE_BASE_PATH` | construction | dossier du site ; le workflow met `./`, qui convient partout | `/` |
 | `PORT` | `dev`, `start` | port local | 3080 |
 | `UNKERNEL_CACHE_DIR` | scripts, serveur | images de base | `.cache/distros` |
@@ -127,6 +128,16 @@ Ajoutez ensuite [`deploy/Caddyfile`](../deploy/Caddyfile) à votre configuration
 - Si vous avez votre relais, ajoutez le domaine à `WISP_ORIGINS`.
 - Les morceaux de l'image Linux, 950 Mo, viennent de GitHub Pages, plus rapide que la plupart des serveurs. Si GitHub ne répond pas, le vôtre les envoie. Cela commence avec le réglage suivant.
 - Quand la nouvelle adresse marche : `gh variable set VITE_HOME_URL --body "https://os.example.org/"`, puis redéployez. L'ancienne y envoie les nouveaux visiteurs, et prévient ceux qui ont déjà des fichiers.
+
+## Une adresse pour les aperçus
+
+Sans réglage, une app en aperçu s'affiche depuis l'adresse du bureau : une app malveillante peut alors lire les clés. Avec un serveur à vous, donnez aux aperçus un second nom **du même domaine**, par exemple `apercu.example.org` à côté de `os.example.org` :
+
+1. Pointez ce nom sur le serveur.
+2. Ajoutez à Caddy le second bloc de [`deploy/Caddyfile`](../deploy/Caddyfile). Il ne sert que quatre fichiers.
+3. `gh variable set VITE_PREVIEW_URL --body "https://apercu.example.org/"`, puis redéployez. `VITE_HOME_URL` doit être réglée aussi.
+
+N'y mettez rien d'autre : n'importe quelle app affichée peut parler au nom de cette adresse.
 
 ## Ailleurs que GitHub Pages
 

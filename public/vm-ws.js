@@ -23,9 +23,9 @@
 //
 // A plain script, not a module, and not part of the TypeScript build, like vm-sw.js.
 
-// unkernelOS: previews share this site's origin. Each port gets its own localStorage and
-// sessionStorage, so that an app's clear() cannot erase the desktop's settings and accounts.
-// It guards against accidents, not against hostile code.
+// unkernelOS: all previews share an address, and where no other is set (PREVIEW_ORIGIN in
+// src/core/site.ts) it is the desktop's. Each port gets its own localStorage and sessionStorage,
+// so that an app's clear() cannot erase the others'. Against accidents, not against hostile code.
 (() => {
 	"use strict";
 	const port = document.currentScript?.dataset.kwPort;
@@ -62,14 +62,14 @@
 	}
 })();
 
-// unkernelOS: a preview in an iframe tells its parent about its errors.
+// unkernelOS: a preview in an iframe tells its parent about its errors, and lets the person
+// point at an element. The parent may be at another address, and checks who speaks.
 (() => {
 	"use strict";
 	if (parent === window) return;
-	try { parent.postMessage({ t: "kw-preview-start" }, location.origin); } catch { /* another origin */ }
-	const send = (message, where) => {
-		try { parent.postMessage({ t: "kw-preview-error", message: String(message).slice(0, 1500), where: String(where ?? "").slice(0, 300) }, location.origin); } catch { /* the parent is gone */ }
-	};
+	const tell = (m) => { try { parent.postMessage(m, "*"); } catch { /* the parent is gone */ } };
+	tell({ t: "kw-preview-start" });
+	const send = (message, where) => tell({ t: "kw-preview-error", message: String(message).slice(0, 1500), where: String(where ?? "").slice(0, 300) });
 	const own = (url) => String(url ?? "").replace(/^.*?\/vm\/[^/]+\/\d+\//, "");
 	addEventListener("error", (e) => {
 		if (e.message) send(e.error?.stack ? own(e.error.stack.split("\n").slice(0, 4).join("\n")) : e.message, `${own(e.filename)}:${e.lineno}`);
@@ -81,6 +81,48 @@
 		send(args.map((a) => (a instanceof Error ? a.stack : typeof a === "object" ? JSON.stringify(a) : String(a))).join(" "), "console");
 		log.apply(console, args);
 	};
+
+	/* Pointing: outlines what the pointer is on; a click picks it instead of reaching the page. */
+	function selector(el) {
+		const parts = [];
+		for (let e = el; e && e.localName !== "html" && parts.length < 4; e = e.parentElement) {
+			if (e.id) { parts.unshift(`#${e.id}`); break; }
+			const cls = [...e.classList].slice(0, 2).map((c) => `.${c}`).join("");
+			const same = e.parentElement ? [...e.parentElement.children].filter((s) => s.localName === e.localName) : [];
+			parts.unshift(e.localName + cls + (same.length > 1 && !cls ? `:nth-of-type(${same.indexOf(e) + 1})` : ""));
+		}
+		return parts.join(" > ");
+	}
+	let stop = null;
+	function pick() {
+		const box = document.createElement("div");
+		box.setAttribute("style", "all:initial;position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #f2a65a;background:#f2a65a2e;border-radius:4px;display:none");
+		document.documentElement.append(box);
+		const on = new AbortController();
+		const listen = (type, f) => document.addEventListener(type, f, { capture: true, passive: false, signal: on.signal });
+		listen("pointermove", (e) => {
+			const el = document.elementFromPoint(e.clientX, e.clientY);
+			if (!el || el === document.documentElement || el === document.body) { box.style.display = "none"; return; }
+			const r = el.getBoundingClientRect();
+			Object.assign(box.style, { display: "block", left: `${r.left - 2}px`, top: `${r.top - 2}px`, width: `${r.width}px`, height: `${r.height}px` });
+		});
+		listen("click", (e) => {
+			e.preventDefault();
+			e.stopImmediatePropagation();
+			const el = document.elementFromPoint(e.clientX, e.clientY);
+			if (!el) return;
+			const text = (el.getAttribute("aria-label") || el.getAttribute("alt") || el.getAttribute("placeholder") || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 80);
+			tell({ t: "kw-picked", tag: el.localName, text, selector: selector(el).slice(0, 300), html: el.outerHTML.replace(/\s+/g, " ").slice(0, 600) });
+		});
+		listen("keydown", (e) => { if (e.key === "Escape") tell({ t: "kw-picked" }); });
+		for (const t of ["pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend"]) listen(t, (e) => e.stopImmediatePropagation());
+		return () => { box.remove(); on.abort(); };
+	}
+	addEventListener("message", (e) => {
+		if (e.source !== parent || e.data?.t !== "kw-pick") return;
+		stop?.();
+		stop = e.data.on ? pick() : null;
+	});
 })();
 
 (() => {

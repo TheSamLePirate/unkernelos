@@ -1,3 +1,4 @@
+import { CAGE_SH, INSTALL_CAGE } from "./forge/cage.ts";
 import { SITE_BASE } from "./site.ts";
 import { getCompanionConfig } from "./companion-config.ts";
 import { Context, Effect, Fiber, Layer, PubSub, Schedule, SubscriptionRef } from "effect";
@@ -396,6 +397,7 @@ export const VmLive = Layer.effect(
           `chmod +x "$HOME/.local/bin/unkernel-open"`,
           `cp -f "$HOME/.local/bin/unkernel-open" /tmp/unkernel-open 2>/dev/null && chmod +x /tmp/unkernel-open 2>/dev/null || true`,
           `ln -sf "$HOME/.local/bin/unkernel-open" "$HOME/.local/bin/xdg-open"`,
+          INSTALL_CAGE,
           `(umask 077; printf '%s' "$ENV_CONTENT" > "$HOME/.unkernelos_env"); unset ENV_CONTENT`,
           `chmod 600 "$HOME/.unkernelos_env"`,
           `for rc in "$HOME/.profile" "$HOME/.bashrc" "$HOME/.ashrc"; do`,
@@ -406,7 +408,7 @@ export const VmLive = Layer.effect(
         ].join("\n");
 
         // The keys go through the environment: a script's text shows in the process list.
-        yield* execShell(script, { env: { ENV_CONTENT: envContent } }).pipe(Effect.ignore);
+        yield* execShell(script, { env: { ENV_CONTENT: envContent, CAGE_SH } }).pipe(Effect.ignore);
       });
 
     const startBackgroundFibers = Effect.gen(function* () {

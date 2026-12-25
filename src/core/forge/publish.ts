@@ -11,6 +11,15 @@ export interface GuestShell {
   (script: string, env?: Record<string, string>): Promise<{ stdout: string; stderr: string; exitCode: number | null }>;
 }
 
+/**
+ * Wraps a script that prints "<object>:<file>\\0<line>" for each line of a project: prints the
+ * files that hold one of $NEEDLES. The needles are the user's keys, so the project's cage, where
+ * the script runs, must not get them: they are compared outside.
+ */
+export const siftScript = (script: string): string =>
+  `T="$(mktemp)"; trap 'rm -f "$T"' EXIT; printf '%s\\n' "$NEEDLES" >"$T"; unset NEEDLES
+( ${script} ) | grep -aF -f "$T" | tr '\\0' '\\t' | cut -f 1 | sort -u`;
+
 export type PublishStep = "check" | "build" | "repo" | "code" | "site" | "online" | "done";
 
 export type PublishReason =
@@ -190,7 +199,10 @@ export class Publisher {
 
   constructor(
     private readonly github: GithubRest,
+    /** Runs in the project's cage, without any key. */
     private readonly shell: GuestShell,
+    /** Runs the script there too, through `siftScript`. */
+    private readonly sift: (script: string, env: Record<string, string>, needles: readonly string[]) => ReturnType<GuestShell>,
   ) {}
 
   private async git(opts: PublishOptions, script: string, env: Record<string, string> = {}): Promise<string> {
@@ -401,15 +413,21 @@ git write-tree`,
     const found = await this.git(
       opts,
       `git grep -lIE -e "$PATTERN" $OBJECTS || true
-[ -z "$KNOWN" ] || printf '%s\\n' "$KNOWN" | git grep -lIF -f - $OBJECTS || true
 for o in $OBJECTS; do
   [ "$(git cat-file -t "$o")" = commit ] || continue
   M="$(git log -1 --format=%B "$o")"
   if printf '%s\\n' "$M" | grep -qE -e "$PATTERN"; then echo "$o:message"; fi
 done`,
-      { PATTERN: SECRET_PATTERN, KNOWN: (opts.knownSecrets ?? []).filter((k) => k.length >= 12).join("\n"), OBJECTS: objects.join(" ") },
+      { PATTERN: SECRET_PATTERN, OBJECTS: objects.join(" ") },
     );
-    return [...new Set(found.trim().split("\n").filter(Boolean).map((f) => f.slice(f.indexOf(":") + 1)))];
+    const needles = (opts.knownSecrets ?? []).filter((k) => k.length >= 12);
+    let own = "";
+    if (needles.length) {
+      const res = await this.sift(`cd "$DIR" && for o in $OBJECTS; do git grep -zI --full-name -e '' "$o"; done; true`, { DIR: opts.dir, OBJECTS: objects.join(" ") }, needles);
+      if (res.exitCode !== 0) throw new PublishError("other", "La recherche de clés n'a pas pu se faire.", res.stderr.slice(-2000));
+      own = res.stdout;
+    }
+    return [...new Set(`${found}\n${own}`.split("\n").filter(Boolean).map((f) => f.slice(f.indexOf(":") + 1)))];
   }
 
   private async scan(opts: PublishOptions, tree: string): Promise<void> {

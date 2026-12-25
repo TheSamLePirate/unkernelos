@@ -1,9 +1,13 @@
+import { CAGE_SH, INSTALL_CAGE } from "./cage.ts";
+
 /**
  * What Forge runs in the guest. Values arrive as environment variables, never
  * spliced into the script.
  *
  * ~/workspace/<slug>        the project, a git repository
- * ~/.forge/<slug>/          meta.json, runs/<time>.jsonl, dev.log, *.pid
+ * ~/.forge/<slug>/          meta.json, runs/<time>.jsonl, dev.log, *.pid; home/: what its cage keeps
+ *
+ * What a project holds is never run, nor read by git, outside its cage (cage.ts).
  */
 
 /** A saved process number is only good for the start of Linux that gave it: numbers start again from the bottom. */
@@ -15,35 +19,62 @@ const NOTE = '"$(cat /proc/sys/kernel/random/boot_id)"';
 /** Runs one agent turn to its end, whether or not a page is watching, then saves a version. */
 const AGENT_SH = `#!/bin/sh
 # unkernelOS Forge: one turn of a coding agent. Usage: agent.sh <project> <run>
-D="$HOME/.forge/$1"; LOG="$D/runs/$2.jsonl"; ERR="$D/runs/$2.err"
+P="$1"; D="$HOME/.forge/$P"; LOG="$D/runs/$2.jsonl"; ERR="$D/runs/$2.err"; IN_CAGE="$D/home"
 trap ':' TERM INT
 . "$HOME/.unkernelos_env" 2>/dev/null
-# The agent writes code; publishing is Forge's job, so it gets no GitHub access.
-unset GH_TOKEN GITHUB_TOKEN
-export GH_CONFIG_DIR="$HOME/.forge/no-gh" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_GLOBAL="$HOME/.forge/gitconfig"
-export CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1 DISABLE_AUTOUPDATER=1 CI=1 NO_COLOR=1
-export PATH="$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
-cd "$HOME/workspace/$1" || exit 1
+export GIT_TERMINAL_PROMPT=0 CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1 DISABLE_AUTOUPDATER=1 CI=1 NO_COLOR=1
+KEEP="npm_config_registry npm_config_omit_lockfile_registry_resolved PIP_INDEX_URL PIP_TRUSTED_HOST GIT_TERMINAL_PROMPT CLAUDE_CODE_DISABLE_TERMINAL_TITLE DISABLE_AUTOUPDATER CI NO_COLOR"
+cage() { KEEP="$KEEP $KEYS" /bin/sh "$HOME/.forge/cage.sh" "$P" "$@"; }
+
+# The agent works in the project's cage (cage.ts), with the one key it needs. Signed in from a
+# terminal, it has a file instead: lent for the turn, and taken back if the agent renewed it.
+KEYS=""; LENT=""
+lend() {
+  [ -s "$HOME/$1" ] || return 0
+  LENT="$1"; X="$(dirname "$IN_CAGE/$1")"; [ ! -L "$X" ] || rm -f "$X"; mkdir -p "$X"; rm -rf "$IN_CAGE/$1"
+  (umask 077; set -C; cat "$HOME/$1" >"$IN_CAGE/$1")
+}
+take_back() {
+  [ -n "$LENT" ] || return 0
+  F="$IN_CAGE/$LENT"
+  if [ -f "$F" ] && [ ! -L "$F" ] && ! cmp -s "$F" "$HOME/$LENT" && [ "$(wc -c <"$F")" -lt 65536 ]; then
+    # Only the accounts that were there, and only what looks like an account.
+    N="$(jq -cs 'if (.[1]|type) == "object" then .[1] as $b | .[0] | with_entries(if ($b[.key]|type) == (.value|type) then .value = $b[.key] else . end) else .[0] end' "$HOME/$LENT" "$F" 2>/dev/null)"
+    [ -z "$N" ] || (umask 077; printf '%s' "$N" >"$HOME/$LENT.new" && mv "$HOME/$LENT.new" "$HOME/$LENT")
+  fi
+  rm -rf "$F"
+}
+# Conversations from before the cage.
+W="$(printf '%s' "$P" | tr -c 'A-Za-z0-9' '-')"
+[ -e "$IN_CAGE/.claude/projects" ] || { mkdir -p "$IN_CAGE/.claude/projects"; cp -r "$HOME/.claude/projects/-home-user-workspace-$W" "$IN_CAGE/.claude/projects/" 2>/dev/null; }
+[ -e "$IN_CAGE/.pi/agent/sessions" ] || { mkdir -p "$IN_CAGE/.pi/agent/sessions"; cp -r "$HOME/.pi/agent/sessions/"*"workspace-$P--" "$IN_CAGE/.pi/agent/sessions/" 2>/dev/null; }
+
 if [ "$AGENT" = pi ]; then
+  case "$PROVIDER" in
+    openai) KEYS=OPENAI_API_KEY ;; google) KEYS=GEMINI_API_KEY ;; openrouter) KEYS=OPENROUTER_API_KEY ;; anthropic) KEYS=ANTHROPIC_API_KEY ;;
+    *) lend .pi/agent/auth.json ;;
+  esac
   set -- --mode json --approve
   [ -n "$SESSION" ] && set -- "$@" --session "$SESSION"
   [ -n "$PROVIDER" ] && set -- "$@" --provider "$PROVIDER"
   [ -n "$MODEL" ] && set -- "$@" --model "$MODEL"
   [ -n "$EFFORT" ] && set -- "$@" --thinking "$EFFORT"
-  pi "$@" -- "$PROMPT" </dev/null >>"$LOG" 2>"$ERR"
+  cage agent pi "$@" -- "$PROMPT" </dev/null >>"$LOG" 2>"$ERR"
 else
   # A key would be used first, and billed, though the person has a subscription.
-  [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] || unset ANTHROPIC_API_KEY
+  if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then KEYS=CLAUDE_CODE_OAUTH_TOKEN
+  elif [ -n "$ANTHROPIC_API_KEY" ]; then KEYS=ANTHROPIC_API_KEY
+  else lend .claude/.credentials.json; fi
   set -- -p --output-format stream-json --verbose --include-partial-messages --permission-mode bypassPermissions
   [ -n "$SESSION" ] && set -- "$@" --resume "$SESSION"
   [ -n "$MODEL" ] && set -- "$@" --model "$MODEL"
   [ -n "$EFFORT" ] && set -- "$@" --effort "$EFFORT"
-  printf '%s' "$PROMPT" | claude "$@" >>"$LOG" 2>"$ERR"
+  printf '%s' "$PROMPT" | cage agent claude "$@" >>"$LOG" 2>"$ERR"
 fi
 CODE=$?
-TZ=UTC; export TZ
-git add -A 2>/dev/null
-git diff --cached --quiet 2>/dev/null || git commit -q --no-gpg-sign -m "$TITLE" 2>/dev/null
+take_back
+KEYS=TITLE; export TITLE
+cage run /bin/sh -c 'export TZ=UTC; git add -A; git diff --cached --quiet || git commit -q --no-gpg-sign -m "$TITLE"' >/dev/null 2>&1
 MSG="$(tail -c 1500 "$ERR" 2>/dev/null | tr -d '\\000-\\010\\013-\\037' | sed 's/\\\\/\\\\\\\\/g;s/"/\\\\"/g' | tr '\\n\\t' '  ')"
 printf '\\n{"type":"forge_exit","code":%d,"at":%s000,"stderr":"%s"}\\n' "$CODE" "$(date +%s)" "$MSG" >>"$LOG"
 rm -f "$D/agent.pid"
@@ -53,31 +84,31 @@ rm -f "$ERR"
 `;
 
 const DEV_SH = `#!/bin/sh
-# unkernelOS Forge: the preview server of a project. Usage: dev.sh <project>
-D="$HOME/.forge/$1"
-export PATH="$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+# unkernelOS Forge: the preview server of a project, in its cage. Usage: dev.sh <project>
 export HOST=127.0.0.1 BROWSER=none NO_COLOR=1 FORCE_COLOR=0
 [ -n "$npm_config_registry" ] || { [ -r "$HOME/.unkernelos_env" ] && eval "$(grep '^export npm_config' "$HOME/.unkernelos_env")"; }
-cd "$HOME/workspace/$1" || exit 1
-if [ -f package.json ] && [ ! -d node_modules ] && grep -qE '"(devD|d)ependencies"' package.json; then
+export KEEP="PORT HOST BROWSER NO_COLOR FORCE_COLOR npm_config_registry npm_config_omit_lockfile_registry_resolved"
+exec /bin/sh "$HOME/.forge/cage.sh" "$1" dev /bin/sh -c '
+if [ -f package.json ] && [ ! -d node_modules ] && grep -qE "\\"(devD|d)ependencies\\"" package.json; then
   echo "Installation des dépendances…"
   bun install || exit 1
 fi
-if [ -f package.json ] && grep -q '"dev"[[:space:]]*:' package.json; then exec bun run dev
-elif [ -f package.json ] && grep -q '"start"[[:space:]]*:' package.json; then exec bun run start
+if [ -f package.json ] && grep -q "\\"dev\\"[[:space:]]*:" package.json; then exec bun run dev
+elif [ -f package.json ] && grep -q "\\"start\\"[[:space:]]*:" package.json; then exec bun run start
 elif [ -f index.html ]; then exec bun ./index.html
 fi
 echo "Rien à lancer : il manque un index.html, ou un script « dev » dans package.json."
-exit 1
+exit 1'
 `;
 
-export const SETUP = `mkdir -p "$HOME/.forge/no-gh" "$HOME/workspace"
+export const SETUP = `mkdir -p "$HOME/workspace"
+${INSTALL_CAGE}
 printf '%s' "$AGENT_SH" > "$HOME/.forge/agent.sh"
 printf '%s' "$DEV_SH" > "$HOME/.forge/dev.sh"
 git config --file "$HOME/.forge/gitconfig" user.name "$GIT_NAME"
 git config --file "$HOME/.forge/gitconfig" user.email "$GIT_EMAIL"
 git config --file "$HOME/.forge/gitconfig" init.defaultBranch main`;
-export const SETUP_ENV = { AGENT_SH, DEV_SH };
+export const SETUP_ENV = { AGENT_SH, DEV_SH, CAGE_SH };
 
 /** One project a line: slug, last change, publishable, agent alive, where it was cloned from, meta.json. */
 export const LIST = `${ALIVE}cd "$HOME/workspace" 2>/dev/null || exit 0
@@ -86,8 +117,9 @@ for d in */; do
   M="$HOME/.forge/$d"
   if [ -f "$d/index.html" ] || grep -qs '"build"[[:space:]]*:' "$d/package.json"; then W=1; else W=0; fi
   A=0; alive "$M/agent.pid" && A=1
-  T="$(git -C "$d" log -1 --format=%ct 2>/dev/null || stat -c %Y "$d")"
-  O=""; [ -d "$d/.git" ] && O="$(git -C "$d" config --get remote.origin.url 2>/dev/null | tr -d '\\n\\t')"
+  # Read as plain files: git would obey the repository's settings.
+  T="$(tail -n 1 "$d/.git/logs/HEAD" 2>/dev/null | sed -n 's/^[^\\t]*> \\([0-9]\\{9,11\\}\\) .*/\\1/p')"; [ -n "$T" ] || T="$(stat -c %Y "$d")"
+  O=""; [ -d "$d/.git" ] && O="$(git config --file "$d/.git/config" --get remote.origin.url 2>/dev/null | tr -d '\\n\\t')"
   printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$d" "$T" "$W" "$A" "$O" "$(cat "$M/meta.json" 2>/dev/null | tr -d '\\n\\t')"
 done`;
 
@@ -103,8 +135,8 @@ export function isForeign(noted: boolean | undefined, known: boolean, origin: st
 
 export const SAVE_META = `mkdir -p "$HOME/.forge/$SLUG/runs"; printf '%s' "$META" > "$HOME/.forge/$SLUG/meta.json"`;
 
-export const COMMIT = `cd "$HOME/workspace/$SLUG" || exit 1
-export TZ=UTC GIT_CONFIG_GLOBAL="$HOME/.forge/gitconfig"
+/** In the cage, like the next two: they start in the project's folder. */
+export const COMMIT = `export TZ=UTC
 [ -d .git ] || git init -q -b main
 git add -A
 git diff --cached --quiet || git commit -q --no-gpg-sign -m "$TITLE"`;
@@ -126,11 +158,12 @@ printf '%s\\n' "$USER_LINE" > "$D/runs/$RUN.jsonl"
 setsid /bin/sh "$HOME/.forge/agent.sh" "$SLUG" "$RUN" </dev/null >/dev/null 2>&1 &
 echo "$!" ${NOTE} > "$D/agent.pid"`;
 
-/** The agent's whole process group; agent.sh itself traps the signal and closes the log. */
-export const STOP_AGENT = `${ALIVE}alive "$HOME/.forge/$SLUG/agent.pid" || exit 0
-kill -TERM -- "-$P" 2>/dev/null
-for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$P" 2>/dev/null || exit 0; sleep 0.3; done
-pkill -KILL -g "$P" -x claude; pkill -KILL -g "$P" -x node; pkill -KILL -g "$P" -x pi; true`;
+/** The agent and whatever it started; agent.sh itself stays, saves the work and closes the log. */
+export const STOP_AGENT = `${ALIVE}for i in 1 2 3 4 5 6 7 8 9 10; do
+  alive "$HOME/.forge/$SLUG/agent.pid" || exit 0
+  /bin/sh "$HOME/.forge/cage.sh" --kill "$SLUG" agent
+  sleep 0.3
+done`;
 
 export const START_DEV = `${ALIVE}D="$HOME/.forge/$SLUG"; mkdir -p "$D"
 if alive "$D/dev.pid"; then echo "$P"; exit 0; fi
@@ -143,12 +176,11 @@ if alive "$D/dev.pid"; then echo 1; else echo 0; fi
 tail -c 3000 "$D/dev.log" 2>/dev/null`;
 
 export const STOP_DEV = `${ALIVE}ours "$HOME/.forge/$SLUG/dev.pid" || exit 0
-kill -TERM -- "-$P" 2>/dev/null; sleep 0.2; kill -KILL -- "-$P" 2>/dev/null; rm -f "$HOME/.forge/$SLUG/dev.pid"`;
+/bin/sh "$HOME/.forge/cage.sh" --kill "$SLUG" dev; kill -KILL -- "-$P" 2>/dev/null; rm -f "$HOME/.forge/$SLUG/dev.pid"`;
 
-export const VERSIONS = `cd "$HOME/workspace/$SLUG" && git log -n 60 --format='%H%x09%ct%x09%s' 2>/dev/null; true`;
+export const VERSIONS = `git log -n 60 --format='%H%x09%ct%x09%s' 2>/dev/null; true`;
 
-export const RESTORE = `cd "$HOME/workspace/$SLUG" || exit 1
-export TZ=UTC GIT_CONFIG_GLOBAL="$HOME/.forge/gitconfig"
+export const RESTORE = `export TZ=UTC
 git add -A && { git diff --cached --quiet || git commit -q --no-gpg-sign -m "Modifications à la main"; }
 git read-tree -u --reset "$SHA" && { git diff --cached --quiet || git commit -q --no-gpg-sign -m "$TITLE"; }`;
 

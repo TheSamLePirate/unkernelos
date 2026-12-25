@@ -69,7 +69,7 @@ page (React)                       worker unkernel              ailleurs
 |---|---|
 | `src/core/` | machine, réglages, API des agents, Forge, catalogue Linux |
 | `src/core/vm-service.ts` | démarrage, arrêt, veille, commandes, clés dans Linux |
-| `src/core/forge/` | projets, agent, publication |
+| `src/core/forge/` | projets, agent, publication, et la cage où ils tournent (`cage.ts`) |
 | `src/wm/` | état du bureau et des fenêtres, `APP_CATALOG` |
 | `src/components/horizon/` | bureau Horizon et interface de téléphone |
 | `src/components/apps/` | une app par fichier |
@@ -112,6 +112,8 @@ Utilisez les composants de `src/components/apps/shared/` (barres, onglets, menus
 
 **Une app Linux** est un objet de plus dans `src/core/linux-apps/catalog.ts`. `packages` est retiré à la désinstallation, `libs` est gardé, un téléchargement direct a toujours sa taille et son SHA-256.
 
+**Ce qui touche au contenu d'un projet** passe par `inCage()` (`src/core/forge/cage.ts`), Git compris : les réglages d'un dépôt peuvent lancer des programmes. Une commande qui a besoin du jeton GitHub reste dehors, derrière `kw_guard`.
+
 **Un modèle Forge** est une entrée de `src/core/forge/templates.ts`. S'il n'a pas de paquets à télécharger, il doit marcher hors connexion : `record-start.ts` le joue pendant le déploiement pour savoir quels morceaux de l'image garder.
 
 ## Tester
@@ -120,7 +122,7 @@ Utilisez les composants de `src/components/apps/shared/` (barres, onglets, menus
 bun run typecheck && bun run test
 ```
 
-`test/` couvre la logique : disposition des fenêtres, réglages, Forge et sa publication (contre de vrais dépôts Git et un faux GitHub), service worker, catalogue, preuves, documentation. Les permissions, les dossiers reliés, les copies de fichiers et la mise en ligne de l'app Git en ont aussi. **N'ont aucun test** : l'Éditeur, Fichiers, Notes, le Carnet, les automatisations et T3 Code.
+`test/` couvre la logique : disposition des fenêtres, réglages, Forge et sa publication (contre de vrais dépôts Git et un faux GitHub), service worker, catalogue, preuves, documentation. La cage, les permissions, les dossiers reliés, les copies de fichiers et la mise en ligne de l'app Git en ont aussi. **N'ont aucun test** : l'Éditeur, Fichiers, Notes, le Carnet, les automatisations et T3 Code.
 
 Les parcours dans un vrai navigateur demandent `bun run dev` et un Chrome à part :
 

@@ -19,9 +19,9 @@ Forge transforme une phrase en application, avec l'IA de votre choix, dans un vr
 
 Seul « Application » a besoin d'Internet à la création, pour télécharger React.
 
-**Depuis GitHub.** « Importer de GitHub » : cherchez parmi vos dépôts ou collez une adresse. Pour un dépôt qui n'est pas à vous, Forge demande votre accord avant de lancer l'app : son code tournera dans la machine où se trouvent vos clés.
+**Depuis GitHub.** « Importer de GitHub » : cherchez parmi vos dépôts ou collez une adresse. Pour un dépôt qui n'est pas à vous, Forge demande votre accord avant de lancer l'app.
 
-> **Attention.** Tant que vous n'avez pas répondu, ni l'aperçu, ni l'IA, ni la publication ne touchent au projet. Après « Je lui fais confiance », l'IA y travaille librement et peut suivre des instructions que son auteur y aurait laissées. Cela vaut aussi pour un dépôt cloné depuis le terminal.
+> **Attention.** Tant que vous n'avez pas répondu, ni l'aperçu, ni l'IA, ni la publication ne touchent au projet. Après votre accord, son code tourne [à part](#à-part-du-reste), mais l'IA peut suivre des instructions que son auteur y aurait laissées, et dépenser votre forfait. Cela vaut aussi pour un dépôt cloné depuis le terminal.
 
 Forge montre tous les dossiers de `~/workspace`, y compris ceux créés dans un terminal ou depuis le Catalogue.
 
@@ -37,7 +37,22 @@ Le modèle et l'effort se règlent dans « Réglages → Comptes → Agents ». 
 
 > **Changer de compte ne suffit pas toujours** ([défaut E8](AUDIT.md#e8)). Si l'ancien reste utilisé, effacez-le d'abord dans « Réglages → Comptes ».
 
-Dans Forge, l'agent travaille **sans demander d'autorisation**, avec tous les droits dans la machine Linux.
+Dans Forge, l'agent travaille **sans demander d'autorisation**, mais seulement dans le dossier du projet.
+
+## À part du reste
+
+Chaque projet tourne dans une **cage** : l'app en aperçu, ses paquets, sa construction et l'agent. Dans la cage :
+
+| Un projet peut | Il ne peut pas |
+|---|---|
+| lire et changer ses propres fichiers | voir vos autres projets, vos notes, un dossier relié de votre ordinateur |
+| utiliser Internet et les serveurs de la machine | lire vos clés et votre jeton GitHub |
+| lancer Bun, Node, Python, Git | utiliser `sudo`, `osctl` ou le bureau, voir les autres programmes |
+
+- **L'agent reçoit une seule clé** : celle de l'IA qu'il utilise. Un paquet installé pendant qu'il travaille pourrait la lire : mettez-lui un plafond de dépense.
+- **Un paquet système manque ?** Installez-le vous-même, avec `sudo apt install` dans le Terminal ou depuis le Catalogue. Le projet le verra.
+- **Seul Forge utilise la cage.** Le même projet lancé depuis le Terminal, Serveurs ou T3 Code a tous vos droits.
+- L'app en aperçu s'affiche depuis `apercu.samlepirate.org`, une adresse à elle, d'où elle ne peut pas atteindre le bureau. `SharedArrayBuffer` y manque, comme sur GitHub Pages.
 
 ## Travailler avec l'agent
 
@@ -90,7 +105,7 @@ Vous obtenez l'adresse, un code QR et un lien à partager. « Mettre à jour » 
 |---|---|
 | `~/workspace/<projet>/` | le projet, dépôt Git, branche `main` |
 | `~/workspace/<projet>/AGENTS.md` | les consignes données à l'agent ; vous pouvez les changer |
-| `~/.forge/<projet>/` | conversation, journal de l'aperçu, réglages du projet |
+| `~/.forge/<projet>/` | conversation, journal de l'aperçu, réglages du projet, et ce que sa cage garde (`home/`) |
 
 « Voir le code », « Ouvrir un terminal » et « Voir les fichiers » sont dans le menu ⋯ du projet. Supprimer un projet efface ces dossiers, mais jamais le dépôt GitHub.
 

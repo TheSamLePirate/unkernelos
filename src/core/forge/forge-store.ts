@@ -10,8 +10,9 @@ import { appRuntime, GithubAuthService, SettingsService, VmService } from "../ru
 import type { CredentialsConfig } from "../schema.ts";
 import { TimelineReader, EMPTY_TIMELINE, type ForgeAgent, type Timeline } from "./agent-log.ts";
 import { GithubRest } from "./github-rest.ts";
+import { inCage } from "./cage.ts";
 import * as guest from "./guest-scripts.ts";
-import { Publisher, PublishError, repoSlug, type PublishReason, type PublishResult, type PublishStep } from "./publish.ts";
+import { Publisher, PublishError, repoSlug, siftScript, type PublishReason, type PublishResult, type PublishStep } from "./publish.ts";
 import { agentGuide, guessTemplate, templateById, titleFromPrompt, type TemplateId } from "./templates.ts";
 
 export interface ProjectMeta {
@@ -111,8 +112,14 @@ export async function forgeShell(script: string, env: Record<string, string> = {
 }
 const PATH_PROLOGUE = `export PATH="$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"\n[ -r "$HOME/.unkernelos_env" ] && eval "$(grep '^export npm_config' "$HOME/.unkernelos_env")"\n`;
 
-async function must(script: string, env: Record<string, string> = {}): Promise<string> {
-  const res = await forgeShell(script, env);
+/** A shell in the project's cage: for whatever the project's files can influence. */
+const cagedShell = (slug: string) => (script: string, env: Record<string, string> = {}) => {
+  const c = inCage(slug, script, env);
+  return forgeShell(c.script, c.env);
+};
+
+async function must(script: string, env: Record<string, string> = {}, shell = forgeShell): Promise<string> {
+  const res = await shell(script, env);
   if (res.exitCode !== 0) throw new Error((res.stderr || res.stdout).trim().slice(-1500) || `Une commande a échoué (code ${res.exitCode}).`);
   return res.stdout;
 }
@@ -309,7 +316,7 @@ class ForgeStore {
       );
       if (template.packages.length) {
         this.set({ creating: `Installation de ${template.packages[0]}` });
-        const added = await forgeShell(`cd "$HOME/workspace/$SLUG" && bun add $PKGS 2>&1`, { SLUG: slug, PKGS: template.packages.join(" ") });
+        const added = await cagedShell(slug)(`bun add $PKGS 2>&1`, { PKGS: template.packages.join(" ") });
         if (added.exitCode !== 0) {
           // A folder without its packages would stay in the list as a project that cannot start.
           await forgeShell(`rm -rf "$HOME/workspace/$SLUG"`, { SLUG: slug });
@@ -321,7 +328,7 @@ class ForgeStore {
           );
         }
       }
-      await must(guest.COMMIT, { SLUG: slug, TITLE: "Point de départ" });
+      await must(guest.COMMIT, { TITLE: "Point de départ" }, cagedShell(slug));
       const now = Date.now();
       const project: Project = {
         slug, title, template: template.id, createdAt: now, port: this.freePort(),
@@ -558,7 +565,7 @@ class ForgeStore {
   }
 
   async loadVersions(slug: string): Promise<void> {
-    const { stdout } = await forgeShell(guest.VERSIONS, { SLUG: slug });
+    const { stdout } = await cagedShell(slug)(guest.VERSIONS);
     const versions = stdout
       .split("\n")
       .filter(Boolean)
@@ -571,7 +578,7 @@ class ForgeStore {
 
   /** Puts the files back as they were; what came after stays in the history. */
   async restore(slug: string, version: Version): Promise<void> {
-    await must(guest.RESTORE, { SLUG: slug, SHA: version.sha, TITLE: `Retour à « ${version.title.slice(0, 56)} »` });
+    await must(guest.RESTORE, { SHA: version.sha, TITLE: `Retour à « ${version.title.slice(0, 56)} »` }, cagedShell(slug));
     await this.loadVersions(slug);
     this.reloadPreview(slug);
   }
@@ -586,7 +593,10 @@ class ForgeStore {
     try {
       if (p.foreign) throw new PublishError("other", "Lancez d'abord l'app dans l'aperçu : la publier exécute son code.");
       if (!githubToken) throw new PublishError("auth", "Connectez votre compte GitHub pour publier.");
-      const result = await new Publisher(new GithubRest(githubToken), forgeShell).publish({
+      const result = await new Publisher(new GithubRest(githubToken), cagedShell(slug), (script, env, needles) => {
+        const c = inCage(slug, script, env);
+        return forgeShell(siftScript(c.script), { ...c.env, NEEDLES: needles.join("\n") });
+      }).publish({
         dir: p.dir,
         repoName: repoSlug(opts.repoName),
         isPrivate: opts.isPrivate,
@@ -632,7 +642,7 @@ class ForgeStore {
     await must(guest.REMOVE, { SLUG: slug });
     // The port goes to another project: what this app kept in the browser must not follow.
     const port = this.project(slug)?.port;
-    for (const key of Object.keys(localStorage)) if (port && key.startsWith(`kw-app:${port}:`)) localStorage.removeItem(key);
+    if (port) (await vmService).previewRelay.forget(port);
     const { [slug]: _gone, ...sessions } = this.state.sessions;
     this.loading.delete(slug);
     this.set({

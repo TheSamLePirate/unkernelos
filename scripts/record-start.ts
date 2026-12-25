@@ -10,6 +10,7 @@ import { createServer } from "node:http";
 import { createReadStream, readFileSync, statSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { createKernel } from "unkernel/node";
+import { inCage } from "../src/core/forge/cage.ts";
 import { COMMIT, SETUP, SETUP_ENV, START_DEV, STOP_DEV } from "../src/core/forge/guest-scripts.ts";
 import { TEMPLATES } from "../src/core/forge/templates.ts";
 
@@ -59,7 +60,9 @@ try {
       `mkdir -p "$HOME/workspace/$SLUG" && cd "$HOME/workspace/$SLUG"\n${files.map((_, i) => `mkdir -p "$(dirname "$N${i}")"; printf '%s' "$F${i}" > "$N${i}"`).join("\n")}`,
       { SLUG: t.id, ...Object.fromEntries(files.flatMap(([n, body], i) => [[`N${i}`, n], [`F${i}`, body]])) },
     );
-    await sh(COMMIT, { SLUG: t.id, TITLE: "Point de départ" });
+    // Fails the deployment if the cage no longer holds together in this image.
+    const commit = inCage(t.id, `[ ! -e /data/distros ] && [ -z "$(ls -A /run)" ] && ! sudo -n true 2>/dev/null || exit 9\n${COMMIT}`, { TITLE: "Point de départ" });
+    await sh(commit.script, commit.env);
     await sh(START_DEV, { SLUG: t.id, PORT: String(++port) });
     await sh(
       `for i in $(seq 60); do curl -fsS "localhost:$PORT/" -o /tmp/page && break; sleep 0.25; done
@@ -68,7 +71,7 @@ grep -oE '(src|href)="[^"]+"' /tmp/page | cut -d'"' -f2 | grep -v '^\\(http\\|da
     );
     await sh(STOP_DEV, { SLUG: t.id });
   }
-  await sh("sudo -n true; sha256sum /etc/hostname; tar cf /dev/null /etc/hostname; ps aux | head -3");
+  await sh("sudo -n true; echo {} | jq -cs .; cmp /etc/hostname /etc/hostname; sha256sum /etc/hostname; tar cf /dev/null /etc/hostname; ps aux | head -3");
   // No network in here: these fail, once their code is read.
   await sh("cd /tmp && mkdir -p a && cd a && (timeout 5 bun add left-pad; bun install; gh --version; python3 -c 'import json') >/dev/null 2>&1; true");
   tools = order.splice(0);

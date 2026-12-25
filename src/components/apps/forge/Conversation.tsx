@@ -254,7 +254,7 @@ export const Conversation: React.FC<{
       <div className="fg-compose">
         {project.foreign && (
           <div className="fg-trust">
-            <p>Ce projet vient de quelqu'un d'autre. L'agent y suivrait ses consignes, avec vos clés à portée.</p>
+            <p>Ce projet vient de quelqu'un d'autre. L'agent y suivrait ses consignes, avec votre compte IA. Il ne verrait ni vos autres clés, ni vos autres projets.</p>
             <button type="button" className="hz-btn" onClick={() => void forgeStore.trust(project.slug)}>Je lui fais confiance</button>
           </div>
         )}

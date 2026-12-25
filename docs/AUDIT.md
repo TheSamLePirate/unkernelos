@@ -62,6 +62,8 @@ Ces chiffres ont fait **baisser** la gravité de plusieurs lenteurs repérées �
 | <a id="e10"></a>**E10**, élevée | L'app Git publiait sans chercher de clés, et proposait de publier tout `~/workspace`. | Elle cherche les clés et les `.env`, historique compris, et refuse le dossier commun. |
 | Moyenne | Changer seulement la casse d'un nom dans un dossier relié pouvait supprimer le fichier. | Le fichier est renommé, ou le changement est refusé. |
 | Moyenne | Un appel de mini-app échouait à 30 secondes alors que l'action continuait. | Il attend la réponse. |
+| Moyenne | Un projet lancé par Forge avait les clés, les autres projets et le bureau à portée. | Il tourne [à part](forge.md#à-part-du-reste), et s'affiche depuis une autre adresse. |
+| Faible | L'app Git lançait sept commandes à la suite pour lire l'état d'un projet. | Une seule. |
 | Moyenne | Pas de fichier de licence. | [MIT](../LICENSE). |
 
 C1, C2, C3 et E10 ont leurs tests (`test/host-fs`, `fs-scripts`, `git-pages`) et ont été essayés dans l'application, C2 et E10 avec un vrai compte GitHub.
@@ -119,7 +121,7 @@ C1, C2, C3 et E10 ont leurs tests (`test/host-fs`, `fs-scripts`, `git-pages`) et
 | Les serveurs d'aperçu ne s'arrêtent jamais ; cinq projets ouverts, cinq serveurs. | `forge-store.ts:362` | Arrêter celui du projet quitté. |
 | « Revenir ici » reste possible pendant que l'agent travaille : versions mélangées. | `ForgeApp.tsx:281` | Le désactiver pendant une demande. |
 | Un contrôle Git du projet importé (husky…) empêche les versions, sans message. | `guest-scripts.ts:46` | `--no-verify` pour les commits de Forge. |
-| Deux apps en aperçu partagent leurs bases IndexedDB, entre elles et avec le bureau. | `vm-ws.js:34` | Préfixer aussi IndexedDB. |
+| Deux apps en aperçu partagent leurs bases IndexedDB. | `vm-ws.js:34` | Préfixer aussi IndexedDB. |
 | « Changer » le compte GitHub depuis l'accueil de Forge ferme la fenêtre aussitôt. | `Connect.tsx:166` | Ouvrir la fenêtre de compte. |
 | La limite d'appels de GitHub est présentée comme un manque de droits. Reproduit. | `github-rest.ts:81` | Lire `x-ratelimit-remaining`. |
 | Git : « Retirer de la sélection » n'a pas d'effet, tout est enregistré. | `git-service.ts:411` | N'ajouter tout que si rien n'est choisi. |
@@ -198,7 +200,7 @@ C1, C2, C3 et E10 ont leurs tests (`test/host-fs`, `fs-scripts`, `git-pages`) et
 - Déplacer un widget réécrit 90 Ko de stockage à chaque mouvement (`mod-store.ts:2836`).
 - Le fond animé, la 3D et les terminaux cachés dessinent même quand rien n'est visible (`ThreeDesktop3d.tsx:1767`, `webgpu-terminal.ts:485`).
 - Les textures 3D restent en mémoire après le retour en 2D, environ 64 Mo par ciel (`ThreeDesktop3d.tsx:92`).
-- `system.syncDisk`, `git status` et la lecture d'état de l'app Git lancent jusqu'à sept shells à la suite (`git-service.ts:232`) ; une grosse différence est affichée sans limite.
+- Une grosse différence est affichée sans limite dans l'app Git.
 
 **Machine et stockage**
 
