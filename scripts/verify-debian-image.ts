@@ -37,6 +37,12 @@ try {
       'echo "CLAUDE=$(claude --version)"',
       'echo "T3CODE=$(t3 --version 2>&1 | head -n1)"',
       'echo "GFX=$(which eglinfo kmscube foot | tr "\\n" " ")"',
+      'echo "TOOLS=$(which make tmux htop nano less tree file ssh | wc -l)" && which make tmux htop nano less tree file ssh >/dev/null',
+      // What Forge relies on: the agents' non-interactive flags, and a commit.
+      'claude --help | grep -q -- "--output-format"',
+      'pi --help 2>&1 | grep -q -- "--mode"',
+      'd=$(mktemp -d) && cd "$d" && git init -q && echo ok > a && git add a && git -c user.name=t -c user.email=t@t commit -qm t && echo "GIT_COMMIT=ok"',
+      'printf "#include <stdio.h>\\nint main(){puts(\\"C=ok\\");}" > t.c && cc t.c -o t && ./t',
     ].join(" && "),
   ]);
 

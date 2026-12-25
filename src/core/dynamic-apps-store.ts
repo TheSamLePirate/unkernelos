@@ -18,60 +18,77 @@ const STORAGE_KEY = "unkernelos:custom-apps:v1";
 const DEFAULT_CUSTOM_APPS: DynamicAppDef[] = [
   {
     id: "quantum-calc",
-    title: "Quantum Scientific Calc",
-    shortTitle: "Calc",
-    description: "Agent-built glass scientific calculator demonstrating the Self-Extending OS App SDK",
+    title: "Calculatrice",
+    shortTitle: "Calcul",
+    description: "Un exemple de mini-app : une seule page, que vous pouvez modifier ou supprimer.",
     emoji: "🧮",
     accent: "from-cyan-500 to-indigo-600",
-    createdBy: "unkernelOS SDK",
-    createdAt: Date.now(),
+    createdBy: "unkernelOS",
+    createdAt: 0,
     html: `<!doctype html>
-<html>
+<html lang="fr">
 <head>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
 <style>
-  * { box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  body { margin: 0; padding: 16px; background: #090c14; color: #f4f4f5; display: flex; flex-direction: column; height: 100vh; gap: 10px; }
-  #display { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); border-radius: 14px; padding: 14px; text-align: right; font-size: 28px; color: #67e8f9; overflow: hidden; }
-  #expr { font-size: 12px; color: #71717a; min-height: 16px; }
-  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; flex: 1; }
-  button { border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; background: rgba(255,255,255,0.06); color: #fff; font-size: 15px; cursor: pointer; transition: .12s; }
-  button:hover { background: rgba(139,92,246,0.3); }
-  .op { background: rgba(139,92,246,0.22); color: #ddd6fe; }
-  .eq { background: linear-gradient(135deg,#8b5cf6,#06b6d4); border: none; font-weight: 700; }
+  :root { color-scheme: dark light; --bg: #0f181d; --key: #1b272d; --ink: #edf1f0; --dim: #9fb0b3; --go: #d9c08f; --go-ink: #1d1a12; --line: #2b3a41; }
+  @media (prefers-color-scheme: light) { :root { --bg: #f1f4f3; --key: #fff; --ink: #17242a; --dim: #55676d; --go: #7b5d1f; --go-ink: #fff; --line: #d3dcdb; } }
+  * { box-sizing: border-box; font: inherit; }
+  body { margin: 0; padding: 14px; height: 100dvh; display: flex; flex-direction: column; gap: 12px; background: var(--bg); color: var(--ink); font: 17px system-ui, sans-serif; }
+  output { display: block; text-align: right; font-size: 34px; font-variant-numeric: tabular-nums; overflow-x: auto; white-space: nowrap; }
+  #expr { min-height: 1.4em; text-align: right; color: var(--dim); font-size: 15px; overflow-x: auto; white-space: nowrap; }
+  #keys { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  button { min-height: 40px; border: 1px solid var(--line); border-radius: 10px; background: var(--key); color: var(--ink); cursor: pointer; }
+  button:active { filter: brightness(1.2); }
+  button:focus-visible { outline: 2px solid var(--go); outline-offset: 2px; }
+  .op { background: none; color: var(--go); }
+  .go { background: var(--go); border-color: var(--go); color: var(--go-ink); font-weight: 600; }
 </style>
 </head>
 <body>
-  <div id="display"><div id="expr"></div><div id="val">0</div></div>
-  <div class="grid" id="keys"></div>
+  <div><div id="expr"></div><output id="val" aria-live="polite">0</output></div>
+  <div id="keys"></div>
   <script>
-    const keys = ['C','(',')','/','7','8','9','*','4','5','6','-','1','2','3','+','0','.','sin(','='];
-    let expr = '';
-    const valEl = document.getElementById('val');
-    const exprEl = document.getElementById('expr');
-    const grid = document.getElementById('keys');
-    keys.forEach(k => {
-      const b = document.createElement('button');
-      b.textContent = k;
-      if (['C','(',')','/','*','-','+','sin('].includes(k)) b.className = 'op';
-      if (k === '=') b.className = 'eq';
-      b.onclick = () => {
-        if (k === 'C') { expr = ''; valEl.textContent = '0'; exprEl.textContent = ''; return; }
-        if (k === '=') {
-          try {
-            const safe = expr.replace(/sin\\(/g, 'Math.sin(').replace(/cos\\(/g, 'Math.cos(');
-            const r = Function('"use strict"; return (' + safe + ')')();
-            exprEl.textContent = expr + ' =';
-            valEl.textContent = String(r);
-            expr = String(r);
-            window.unkernelOS?.call('system.sound', { cue: 'click' });
-          } catch { valEl.textContent = 'ERR'; }
-          return;
-        }
-        expr += k;
-        valEl.textContent = expr;
+    const KEYS = [['C','Effacer','op'],['(',,'op'],[')',,'op'],['÷','Diviser','op'],['7'],['8'],['9'],['×','Multiplier','op'],['4'],['5'],['6'],['−','Moins','op'],['1'],['2'],['3'],['+','Plus','op'],['0'],[',','Virgule'],['⌫','Effacer le dernier chiffre','op'],['=','Calculer','go']];
+    const $ = (id) => document.getElementById(id);
+    let expr = '', done = false;
+    const show = () => { $('val').textContent = expr || '0'; };
+    // Sums, then products, then signs and parentheses.
+    const compute = (text) => {
+      const t = text.replace(/,/g, '.').match(/[0-9.]+|[^0-9.]/g) || []; let i = 0;
+      const atom = () => {
+        const k = t[i++];
+        if (k === '−') return -atom();
+        if (k === '(') { const v = sum(); if (t[i++] !== ')') throw 0; return v; }
+        const n = Number(k); if (k === undefined || Number.isNaN(n)) throw 0; return n;
       };
-      grid.appendChild(b);
+      const product = () => { let v = atom(); while (t[i] === '×' || t[i] === '÷') v = t[i++] === '×' ? v * atom() : v / atom(); return v; };
+      const sum = () => { let v = product(); while (t[i] === '+' || t[i] === '−') v = t[i++] === '+' ? v + product() : v - product(); return v; };
+      const v = sum(); if (i < t.length || !Number.isFinite(v)) throw 0; return v;
+    };
+    const press = (k) => {
+      if (k === 'C') { expr = ''; $('expr').textContent = ''; }
+      else if (k === '⌫') expr = expr.slice(0, -1);
+      else if (k === '=') {
+        if (!expr) return;
+        try {
+          const text = String(+compute(expr).toPrecision(12)).replace('.', ',').replace('-', '−');
+          $('expr').textContent = expr + ' ='; expr = text; done = true; show();
+        } catch { $('expr').textContent = 'Calcul incomplet ou impossible'; }
+        return;
+      }
+      else { if (done && /[0-9,(]/.test(k)) expr = ''; expr += k; }
+      done = false; show();
+    };
+    for (const [k, label, kind] of KEYS) {
+      const b = document.createElement('button');
+      b.textContent = k; if (label) b.setAttribute('aria-label', label); b.className = kind || '';
+      b.onclick = () => press(k); $('keys').append(b);
+    }
+    addEventListener('keydown', (e) => {
+      if (e.metaKey || e.ctrlKey) return;
+      const k = { Enter: '=', Backspace: '⌫', Escape: 'C', '*': '×', '/': '÷', '-': '−', '.': ',' }[e.key] || e.key;
+      if (KEYS.some((x) => x[0] === k)) { e.preventDefault(); press(k); }
     });
   </script>
 </body>
@@ -85,7 +102,9 @@ function loadApps(): DynamicAppDef[] {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_CUSTOM_APPS;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : DEFAULT_CUSTOM_APPS;
+    if (!Array.isArray(parsed)) return DEFAULT_CUSTOM_APPS;
+    // The example that came with an earlier version follows its updates.
+    return parsed.map((a: DynamicAppDef) => DEFAULT_CUSTOM_APPS.find((d) => d.id === a.id && a.createdBy === "unkernelOS SDK") ?? a);
   } catch {
     return DEFAULT_CUSTOM_APPS;
   }

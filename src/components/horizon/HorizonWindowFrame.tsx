@@ -3,18 +3,21 @@ import {
   recordWindowCopy,
 } from "../../core/horizon-selection.ts";
 import {
+  AppWindow,
   ArrowDownLeft,
   ArrowDownRight,
   ArrowUpLeft,
   ArrowUpRight,
   Check,
-  Copy,
+  ChevronLeft,
   Maximize2,
   Minimize2,
   Minus,
   MoreHorizontal,
   PanelRight,
   RotateCcw,
+  SlidersHorizontal,
+  TriangleAlert,
   X,
 } from "lucide-react";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -33,7 +36,14 @@ import {
   horizonDepthScale,
   horizonTravel,
   HORIZON_DOCK_DEPTH,
+  HORIZON_TOP,
+  HORIZON_WING_TOP,
   horizonPose,
+  byRecency,
+  phoneArea,
+  phoneCards,
+  phoneFront,
+  type HorizonPose,
   type HorizonPlacement,
 } from "../../wm/horizon-layout.ts";
 import {
@@ -43,6 +53,7 @@ import {
   type WindowInstance,
 } from "../../wm/wm-store.ts";
 import { ReactiveSurfaceSlot } from "../ReactiveSurfaceHost.tsx";
+import { AppIcon, windowTitle } from "./app-meta.tsx";
 import { screenToElement } from "../../core/spatial-pointer.ts";
 interface Props {
   win: WindowInstance;
@@ -65,11 +76,12 @@ type Gesture = {
   y: number;
 };
 const directions = ["n", "ne", "e", "se", "s", "sw", "w", "nw"] as const;
-export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
+export function HorizonWindowFrame({ win, focused, visible: inWorkspace, children }: Props) {
   useSurfaces();
   const suppressClick = useRef(false);
   const wm = useWm(),
     vp = useViewport(),
+    phone = vp.isPhone,
     frame = useRef<HTMLDivElement>(null),
     gesture = useRef<Gesture | null>(null),
     cleanup = useRef<(() => void) | null>(null);
@@ -112,8 +124,28 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
     };
   }, [closeRequested]);
 
+  // On a phone the switcher shows every open app, whatever its workspace.
+  const cards = phone && wm.missionControlOpen,
+    visible = inWorkspace || cards;
+  const area = phoneArea(vp),
+    deck = phoneCards(area);
+  const phonePose = (): HorizonPose => {
+    const front = phoneFront(wm.windows)?.id === win.id;
+    if (!cards)
+      return { ...area, scale: 1, angle: 0, z: 20 + win.zIndex, hidden: !front };
+    const index = [...wm.windows].sort(byRecency).findIndex((w) => w.id === win.id);
+    return {
+      ...area,
+      x: deck.left(index),
+      y: deck.top,
+      scale: deck.scale,
+      angle: 0,
+      z: 20 + win.zIndex,
+      hidden: false,
+    };
+  };
   const place = win.placement ?? "center",
-    basePose = horizonPose(
+    basePose = phone ? phonePose() : horizonPose(
       win,
       wm.windows,
       vp.width,
@@ -131,7 +163,7 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
     cols = Math.max(1, Math.ceil(Math.sqrt(overviewWindows.length))),
     rows = Math.max(1, Math.ceil(overviewWindows.length / cols)),
     cw = (vp.width - 375) / cols,
-    ch = (vp.height - 245) / rows;
+    ch = (vp.height - 190) / rows;
   const previewW = Math.max(600, win.width),
     previewH = Math.max(380, win.height),
     previewScale = Math.max(
@@ -139,13 +171,13 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
       Math.min((cw - 20) / previewW, (ch - 30) / previewH, 0.65),
     );
   const pose =
-    wm.missionControlOpen && vp.width >= 760
+    wm.missionControlOpen && !phone
       ? {
           ...basePose,
           docked: false,
           x: 24 + (index % cols) * cw + (cw - previewW * previewScale) / 2,
           y:
-            120 +
+            76 +
             Math.floor(index / cols) * ch +
             (ch - previewH * previewScale) / 2,
           width: previewW,
@@ -156,7 +188,9 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
         }
       : basePose;
   const transform = (p: typeof pose) =>
-    `translate3d(${p.x}px,${p.y}px,0) perspective(1800px) rotateY(${p.angle}deg) scale(${p.scale})`;
+    phone
+      ? `translate3d(calc(${p.x}px + var(--hz-card-x, 0px)),calc(${p.y}px + var(--hz-card-y, 0px)),0) scale(${p.scale})`
+      : `translate3d(${p.x}px,${p.y}px,0) perspective(1800px) rotateY(${p.angle}deg) scale(${p.scale})`;
   const reset = useCallback(() => {
     const g = gesture.current;
     if (!g) return;
@@ -184,7 +218,7 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
     kind = "move",
     fromDock = false,
   ) => {
-    if (wm.missionControlOpen || win.maximized) return;
+    if (phone || wm.missionControlOpen || win.maximized) return;
     if (
       e.button !== 0 ||
       !e.isPrimary ||
@@ -225,9 +259,7 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
     };
     gesture.current = g;
     const travel = (x: number) =>
-      vp.width < 760
-        ? { placement: "center" as const, depth: 0, docked: false }
-        : horizonTravel(x, vp.width);
+      horizonTravel(x, vp.width);
     const targetPlace = (x: number): HorizonPlacement => travel(x).placement;
     const paint = () => {
       g.raf = 0;
@@ -258,8 +290,8 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
           ),
           y: clamp(
             g.y - local.y * actualScale,
-            100,
-            Math.max(100, vp.height - 110 - pose.height * actualScale),
+            HORIZON_TOP,
+            Math.max(HORIZON_TOP, vp.height - 110 - pose.height * actualScale),
           ),
           scale: actualScale,
           angle,
@@ -334,7 +366,7 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
         const dest = targetPlace(g.x);
         const depth = travel(g.x).depth,
           scale = horizonDepthScale(depth);
-        const wingTop = 165,
+        const wingTop = HORIZON_WING_TOP,
           wingH = Math.max(100, vp.height - wingTop - 110);
         wmStore.placeHorizonWindow(win.id, dest, undefined, {
           depth,
@@ -477,6 +509,8 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
     fn();
   };
   const a = surfaceRegistry.peek(win.id);
+  const name = windowTitle(win, a?.title);
+  const full = win.maximized && !phone && !wm.missionControlOpen;
   return (
     <>
       <div
@@ -485,12 +519,14 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
         data-horizon-window={win.id}
         data-placement={place}
         data-docked={!!pose.docked && !moving}
-        data-maximized={win.maximized && !wm.missionControlOpen}
+        data-maximized={full}
+        data-phone={phone || undefined}
+        data-card={cards || undefined}
         data-drawer-open={!!win.horizonDrawerOpen && !wm.missionControlOpen}
         data-depth={pose.depth ?? 0}
         data-focused={focused}
         data-app-id={win.appId}
-        aria-label={win.title}
+        aria-label={name}
         role="region"
         aria-hidden={pose.hidden || !visible}
         inert={pose.hidden || !visible}
@@ -550,7 +586,49 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
             }}
           />
         ))}
-        <header
+        {phone && (
+          <header className="hz-appbar" data-unkernel-titlebar="true" inert={cards}>
+            <button aria-label="Retour" onClick={() => wmStore.minimizeWindow(win.id)}>
+              <ChevronLeft size={24} />
+            </button>
+            <h2>{name}</h2>
+            {focused && <ReactiveSurfaceSlot slot="titlebar" />}
+            <button
+              data-menu-trigger
+              aria-label={"Options de " + name}
+              aria-haspopup="menu"
+              aria-expanded={!!menu}
+              onClick={() => setMenu({ x: 0, y: 0 })}
+            >
+              <MoreHorizontal size={22} />
+            </button>
+          </header>
+        )}
+        {cards && (
+          <div className="hz-card-label" style={{ transform: `scale(${1 / pose.scale})`, width: deck.width, bottom: `calc(100% + ${10 / pose.scale}px)` }}>
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                wmStore.focusWindow(win.id);
+                wmStore.setMissionControl(false);
+              }}
+            >
+              <AppIcon id={win.appId} size={28} />
+              <span>{name}</span>
+            </button>
+            <button
+              data-card-close
+              aria-label={"Fermer " + name}
+              onClick={(e) => {
+                e.stopPropagation();
+                requestClose();
+              }}
+            >
+              <X size={18} />
+            </button>
+          </div>
+        )}
+        {!phone && <header
           data-unkernel-titlebar="true"
           inert={!!pose.docked && !moving}
           className="horizon-windowbar"
@@ -571,18 +649,18 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
             }
           }}
           tabIndex={0}
-          aria-label={"Commandes de " + win.title}
+          aria-label={"Barre de " + name}
         >
           <div className="horizon-traffic">
             <button
-              aria-label={"Fermer " + win.title}
+              aria-label={"Fermer " + name}
               title="Fermer"
               onClick={requestClose}
             >
               <X size={10} />
             </button>
             <button
-              aria-label={"Réduire " + win.title}
+              aria-label={"Réduire " + name}
               title="Réduire"
               onClick={() => wmStore.minimizeWindow(win.id)}
             >
@@ -597,18 +675,18 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
               {win.maximized ? <Minimize2 size={10} /> : <Maximize2 size={10} />}
             </button>
           </div>
-          <span className="horizon-windowtitle">{a?.title ?? win.title}</span>
+          <span className="horizon-windowtitle">{name}</span>
           {focused && <ReactiveSurfaceSlot slot="titlebar" />}
           <div className="horizon-windowtools">
             <button
-              title="Aile gauche"
-              aria-label="Placer dans l’aile gauche"
+              title="Ranger à gauche"
+              aria-label="Ranger à gauche"
               onClick={() => wmStore.placeHorizonWindow(win.id, "left")}
             >
               <ArrowDownLeft size={14} />
             </button>
             <button
-              title="Tiroir de cette fenêtre"
+              title="Tiroir : extraits et fichiers liés"
               aria-label="Ouvrir le tiroir de cette fenêtre"
               data-drawer-toggle
               aria-expanded={!!win.horizonDrawerOpen}
@@ -618,8 +696,8 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
               <PanelRight size={14} />
             </button>
             <button
-              title="Aile droite"
-              aria-label="Placer dans l’aile droite"
+              title="Ranger à droite"
+              aria-label="Ranger à droite"
               onClick={() => wmStore.placeHorizonWindow(win.id, "right")}
             >
               <ArrowDownRight size={14} />
@@ -637,7 +715,7 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
               <MoreHorizontal size={15} />
             </button>
           </div>
-        </header>
+        </header>}
         <WindowSessionContext.Provider value={win}>
           <div
             className="horizon-windowbody"
@@ -653,7 +731,7 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
           win={win}
           open={!!win.horizonDrawerOpen && !wm.missionControlOpen && !moving}
         />
-        {!pose.docked && !wm.missionControlOpen && !win.maximized && (
+        {!phone && !pose.docked && !wm.missionControlOpen && !win.maximized && (
           <button
             className="horizon-drawer-tab"
             data-drawer-toggle
@@ -670,7 +748,7 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
             <span>{win.horizonDrawerOpen ? "Fermer" : "Tiroir"}</span>
           </button>
         )}
-        {place !== "center" && !pose.docked && !wm.missionControlOpen && (
+        {!phone && place !== "center" && !pose.docked && !wm.missionControlOpen && (
           <div
             className="horizon-surface-label"
             style={{
@@ -683,11 +761,11 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
               onClick={() => wmStore.focusWindow(win.id)}
               title="Ramener au centre"
             >
-              {a?.title ?? win.title}
+              {name}
             </button>
             <button
               data-drawer-toggle
-              aria-label={"Tiroir de " + win.title}
+              aria-label={"Tiroir de " + name}
               aria-expanded={!!win.horizonDrawerOpen}
               onClick={() => wmStore.toggleHorizonDrawer(win.id)}
             >
@@ -706,7 +784,7 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
         )}
         {place === "center" &&
           !win.maximized &&
-          vp.width >= 760 &&
+          !phone &&
           directions.map((dir) => (
             <div
               key={dir}
@@ -725,11 +803,11 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
                 ? "Ramener au centre"
                 : destination === "left"
                   ? docking
-                    ? "Relâcher pour docker à gauche"
-                    : "Éloigner à gauche · extrémité pour docker"
+                    ? "Relâchez pour réduire en icône"
+                    : "Ranger à gauche, au bord pour réduire en icône"
                   : docking
-                    ? "Relâcher pour docker à droite"
-                    : "Éloigner à droite · extrémité pour docker"}
+                    ? "Relâchez pour réduire en icône"
+                    : "Ranger à droite, au bord pour réduire en icône"}
             </span>
           </div>,
           document.body,
@@ -752,15 +830,12 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
               aria-modal="true"
               aria-label="Modifications non enregistrées"
             >
-              <FileWarningIcon />
-              <h2>Garder vos modifications ?</h2>
-              <p>
-                Les modifications de {win.title} ne sont pas encore enregistrées
-                dans Linux.
-              </p>
+              <TriangleAlert size={24} strokeWidth={1.5} />
+              <h2>Fermer sans enregistrer ?</h2>
+              <p>« {name} » contient des modifications qui ne sont pas enregistrées.</p>
               <div>
                 <button autoFocus onClick={() => setCloseRequested(false)}>
-                  Continuer à travailler
+                  Annuler
                 </button>
                 <button onClick={() => wmStore.closeWindow(win.id)}>
                   Fermer sans enregistrer
@@ -805,12 +880,27 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
           >
             <div
               role="menu"
-              aria-label="Options de fenêtre"
+              aria-label={"Options de " + name}
               data-horizon-menu={win.id}
               className="horizon-menu"
-              style={{ left: menu.x, top: menu.y }}
+              data-sheet={phone || undefined}
+              style={phone ? undefined : { left: menu.x, top: menu.y }}
             >
-              <div className="horizon-menu-label">{win.title}</div>
+              <div className="horizon-menu-label">{name}</div>
+              {phone ? (
+                <>
+                  <button role="menuitem" onClick={() => command(() => wmStore.openApp(win.appId, undefined, true))}>
+                    <AppWindow size={18} /> Nouvelle fenêtre
+                  </button>
+                  <button role="menuitem" onClick={() => command(() => wmStore.toggleHorizonDrawer(win.id))}>
+                    <PanelRight size={18} /> Extraits et fichiers liés
+                  </button>
+                  <button role="menuitem" onClick={() => command(() => wmStore.setControlCenter(true))}>
+                    <SlidersHorizontal size={18} /> Réglages rapides
+                  </button>
+                </>
+              ) : (
+                <>
               <button
                 role="menuitem"
                 onClick={() =>
@@ -825,7 +915,7 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
                   command(() => wmStore.placeHorizonWindow(win.id, "left"))
                 }
               >
-                <ArrowDownLeft size={15} /> Aile gauche
+                <ArrowDownLeft size={15} /> Ranger à gauche
               </button>
               <button
                 role="menuitem"
@@ -833,7 +923,7 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
                   command(() => wmStore.placeHorizonWindow(win.id, "right"))
                 }
               >
-                <ArrowDownRight size={15} /> Aile droite
+                <ArrowDownRight size={15} /> Ranger à droite
               </button>
               <hr />
               <button
@@ -922,7 +1012,7 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
                   )
                 }
               >
-                <ArrowDownLeft size={15} /> Docker à gauche
+                <ArrowDownLeft size={15} /> Réduire en icône à gauche
               </button>
               <button
                 role="menuitem"
@@ -936,17 +1026,19 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
                   )
                 }
               >
-                <ArrowDownRight size={15} /> Docker à droite
+                <ArrowDownRight size={15} /> Réduire en icône à droite
               </button>
               <button
                 role="menuitem"
                 onClick={() => command(() => wmStore.undoHorizon())}
               >
-                <RotateCcw size={15} /> Annuler le placement
+                <RotateCcw size={15} /> Annuler le déplacement
               </button>
+                </>
+              )}
               <hr />
               <button role="menuitem" onClick={() => command(requestClose)}>
-                <X size={15} /> Fermer cette fenêtre
+                <X size={15} /> Fermer
               </button>
             </div>
           </div>,
@@ -954,8 +1046,4 @@ export function HorizonWindowFrame({ win, focused, visible, children }: Props) {
         )}
     </>
   );
-}
-
-function FileWarningIcon() {
-  return <PanelRight size={26} strokeWidth={1} />;
 }

@@ -1,16 +1,24 @@
 import { screenToElement } from "./spatial-pointer.ts";
 import { useSyncExternalStore } from "react";
+import { fitSurface } from "./linux-apps/fit.ts";
 import type { KernelHandle, ShmFile } from "unkernel";
 import {
   createStreamLink,
   createWland,
   type BufferHandle,
+  type ExternalRef,
+  type GpuRef,
   type HandleSource,
   type ViewWindow,
   type Wland,
 } from "wland/client";
 
 const WAYLAND_VSOCK_PORT = 1023;
+const EDGES_ALL = 0b1111;
+
+/** DRM fourccs without alpha. */
+const DRM_XRGB8888 = 0x34325258;
+const DRM_XBGR8888 = 0x34324258;
 
 export interface WaylandWindowInfo {
   readonly key: string;
@@ -20,6 +28,9 @@ export interface WaylandWindowInfo {
   readonly appId: string;
   readonly decorated: boolean;
 }
+
+/** wland gives the window's key as its title until the program sets one. */
+const titleOf = (w: ViewWindow): string => (w.title && w.title !== w.key ? w.title : w.appId || "Application Linux");
 
 export interface WaylandDesktopCallbacks {
   readonly onMountWindow: (info: WaylandWindowInfo) => void;
@@ -43,6 +54,9 @@ class WaylandDesktopManager {
     };
   private listeners = new Set<() => void>();
   private callbacks: WaylandDesktopCallbacks | null = null;
+  private output: HTMLElement | null = null;
+  private focusedKey: string | null = null;
+  private fits = new WeakMap<HTMLElement, { readonly scale: number; readonly x: number; readonly y: number }>();
 
   public subscribe = (fn: () => void): (() => void) => {
     this.listeners.add(fn);
@@ -58,7 +72,7 @@ class WaylandDesktopManager {
       key: w.key,
       conn: w.conn,
       surface: w.surface,
-      title: w.title || w.appId || "Wayland App",
+      title: titleOf(w),
       appId: w.appId || "",
       decorated: w.decorated,
     }));
@@ -78,6 +92,7 @@ class WaylandDesktopManager {
     this.dispose();
     if (!vm.vsock) return false;
     this.callbacks = callbacks;
+    this.output = container;
 
     const listener = vm.vsock.listen(WAYLAND_VSOCK_PORT);
     this.listenerClose = () => listener.close();
@@ -123,10 +138,24 @@ class WaylandDesktopManager {
 
     const link = createStreamLink(listener);
 
-    const gpu = vm.gl?.gpu
+    const glGpu = vm.gl?.gpu;
+    const vk = vm.vk;
+    const gpu = glGpu || vk
       ? {
-          resolve: (ref: { resource: number }) =>
-            vm.gl!.gpu!.image(ref.resource),
+          // GL apps: a virtio-gpu resource, blitted by the GL renderer.
+          ...(glGpu && {
+            resolve: (ref: GpuRef) =>
+              ref.offset
+                ? null
+                : glGpu.image(ref.resource, {
+                    width: ref.width,
+                    height: ref.height,
+                    opaque: ref.format === DRM_XRGB8888 || ref.format === DRM_XBGR8888,
+                    flipY: (ref.flags & 1) !== 0,
+                  }),
+          }),
+          // Vulkan apps: the swapchain image, copied on the WebGPU device.
+          ...(vk && { resolveExternal: (ref: ExternalRef) => vk.externalImage(ref) }),
           release: (img: CanvasImageSource) => {
             if (
               typeof ImageBitmap !== "undefined" &&
@@ -155,7 +184,7 @@ class WaylandDesktopManager {
             key: win.key,
             conn: win.conn,
             surface: win.surface,
-            title: win.title || win.appId || "Linux Wayland App",
+            title: titleOf(win),
             appId: win.appId || "",
             decorated: win.decorated,
           };
@@ -178,7 +207,7 @@ class WaylandDesktopManager {
               key: win.key,
               conn: win.conn,
               surface: win.surface,
-              title: win.title || win.appId || "Linux Wayland App",
+              title: titleOf(win),
               appId: win.appId || "",
               decorated: win.decorated,
             });
@@ -228,7 +257,7 @@ class WaylandDesktopManager {
         document.pointerLockElement
       )
         return fallback;
-      return screenToElement(el, last.x, last.y);
+      return this.toSurface(el, last.x, last.y);
     };
     const enter = wl.engine.pointerEnter.bind(wl.engine),
       motion = wl.engine.pointerMotion.bind(wl.engine),
@@ -269,7 +298,7 @@ class WaylandDesktopManager {
         wl.view.hitTarget(result.conn, result.surface) ??
         wl.view.canvas(result.conn, result.surface);
       if (!el?.closest("[data-horizon-window]")) return result;
-      const p = screenToElement(el, x, y);
+      const p = this.toSurface(el, x, y);
       return { ...result, x: p.x, y: p.y };
     };
     this.projectedInputCleanup = () => {
@@ -278,9 +307,49 @@ class WaylandDesktopManager {
     };
   }
 
+  /** Where a point of the page falls on a surface: through the frame's perspective, then the window's own scale. */
+  private toSurface(el: HTMLElement, x: number, y: number): { x: number; y: number } {
+    const root = el.closest<HTMLElement>(".wland-window");
+    const fit = root && this.fits.get(root);
+    if (!root?.parentElement || !fit) return screenToElement(el, x, y);
+    const p = screenToElement(root.parentElement, x, y);
+    let left = 0;
+    let top = 0;
+    for (let n: HTMLElement | null = el; n && n !== root; n = n.offsetParent as HTMLElement | null) {
+      left += n.offsetLeft;
+      top += n.offsetTop;
+    }
+    return { x: (p.x - fit.x) / fit.scale - left, y: (p.y - fit.y) / fit.scale - top };
+  }
+
+  /** Sizes a window for its frame of w × h, scaled where the program cannot follow (fitSurface). */
+  public fitWindow(key: string, frame: HTMLElement): void {
+    const win = this.viewWindows.get(key);
+    const { clientWidth: w, clientHeight: h } = frame;
+    if (!win || w < 100 || h < 60) return;
+    const { offsetWidth: fw, offsetHeight: fh } = win.element;
+    // Our frame decides how large a window is. One that maximized itself (Firefox, at its
+    // start) has the output's size and takes no other until told it no longer is; one in
+    // full screen keeps that size and is scaled into the frame.
+    const out = this.output;
+    if (!win.fullscreen && out && fw >= out.clientWidth && fh >= out.clientHeight) {
+      this.wl?.engine.setMaximized(win.conn, win.surface, false);
+    }
+    const fit = fitSurface(w, h, win.fullscreen && fw && fh ? { minW: fw, minH: fh, maxW: fw, maxH: fh } : win);
+    const plain = fit.scale === 1 && !fit.x && !fit.y;
+    win.element.style.transformOrigin = "0 0";
+    win.element.style.transform = plain ? "" : `translate(${fit.x}px, ${fit.y}px) scale(${fit.scale})`;
+    if (plain) this.fits.delete(win.element);
+    else this.fits.set(win.element, fit);
+    if (!win.fullscreen) this.resizeWindow(key, fit.width, fit.height);
+    const rect = frame.getBoundingClientRect();
+    this.setWindowPosition(key, rect.left + fit.x, rect.top + fit.y);
+  }
+
   public focusWindow(key: string): void {
     const win = this.viewWindows.get(key);
     if (!win || !this.wl) return;
+    this.focusedKey = key;
     try {
       this.wl.input.focus(win.conn, win.surface);
     } catch {
@@ -288,7 +357,10 @@ class WaylandDesktopManager {
     }
   }
 
-  public blur(): void {
+  /** Takes the keyboard from this window, unless another Linux window already has it. */
+  public blur(key: string): void {
+    if (this.focusedKey !== key) return;
+    this.focusedKey = null;
     try {
       this.wl?.input.blur();
     } catch {
@@ -302,13 +374,14 @@ class WaylandDesktopManager {
     const w = Math.max(120, Math.round(width));
     const h = Math.max(80, Math.round(height));
     try {
-      this.wl.engine.requestResize(win.conn, win.surface, w, h);
+      // Tiled on every side: no shadow or round corners of its own inside our frame.
+      this.wl.engine.setTiled(win.conn, win.surface, EDGES_ALL, w, h);
     } catch {
       // ignore
     }
   }
 
-  public setWindowPosition(key: string, x: number, y: number): void {
+  private setWindowPosition(key: string, x: number, y: number): void {
     const win = this.viewWindows.get(key);
     if (!win || !this.wl) return;
     try {
@@ -333,6 +406,11 @@ class WaylandDesktopManager {
     }
   }
 
+  /**
+   * Asks the program to close its window. It may refuse, or ask a question first
+   * (unsaved work): the desktop has already dropped the frame, so a window still
+   * there after a moment gets one again, with the question in it.
+   */
   public closeWindow(key: string): void {
     const win = this.viewWindows.get(key);
     if (!win || !this.wl) return;
@@ -341,6 +419,22 @@ class WaylandDesktopManager {
     } catch {
       // ignore
     }
+    setTimeout(() => {
+      if (this.viewWindows.get(key) !== win) return;
+      const title = titleOf(win);
+      this.callbacks?.onMountWindow({
+        key,
+        conn: win.conn,
+        surface: win.surface,
+        title,
+        appId: win.appId || "",
+        decorated: win.decorated,
+      });
+      // Loaded late: the window store imports this module.
+      void import("../wm/wm-store.ts").then(({ wmStore }) =>
+        wmStore.pushToast(title, "L’application attend une réponse avant de se fermer. Bloquée ? Arrêtez-la depuis Processus.", "info"),
+      );
+    }, 1800);
   }
 
   public dispose(): void {

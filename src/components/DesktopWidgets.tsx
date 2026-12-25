@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
 import { modStore, useMods, type CustomDesktopWidget } from "../core/mod-store.ts";
-import { SettingsService, useSubscriptionRef, VmService } from "../core/runtime.ts";
+import { SettingsService, useSubscriptionRef, useVmState } from "../core/runtime.ts";
 import { DEFAULT_UNKERNEL_CONFIG } from "../core/schema.ts";
 import { useWm, wmStore } from "../wm/wm-store.ts";
 
@@ -208,31 +208,7 @@ export const DesktopWidgets: React.FC = () => {
     Effect.map(SettingsService, (s) => s.configRef),
     DEFAULT_UNKERNEL_CONFIG
   );
-  const vm = useSubscriptionRef(
-    Effect.map(VmService, (v) => v.stateRef),
-    {
-      phase: "idle" as const,
-      bootStage: "",
-      bootProgress: 0,
-      error: null,
-      support: null,
-      crossOriginIsolated: false,
-      webgpuAvailable: false,
-      distro: "debian",
-      cpus: 1,
-      memoryMiB: 2048,
-      transport: "inline",
-      stats: null,
-      glStatus: null,
-      displayMode: null,
-      inputState: { keyboard: false, mouse: false, tablet: false },
-      detectedPorts: [],
-      kernelLogs: [],
-      hasSnapshot: false,
-      audioMuted: false,
-      wispActiveUrl: "",
-    }
-  );
+  const vm = useVmState();
 
   const [now, setNow] = useState(() => new Date());
   const [tickCount, setTickCount] = useState(0);
@@ -272,12 +248,9 @@ export const DesktopWidgets: React.FC = () => {
 
   const telemetry: TelemetryPayload = {
     source: "unkernelos-widget-telemetry",
-    cpu: Math.max(8, Math.min(96, (vm.phase === "running" ? 18 : 6) + (jitCompiled % 19) + Math.sin(tickCount * 0.7) * 5)),
-    gpu: Math.max(
-      10,
-      Math.min(95, (mods.desktop3d.enabled ? 42 : cfg.webgpuWallpaper ? 24 : 10) + Math.cos(tickCount * 0.6) * 6)
-    ),
-    mem: Math.max(12, Math.min(92, 28 + Math.min(35, jitCompiled * 0.004) + Math.sin(tickCount * 0.3) * 2)),
+    cpu: vm.load?.cpuPct ?? 0,
+    gpu: vm.load?.gpuPct ?? 0,
+    mem: vm.load?.memPct ?? 0,
     cpus: vm.cpus,
     memoryMiB: vm.memoryMiB,
     distro: vm.distro,
@@ -380,16 +353,16 @@ export const DesktopWidgets: React.FC = () => {
               type="button"
               onClick={() => wmStore.openApp("agent-studio")}
               className="flex flex-col items-center gap-1 py-2 rounded-xl hover:bg-white/10 text-zinc-300 hover:text-white transition"
-              title="Agent Studio"
+              title="Agent"
             >
               <Bot className="w-4 h-4 text-violet-400" />
-              <span className="text-[9px]">Studio</span>
+              <span className="text-[9px]">Agent</span>
             </button>
             <button
               type="button"
               onClick={() => wmStore.openApp("terminal")}
               className="flex flex-col items-center gap-1 py-2 rounded-xl hover:bg-white/10 text-zinc-300 hover:text-white transition"
-              title="Kitty Terminal"
+              title="Terminal"
             >
               <Terminal className="w-4 h-4 text-cyan-400" />
               <span className="text-[9px]">Term</span>
@@ -398,7 +371,7 @@ export const DesktopWidgets: React.FC = () => {
               type="button"
               onClick={() => wmStore.openApp("git")}
               className="flex flex-col items-center gap-1 py-2 rounded-xl hover:bg-white/10 text-zinc-300 hover:text-white transition"
-              title="Git & Pages"
+              title="Git et publication"
             >
               <GitBranch className="w-4 h-4 text-orange-400" />
               <span className="text-[9px]">Git</span>
@@ -407,10 +380,10 @@ export const DesktopWidgets: React.FC = () => {
               type="button"
               onClick={() => wmStore.toggleMissionControl()}
               className="flex flex-col items-center gap-1 py-2 rounded-xl hover:bg-white/10 text-zinc-300 hover:text-white transition"
-              title="Mission Control (⌘E)"
+              title="Toutes les fenêtres (⌘E)"
             >
               <Layers className="w-4 h-4 text-fuchsia-400" />
-              <span className="text-[9px]">Spaces</span>
+              <span className="text-[9px]">Bureaux</span>
             </button>
           </div>
 
@@ -418,7 +391,7 @@ export const DesktopWidgets: React.FC = () => {
           <div className="glass-widget rounded-3xl p-3.5 space-y-2">
             <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-300/90">
               <StickyNote className="w-3.5 h-3.5" />
-              Quick Scratchpad
+              Bloc-notes
             </div>
             <textarea
               value={note}

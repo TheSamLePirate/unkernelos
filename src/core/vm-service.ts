@@ -3,14 +3,20 @@ import { Context, Effect, Fiber, Layer, PubSub, Schedule, SubscriptionRef } from
 import {
   checkSupport,
   ConsoleRouter,
+  createAudioIn,
+  createCamera,
   createKernel,
   dataDiskStore,
-  DEFAULT_WISP_SERVERS,
   encodeKwsparse,
+  webBluetoothBlocker,
+  webSerialBlocker,
+  webUsbBlocker,
   importDataDisk,
   resetDataDisk,
   serveWasiPrograms,
   webCpuBlocker,
+  type AudioIn,
+  type Camera,
   type CreateKernelOptions,
   type DisplayMode,
   type ExecOptions,
@@ -19,16 +25,23 @@ import {
   type InputState,
   type InstanceStats,
   type KernelHandle,
-  type KernelSnapshot,
   type NetSpec,
   type Pty,
   type PtyOptions,
   type SupportReport,
+  type TailscaleSpec,
+  type TailscaleStatus,
+  type TtySessionSnapshot,
+  type VaStatus,
   type WasiExecServer,
   type DataDiskSpec,
 } from "unkernel";
+import { chooseDataBackend, opfsDiskExists, ownDataDisk, rememberOpfs, runDataJob, type DiskBackend } from "./data-disk.ts";
+import { parseListeningPorts, parseLoad } from "./ports.ts";
+import { clearSession, loadSession, readSessionMeta, saveSession } from "./session-store.ts";
 import { GuestAudioEngine } from "./audio-engine.ts";
 import { GuestExecError, KernelBootError, KernelNotRunningError } from "./errors.ts";
+import { resolveWispServers } from "./net-config.ts";
 import { GuestPreviewRelay } from "./preview-service.ts";
 import type { CredentialsConfig, UnkernelConfig } from "./schema.ts";
 import { SettingsService } from "./settings.ts";
@@ -45,7 +58,21 @@ export interface OsEvent {
   readonly payload: unknown;
 }
 
+/** What Linux itself counts, over the last three seconds. */
+export interface SystemLoad {
+  readonly cpuPct: number;
+  readonly memPct: number;
+  /** One command per 60 Hz frame is 100: browsers expose no counter of GPU time. */
+  readonly gpuPct: number;
+  readonly load1: number;
+  readonly procs: number;
+  /** Read once a minute. */
+  readonly diskPct: number;
+}
+
 export interface VmState {
+  /** Counts the machines started on this page: a new value means every session is a new one. */
+  readonly bootId: number;
   readonly phase: VmPhase;
   readonly bootStage: string;
   readonly bootProgress: number; // 0..100
@@ -62,13 +89,25 @@ export interface VmState {
   readonly displayMode: DisplayMode | null;
   readonly inputState: InputState;
   readonly detectedPorts: readonly DetectedPort[];
+  readonly load: SystemLoad | null;
   readonly kernelLogs: readonly string[];
   readonly hasSnapshot: boolean;
   readonly audioMuted: boolean;
   readonly wispActiveUrl: string;
+  /** Vulkan renderer (WebGPU) and video decoder (WebCodecs): loaded on the guest's first use. */
+  readonly vkState: string | null;
+  readonly vaStatus: VaStatus | null;
+  readonly diskBackend: DiskBackend | "memory" | null;
+  /** The data disk is in IndexedDB and could move to the faster OPFS. */
+  readonly canMigrateDisk: boolean;
+  /** The machine was resumed from a saved session instead of booted. */
+  readonly resumed: boolean;
+  readonly tailscale: TailscaleStatus | null;
+  readonly tailscaleLoginUrl: string | null;
 }
 
-const INITIAL_VM_STATE: VmState = {
+export const INITIAL_VM_STATE: VmState = {
+  bootId: 0,
   phase: "idle",
   bootStage: "Ready to initialize",
   bootProgress: 0,
@@ -85,10 +124,59 @@ const INITIAL_VM_STATE: VmState = {
   displayMode: null,
   inputState: { keyboard: false, mouse: false, tablet: false },
   detectedPorts: [],
+  load: null,
   kernelLogs: [],
   hasSnapshot: false,
   audioMuted: false,
   wispActiveUrl: "",
+  vkState: null,
+  vaStatus: null,
+  diskBackend: null,
+  canMigrateDisk: false,
+  resumed: false,
+  tailscale: null,
+  tailscaleLoginUrl: null,
+};
+
+/** The unkernel release this build bundles: a saved session only fits the same one. */
+const KERNEL_RELEASE = __UNKERNEL_VERSION__;
+
+/** What a saved session needs to be the same as now, besides the disk's content. */
+const sessionKey = (o: CreateKernelOptions): string =>
+  JSON.stringify([
+    KERNEL_RELEASE,
+    o.distro ?? null,
+    o.cmdline ?? null,
+    ...(["display", "sound", "soundIn", "camera", "shm", "gpu", "gl", "vk", "va", "net", "serial", "usb", "bluetooth"] as const).map(
+      (k) => Boolean(o[k]),
+    ),
+    o.disks?.length ?? 0,
+  ]);
+
+/** Programs whose work a suspended machine would interrupt. */
+const BUSY_PROGRAMS = /^(claude|pi|codex|opencode|node|bun|npm|pnpm|yarn|git|gh|cargo|rustc|gcc|cc1|apt|apt-get|dpkg|pip3?|python3?|curl|wget)$/m;
+
+function readTailscaleState(): TailscaleSpec["state"] {
+  try {
+    const raw = localStorage.getItem(TAILSCALE_STATE_KEY);
+    return raw ? (JSON.parse(raw) as TailscaleSpec["state"]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const TAILSCALE_STATE_KEY = "unkernelos:tailscale-state:v1";
+
+/**
+ * Hosts answered by the browser's own fetch() instead of the Wisp proxy: all
+ * send CORS headers. The guest speaks plain HTTP to them inside the page and
+ * the browser speaks HTTPS outside.
+ */
+const DIRECT_ROUTES: Readonly<Record<string, string>> = {
+  "registry.npmjs.org": "https://registry.npmjs.org",
+  "pypi.org": "https://pypi.org",
+  "files.pythonhosted.org": "https://files.pythonhosted.org",
+  "huggingface.co": "https://huggingface.co",
 };
 
 const shellQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
@@ -119,8 +207,14 @@ export interface VmApi {
     opts?: PtyOptions
   ) => Effect.Effect<Pty, KernelNotRunningError | GuestExecError>;
   readonly syncCredentials: (creds?: CredentialsConfig) => Effect.Effect<void>;
+  /** A login shell that survives suspend: takes over one a resumed session left behind, if any. */
+  readonly openShell: (
+    opts: PtyOptions
+  ) => Effect.Effect<{ readonly pty: Pty; readonly resumed: boolean }, KernelNotRunningError | GuestExecError>;
   readonly syncDisk: () => Effect.Effect<boolean>;
-  readonly exportDataDiskImage: () => Effect.Effect<Uint8Array, KernelBootError>;
+  /** Move the data disk from IndexedDB to OPFS, then boot from it. */
+  readonly migrateDisk: (onProgress?: (p: { done: number; total: number }) => void) => Effect.Effect<void, KernelBootError>;
+  readonly exportDataDiskImage: () => Effect.Effect<Blob, KernelBootError>;
   readonly importDataDiskImage: (bytes: Uint8Array) => Effect.Effect<{ size: number; blocks: number }, KernelBootError>;
   readonly resetDataDiskStorage: () => Effect.Effect<void, KernelBootError>;
   readonly toggleMute: () => Effect.Effect<boolean>;
@@ -142,8 +236,16 @@ export const VmLive = Layer.effect(
 
     let handle: KernelHandle | null = null;
     let wasiServer: WasiExecServer | null = null;
-    let savedSnapshot: KernelSnapshot | null = null;
     let savedBootConfig: UnkernelConfig | null = null;
+    let diskBackend: DiskBackend = "idb";
+    /** OPFS needs a worker, and the worker did not start: this machine runs without the disk. */
+    let diskFailed = false;
+    /** When this page saved its suspended machine. */
+    let ownSession = 0;
+    let diskOwned = true;
+    let orphanShells: TtySessionSnapshot[] = [];
+    let microphone: AudioIn | null = null;
+    let camera: Camera | null = null;
     let telemetryFiber: Fiber.RuntimeFiber<void, never> | null = null;
     let portScannerFiber: Fiber.RuntimeFiber<void, never> | null = null;
     let consoleUnsub: (() => void) | null = null;
@@ -188,6 +290,8 @@ export const VmLive = Layer.effect(
       if (handle) {
         const old = handle;
         handle = null;
+        // A stop does not write back what the guest still holds in memory.
+        yield* Effect.promise(() => old.sync({ timeout: 5000 }).catch(() => false));
         yield* Effect.promise(() => old.stop({ code: 0, reason: "reboot" }).catch(() => {}));
       }
     });
@@ -237,6 +341,17 @@ export const VmLive = Layer.effect(
           'export BROWSER="$HOME/.local/bin/unkernel-open"',
         ];
         if (creds.anthropicApiKey) lines.push(`export ANTHROPIC_API_KEY=${shellQuote(creds.anthropicApiKey)}`);
+        if (creds.claudeOauthToken) lines.push(`export CLAUDE_CODE_OAUTH_TOKEN=${shellQuote(creds.claudeOauthToken)}`);
+        const cfg = yield* settings.getConfig;
+        if (cfg.net && cfg.fetchRoutes) {
+          // npm and pip talk to the browser's fetch() (DIRECT_ROUTES); integrity hashes still apply.
+          lines.push(
+            "export npm_config_registry=http://registry.npmjs.org/",
+            "export npm_config_omit_lockfile_registry_resolved=true",
+            "export PIP_INDEX_URL=http://pypi.org/simple/",
+            'export PIP_TRUSTED_HOST="pypi.org files.pythonhosted.org"',
+          );
+        }
         if (creds.openaiApiKey) lines.push(`export OPENAI_API_KEY=${shellQuote(creds.openaiApiKey)}`);
         if (creds.geminiApiKey) lines.push(`export GEMINI_API_KEY=${shellQuote(creds.geminiApiKey)}`);
         if (creds.openrouterApiKey) lines.push(`export OPENROUTER_API_KEY=${shellQuote(creds.openrouterApiKey)}`);
@@ -253,11 +368,15 @@ export const VmLive = Layer.effect(
         if (creds.gitUserEmail) {
           gitCmds.push(`command -v git >/dev/null 2>&1 && git config --global user.email ${shellQuote(creds.gitUserEmail)} || true`);
         }
-        if (creds.githubToken) {
-          gitCmds.push(
-            `command -v git >/dev/null 2>&1 && git config --global url."https://x-access-token:${creds.githubToken.replace(/"/g, "")}@github.com/".insteadOf "https://github.com/" || true`
-          );
-        }
+        // git asks for the token when it needs it: it is never written in a git
+        // config or a remote's address, and it goes away with the account.
+        gitCmds.push(
+          `command -v git >/dev/null 2>&1 && {`,
+          `git config --global --replace-all credential.https://github.com.helper '!f() { [ "$1" = get ] || return 0; . "$HOME/.unkernelos_env"; [ -z "$GH_TOKEN" ] || printf "username=x-access-token\\npassword=%s\\n" "$GH_TOKEN"; }; f'`,
+          // Earlier versions put it in the addresses.
+          `git config --global --name-only --get-regexp '^url\\.https://x-access-token:' | while read -r k; do git config --global --remove-section "\${k%.*}"; done`,
+          `} || true`,
+        );
 
         const script = [
           `mkdir -p "$HOME/workspace" "$HOME/.local/bin"`,
@@ -274,9 +393,7 @@ export const VmLive = Layer.effect(
           `chmod +x "$HOME/.local/bin/unkernel-open"`,
           `cp -f "$HOME/.local/bin/unkernel-open" /tmp/unkernel-open 2>/dev/null && chmod +x /tmp/unkernel-open 2>/dev/null || true`,
           `ln -sf "$HOME/.local/bin/unkernel-open" "$HOME/.local/bin/xdg-open"`,
-          `cat <<'UNKERNEL_ENV_EOF' > "$HOME/.unkernelos_env"`,
-          envContent,
-          `UNKERNEL_ENV_EOF`,
+          `(umask 077; printf '%s' "$ENV_CONTENT" > "$HOME/.unkernelos_env"); unset ENV_CONTENT`,
           `chmod 600 "$HOME/.unkernelos_env"`,
           `for rc in "$HOME/.profile" "$HOME/.bashrc" "$HOME/.ashrc"; do`,
           `  touch "$rc"`,
@@ -285,7 +402,8 @@ export const VmLive = Layer.effect(
           ...gitCmds,
         ].join("\n");
 
-        yield* execShell(script).pipe(Effect.ignore);
+        // The keys go through the environment: a script's text shows in the process list.
+        yield* execShell(script, { env: { ENV_CONTENT: envContent } }).pipe(Effect.ignore);
       });
 
     const startBackgroundFibers = Effect.gen(function* () {
@@ -299,11 +417,15 @@ export const VmLive = Layer.effect(
             try {
               const stats = handle.stats();
               const glStatus = handle.gl?.status ?? null;
+              const vkState = handle.vk?.status.state ?? null;
+              const vaStatus = handle.va?.status ?? null;
               Effect.runFork(
                 SubscriptionRef.update(stateRef, (s) => ({
                   ...s,
                   stats,
                   glStatus,
+                  vkState,
+                  vaStatus,
                   cpus: stats.cpus || s.cpus,
                 }))
               );
@@ -315,28 +437,19 @@ export const VmLive = Layer.effect(
         ).pipe(Effect.asVoid)
       );
 
-      // 2. Port scanner fiber (every 3s, scans /proc/net/tcp & /proc/net/tcp6 for listening ports)
+      // 2. Ports and load (every 3s): one `cat` reads the listening sockets and the kernel's own counters
+      let disk = { pct: 0, at: -Infinity };
+      let lastCpu: { readonly busy: number; readonly total: number; readonly gpu: number; readonly at: number } | null = null;
       portScannerFiber = yield* Effect.forkDaemon(
         Effect.repeat(
           Effect.gen(function* () {
             if (!handle) return;
-            const res = yield* execShell(
-              `awk 'NR>1 && $4=="0A" { split($2,a,":"); printf "%d\\n", strtonum("0x" a[2]) }' /proc/net/tcp /proc/net/tcp6 2>/dev/null || awk 'NR>1 && $4=="0A" { split($2,a,":"); print a[2] }' /proc/net/tcp /proc/net/tcp6 2>/dev/null`
-            ).pipe(Effect.either);
+            // Nobody is watching a hidden page.
+            if (typeof document !== "undefined" && document.hidden) return;
+            const res = yield* execRaw("cat", ["/proc/net/tcp", "/proc/net/tcp6", "/proc/stat", "/proc/meminfo", "/proc/loadavg"]).pipe(Effect.either);
 
-            if (res._tag === "Right" && res.right.exitCode === 0) {
-              const ports = new Set<number>();
-              for (const raw of res.right.stdout.split(/\s+/)) {
-                const line = raw.trim();
-                if (!line) continue;
-                const val = /^[0-9]+$/.test(line) ? Number(line) : parseInt(line, 16);
-                if (val > 0 && val < 65536 && val !== 22 && val !== 53) {
-                  ports.add(val);
-                }
-              }
-              const list: DetectedPort[] = Array.from(ports)
-                .sort((a, b) => a - b)
-                .map((port) => ({ port }));
+            if (res._tag === "Right" && res.right.stdout) {
+              const list: DetectedPort[] = parseListeningPorts(res.right.stdout).map((port) => ({ port }));
 
               const cur = yield* SubscriptionRef.get(stateRef);
               const same =
@@ -347,6 +460,30 @@ export const VmLive = Layer.effect(
                 yield* SubscriptionRef.update(stateRef, (s) => ({ ...s, detectedPorts: list }));
                 yield* PubSub.publish(events, { _tag: "PortsChanged", payload: list });
               }
+
+              const counters = parseLoad(res.right.stdout);
+              if (counters) {
+                const gpu = (cur.stats?.gpu?.commands ?? 0) + (cur.stats?.gpu?.flushes ?? 0);
+                const now = { busy: counters.busy, total: counters.total, gpu, at: performance.now() };
+                const before = lastCpu;
+                lastCpu = now;
+                if (now.at - disk.at > 60_000) {
+                  const df = yield* execRaw("df", ["-P", "/"]).pipe(Effect.either);
+                  disk = { pct: df._tag === "Right" ? Number(/ (\d+)% /.exec(df.right.stdout)?.[1] ?? disk.pct) : disk.pct, at: now.at };
+                }
+                if (before && now.total > before.total) {
+                  const round = (n: number) => Math.round(Math.max(0, Math.min(100, n)) * 10) / 10;
+                  const load: SystemLoad = {
+                    cpuPct: round((100 * (now.busy - before.busy)) / (now.total - before.total)),
+                    memPct: round(counters.memPct),
+                    gpuPct: round(((now.gpu - before.gpu) / ((now.at - before.at) / 1000) / 60) * 100),
+                    load1: counters.load1,
+                    procs: counters.procs,
+                    diskPct: disk.pct,
+                  };
+                  yield* SubscriptionRef.update(stateRef, (s) => ({ ...s, load }));
+                }
+              }
             }
           }),
           Schedule.spaced("3 seconds")
@@ -354,7 +491,7 @@ export const VmLive = Layer.effect(
       );
     });
 
-    const buildKernelOptions = (cfg: UnkernelConfig, restore?: KernelSnapshot): CreateKernelOptions & { worker?: boolean; shared?: boolean } => {
+    const buildKernelOptions = (cfg: UnkernelConfig, creds: CredentialsConfig): CreateKernelOptions & { worker?: boolean; shared?: boolean } => {
       const canWorker = cfg.worker && typeof Worker !== "undefined";
       const cpuBlocker = webCpuBlocker({ worker: canWorker });
       const effectiveCpus = !cpuBlocker && canWorker
@@ -375,9 +512,9 @@ export const VmLive = Layer.effect(
       if (cfg.cmdlineAppend.trim()) cmdParts.push(cfg.cmdlineAppend.trim());
 
       const localCompanion = getCompanionConfig();
-      const wispServers = localCompanion ? [localCompanion.wispUrl] : cfg.wispUrl.trim()
-        ? cfg.wispUrl.split(",").map((s) => s.trim()).filter(Boolean)
-        : [...DEFAULT_WISP_SERVERS];
+      const wispServers = localCompanion
+        ? [localCompanion.wispUrl]
+        : resolveWispServers(cfg.wispUrl);
 
       const netSpec: NetSpec | undefined = cfg.net
         ? {
@@ -385,23 +522,35 @@ export const VmLive = Layer.effect(
             backend: {
               kind: "wisp",
               servers: wispServers,
+              routes: cfg.fetchRoutes ? { ...DIRECT_ROUTES } : undefined,
             },
+            ...(cfg.tailscale
+              ? {
+                  tailscale: {
+                    hostname: cfg.tailscaleHostname.trim() || "unkernelos",
+                    authKey: creds.tailscaleAuthKey.trim() || undefined,
+                    exitNode: cfg.tailscaleExitNode.trim() || undefined,
+                    state: readTailscaleState(),
+                  },
+                }
+              : {}),
           }
         : undefined;
 
-      const disks: DataDiskSpec[] = cfg.dataDisk
+      // OPFS has no in-memory copy for a second tab, IndexedDB has.
+      const disks: DataDiskSpec[] = cfg.dataDisk && (diskOwned || diskBackend === "idb")
         ? [
             {
               kind: "data",
               template: "bundled",
-              mode: "persistent",
+              backend: diskBackend,
+              mode: diskOwned ? "persistent" : "snapshot",
               size: Math.max(4, Math.min(1024, cfg.dataSizeGiB)) * 1024 * 1024 * 1024,
             },
           ]
         : [];
 
       const opts: CreateKernelOptions & { worker?: boolean; shared?: boolean } = {
-        restore,
         distro: distroUrl,
         memoryMiB: Math.max(256, Math.min(3072, cfg.memoryMiB)),
         cpus: effectiveCpus,
@@ -414,18 +563,44 @@ export const VmLive = Layer.effect(
         shm: cfg.wayland || cfg.display || cfg.gpu,
         display: cfg.display ? { width: cfg.displayWidth, height: cfg.displayHeight } : false,
         gpu: cfg.gpu && isDebian,
+        vk: cfg.vulkan && isDebian && "gpu" in navigator,
+        va: cfg.videoAccel && cfg.gpu && isDebian && "VideoDecoder" in self,
+        // Above 1 GiB the kernel cannot set the device up (its table does not fit).
+        zram: cfg.swap === "zram" && Math.min(1024, Math.round(cfg.memoryMiB / 2)),
+        zswap: cfg.swap === "zswap" && disks.length > 0,
+        serial: cfg.hostDevices && !webSerialBlocker(),
+        usb: cfg.hostDevices && !webUsbBlocker(),
+        bluetooth: cfg.hostDevices && !webBluetoothBlocker(),
+        soundIn: cfg.microphone && cfg.sound ? (microphone ??= createAudioIn()) : false,
+        camera: cfg.camera ? (camera ??= createCamera()) : false,
         gl: cfg.gl && isDebian
           ? {
               eager: cfg.glEager,
               strictWaits: cfg.glStrictWaits,
             }
           : false,
-        sound: cfg.sound
-          ? {
-              onChunk: (chunk) => audioEngine.pushChunk(chunk),
+        sound: cfg.sound ? audioEngine.sink : false,
+        onTailscale: (e) => {
+          if (e.type === "state") {
+            try {
+              localStorage.setItem(TAILSCALE_STATE_KEY, JSON.stringify(e.state));
+            } catch {
+              // storage full: the node registers again next time
             }
-          : false,
-        cmdline: cmdParts.length > 0 ? undefined : undefined,
+            return;
+          }
+          Effect.runFork(
+            SubscriptionRef.update(stateRef, (s) =>
+              e.type === "authurl"
+                ? { ...s, tailscaleLoginUrl: e.url }
+                : {
+                    ...s,
+                    tailscale: e.status,
+                    tailscaleLoginUrl: e.status.state === "running" ? null : s.tailscaleLoginUrl,
+                  }
+            )
+          );
+        },
         onDisplay: (mode: DisplayMode | null) => {
           Effect.runFork(
             Effect.gen(function* () {
@@ -537,17 +712,43 @@ export const VmLive = Layer.effect(
       return opts;
     };
 
+    // One start at a time: two machines would fight over the data disk. A plain
+    // boot asked for while one is under way is that one.
+    const bootLock = Effect.unsafeMakeSemaphore(1);
+    let bootsQueued = 0;
     const boot = (override?: Partial<UnkernelConfig>): Effect.Effect<void, KernelBootError> =>
+      Effect.suspend(() => {
+        if (!override && bootsQueued > 0) return bootLock.withPermits(1)(Effect.void);
+        bootsQueued++;
+        return bootLock.withPermits(1)(bootNow(override)).pipe(Effect.ensuring(Effect.sync(() => { bootsQueued--; })));
+      });
+
+    const bootNow = (override?: Partial<UnkernelConfig>, resuming?: number): Effect.Effect<void, KernelBootError> =>
       Effect.gen(function* () {
         const support = yield* Effect.promise(() => checkSupport());
-        const cfg = override
-          ? yield* settings.updateConfig(override)
-          : yield* settings.getConfig;
+        // An override (the simplified start) is for this start only.
+        let cfg: UnkernelConfig = { ...(yield* settings.getConfig), ...override };
+
+        const creds = yield* settings.getCredentials;
 
         yield* cleanupHandle;
 
+        const pref = cfg.dataBackend;
+        const canWorker = cfg.worker && typeof Worker !== "undefined";
+        const disk = cfg.dataDisk
+          ? yield* Effect.tryPromise({
+              try: () => chooseDataBackend(pref, canWorker),
+              catch: (cause) => new KernelBootError({ stage: "disk", message: cause instanceof Error ? cause.message : String(cause), cause }),
+            }).pipe(Effect.tapError((e) => SubscriptionRef.update(stateRef, (s): VmState => ({ ...s, phase: "error", error: e.message }))))
+          : { backend: "idb" as const, canMigrate: false, needsWorker: false };
+        // The user's files come before the "no worker" setting.
+        if (disk.needsWorker && !cfg.worker) cfg = { ...cfg, worker: true };
+        diskBackend = disk.backend;
+        diskFailed = false;
+        diskOwned = cfg.dataDisk ? yield* Effect.promise(ownDataDisk) : true;
+
         const wispDisplay = cfg.net
-          ? getCompanionConfig()?.wispUrl || cfg.wispUrl.trim() || DEFAULT_WISP_SERVERS[0] || "default"
+          ? getCompanionConfig()?.wispUrl || resolveWispServers(cfg.wispUrl)[0] || "default"
           : "offline";
 
         const coi = Boolean(self.crossOriginIsolated);
@@ -565,6 +766,11 @@ export const VmLive = Layer.effect(
           memoryMiB: cfg.memoryMiB,
           cpus: cfg.cpus,
           wispActiveUrl: wispDisplay,
+          diskBackend: !cfg.dataDisk || !diskOwned ? "memory" : diskBackend,
+          canMigrateDisk: cfg.dataDisk && diskOwned && disk.canMigrate,
+          resumed: false,
+          detectedPorts: [],
+          load: null,
           kernelLogs: [
             `[unkernelOS] Booting ${cfg.distro} (${cfg.memoryMiB} MiB RAM, target ${cfg.cpus} vCPU, worker=${cfg.worker}, COI=${coi}, JIT=${cfg.jit ? "on" : "off"}, Wisp=${wispDisplay})`,
             ...(blocker ? [`[unkernelOS] Multi-vCPU note: ${blocker}`] : [`[unkernelOS] SMP multi-vCPU ready (SharedArrayBuffer + Web Workers active)`]),
@@ -577,10 +783,37 @@ export const VmLive = Layer.effect(
           return yield* Effect.fail(new KernelBootError({ stage: "support", message: msg }));
         }
 
-        const opts = buildKernelOptions(cfg);
+        const opts = buildKernelOptions(cfg, creds);
+        const bootCfg = cfg;
+        let session = resuming || (cfg.instantResume && !override && diskOwned)
+          ? yield* Effect.promise(readSessionMeta)
+          : null;
+        // Resuming takes the session this page saved, not one another tab put in its place.
+        if (resuming && session?.savedAt !== resuming) session = null;
+        else if (!session && diskOwned) yield* Effect.promise(clearSession);
+        let resumed = false;
+        orphanShells = [];
 
         const vm = yield* Effect.tryPromise({
           try: async () => {
+            if (session) {
+              if (session.key === sessionKey(opts)) {
+                try {
+                  const restored = await createKernel({
+                    ...opts,
+                    cpus: session.cpus,
+                    restore: await loadSession(),
+                    transferRestore: true,
+                  } as CreateKernelOptions);
+                  resumed = true;
+                  orphanShells = [...session.ttys];
+                  return restored;
+                } catch (err) {
+                  appendLog(`[unkernelOS] Session non reprise, démarrage normal : ${err instanceof Error ? err.message : String(err)}`);
+                }
+              }
+              await clearSession();
+            }
             try {
               return await createKernel(opts as CreateKernelOptions);
             } catch (err) {
@@ -607,6 +840,12 @@ export const VmLive = Layer.effect(
               };
               delete (fallbackOpts as { worker?: boolean }).worker;
               delete (fallbackOpts as { shared?: boolean }).shared;
+              // OPFS needs a worker: run without the persistent disk rather than not at all.
+              if (diskBackend === "opfs") {
+                fallbackOpts.disks = [];
+                diskOwned = false;
+                diskFailed = true;
+              }
               return await createKernel(fallbackOpts);
             }
           },
@@ -628,8 +867,11 @@ export const VmLive = Layer.effect(
         );
 
         handle = vm;
-        savedBootConfig = cfg;
+        savedBootConfig = bootCfg;
+        if (bootCfg.dataDisk && diskOwned && diskBackend === "opfs") rememberOpfs(true);
         previewRelay.attach(vm);
+        // The restored machine writes its disk from now on: the saved copy is stale.
+        if (resumed) yield* Effect.promise(clearSession);
 
         // Route kernel logs cleanly
         const router = new ConsoleRouter({
@@ -674,7 +916,23 @@ export const VmLive = Layer.effect(
           cpus: initialStats.cpus,
           transport,
           glStatus: vm.gl?.status ?? null,
+          resumed,
+          hasSnapshot: false,
+          diskBackend: !cfg.dataDisk || !diskOwned ? "memory" : diskBackend,
         }));
+
+        if (cfg.dataDisk && !diskOwned) {
+          yield* PubSub.publish(events, {
+            _tag: "Notify",
+            payload: {
+              title: diskFailed ? "Démarrage sans votre disque" : "Disque ouvert dans un autre onglet",
+              message: diskFailed
+                ? "Vos fichiers sont intacts mais absents ici, et ce qui est modifié maintenant ne sera pas conservé. Rechargez la page."
+                : "Ce qui est modifié ici ne sera pas conservé. Fermez l'autre onglet puis rechargez.",
+              level: "warn",
+            },
+          });
+        }
 
         // Inject user credentials/env & start telemetry/port fibers
         yield* syncCredentials();
@@ -689,6 +947,7 @@ export const VmLive = Layer.effect(
 
         yield* SubscriptionRef.update(stateRef, (s): VmState => ({
           ...s,
+          bootId: s.bootId + 1,
           phase: "running",
           bootStage: "Système Linux prêt",
           bootProgress: 100,
@@ -701,16 +960,18 @@ export const VmLive = Layer.effect(
           return yield* Effect.fail(new KernelNotRunningError({ operation: "suspend" }));
         }
         const vm = handle;
-        const snap = yield* Effect.tryPromise({
-          try: () => vm.snapshot({ stop: true }),
+        const cfg = savedBootConfig ?? (yield* settings.getConfig);
+        const key = sessionKey(buildKernelOptions(cfg, yield* settings.getCredentials));
+        // The machine stops only once the session is stored; a failed save leaves it running.
+        yield* Effect.tryPromise({
+          try: () => vm.snapshot({ commit: (snap, signal) => saveSession(snap, key, signal).then((meta) => { ownSession = meta.savedAt; }) }),
           catch: (cause) =>
             new KernelBootError({
               stage: "snapshot",
-              message: `Suspend failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+              message: `Mise en veille impossible : ${cause instanceof Error ? cause.message : String(cause)}`,
               cause,
             }),
         });
-        savedSnapshot = snap;
         handle = null;
         previewRelay.attach(null);
         yield* stopBackgroundFibers;
@@ -722,42 +983,46 @@ export const VmLive = Layer.effect(
       });
 
     const resume = (): Effect.Effect<void, KernelBootError> =>
-      Effect.gen(function* () {
-        if (!savedSnapshot || !savedBootConfig) {
-          return yield* Effect.fail(
-            new KernelBootError({ stage: "resume", message: "No suspended VM snapshot available." })
-          );
+      Effect.suspend(() => (ownSession && !handle ? bootLock.withPermits(1)(bootNow(undefined, ownSession)) : boot()));
+
+    // A hidden page: write back what is unsaved, then suspend after a while if asked to.
+    if (typeof document !== "undefined") {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let autoSuspended = false;
+      document.addEventListener("visibilitychange", () => {
+        clearTimeout(timer);
+        if (!document.hidden) {
+          if (autoSuspended) {
+            autoSuspended = false;
+            Effect.runFork(resume().pipe(Effect.ignore));
+          }
+          return;
         }
-        const cfg = savedBootConfig;
-        const snap = savedSnapshot;
-        yield* SubscriptionRef.update(stateRef, (s): VmState => ({
-          ...s,
-          phase: "booting",
-          bootStage: "Restoring VM memory snapshot...",
-          bootProgress: 60,
-        }));
-        const opts = buildKernelOptions(cfg, snap);
-        const vm = yield* Effect.tryPromise({
-          try: () => createKernel(opts as CreateKernelOptions),
-          catch: (cause) =>
-            new KernelBootError({
-              stage: "resume",
-              message: `Resume failed: ${cause instanceof Error ? cause.message : String(cause)}`,
-              cause,
-            }),
+        void handle?.sync({ timeout: 4000 }).catch(() => false);
+        void Effect.runPromise(settings.getConfig).then((cfg) => {
+          if (cfg.autosuspendSec <= 0 || !handle) return;
+          timer = setTimeout(async () => {
+            const ps = await handle?.exec("sh", ["-c", "cat /proc/[0-9]*/comm 2>/dev/null"]).catch(() => null);
+            if (!ps || !document.hidden || BUSY_PROGRAMS.test(ps.stdout)) return;
+            autoSuspended = await Effect.runPromise(
+              suspend().pipe(Effect.as(true), Effect.catchAll(() => Effect.succeed(false))),
+            );
+            // The user came back while the session was being saved.
+            if (autoSuspended && !document.hidden) {
+              autoSuspended = false;
+              Effect.runFork(resume().pipe(Effect.ignore));
+            }
+          }, cfg.autosuspendSec * 1000);
         });
-        savedSnapshot = null;
-        handle = vm;
-        previewRelay.attach(vm);
-        yield* SubscriptionRef.update(stateRef, (s): VmState => ({
-          ...s,
-          phase: "running",
-          bootProgress: 100,
-          hasSnapshot: false,
-          stats: vm.stats(),
-        }));
-        yield* startBackgroundFibers;
       });
+    }
+
+    /** Stop the machine and forget its saved session: its disk is about to change. */
+    const stopForDisk = async () => {
+      if (!diskOwned) throw new Error(diskFailed ? "Le disque n’est pas ouvert ici. Rechargez la page." : "Le disque est ouvert dans un autre onglet. Fermez-le d’abord.");
+      await Effect.runPromise(cleanupHandle);
+      await clearSession();
+    };
 
     return {
       stateRef,
@@ -769,14 +1034,12 @@ export const VmLive = Layer.effect(
       reboot: () => boot(),
       stop: () =>
         Effect.gen(function* () {
-          if (handle) {
-            yield* Effect.promise(() => handle!.sync({ timeout: 2000 }).catch(() => false));
-          }
           yield* cleanupHandle;
           yield* SubscriptionRef.update(stateRef, (s): VmState => ({
             ...s,
             phase: "stopped",
             detectedPorts: [],
+            load: null,
           }));
         }),
       suspend,
@@ -809,18 +1072,21 @@ export const VmLive = Layer.effect(
       exportDataDiskImage: () =>
         Effect.gen(function* () {
           const cfg = yield* settings.getConfig;
-          const sizeBytes = Math.max(4, Math.min(1024, cfg.dataSizeGiB)) * 1024 * 1024 * 1024;
           return yield* Effect.tryPromise({
             try: async () => {
-              if (handle) await handle.sync({ timeout: 4000 }).catch(() => {});
+              if (handle) await handle.sync({ timeout: 4000 }).catch(() => false);
+              const vm = handle as (KernelHandle & {
+                    exportDisk?: (index: number) => Promise<{ parts: BlobPart[] }>;
+                  }) | null;
+              if (vm?.exportDisk) {
+                const { parts } = await vm.exportDisk(0);
+                return new Blob(parts, { type: "application/octet-stream" });
+              }
+              if (diskBackend === "opfs") throw new Error("Démarrez la machine pour exporter son disque.");
+              const sizeBytes = Math.max(4, Math.min(1024, cfg.dataSizeGiB)) * 1024 ** 3;
               const { store } = dataDiskStore(sizeBytes);
               try {
-                const blocks = await store.readAll();
-                return encodeKwsparse({
-                  size: sizeBytes,
-                  blockSize: 4096,
-                  blocks,
-                });
+                return new Blob([encodeKwsparse({ size: sizeBytes, blockSize: 4096, blocks: await store.readAll() }) as BlobPart], { type: "application/octet-stream" });
               } finally {
                 store.close();
               }
@@ -836,11 +1102,10 @@ export const VmLive = Layer.effect(
       importDataDiskImage: (bytes) =>
         Effect.tryPromise({
           try: async () => {
-            if (handle) {
-              await handle.stop({ code: 0, reason: "import-disk" }).catch(() => {});
-              handle = null;
-            }
-            return await importDataDisk(bytes);
+            await stopForDisk();
+            return diskBackend === "opfs"
+              ? ((await runDataJob({ op: "import", bytes })) as { size: number; blocks: number })
+              : await importDataDisk(bytes);
           },
           catch: (cause) =>
             new KernelBootError({
@@ -852,11 +1117,9 @@ export const VmLive = Layer.effect(
       resetDataDiskStorage: () =>
         Effect.tryPromise({
           try: async () => {
-            if (handle) {
-              await handle.stop({ code: 0, reason: "reset-disk" }).catch(() => {});
-              handle = null;
-            }
-            await resetDataDisk();
+            await stopForDisk();
+            await resetDataDisk({ backend: diskBackend });
+            rememberOpfs(false);
           },
           catch: (cause) =>
             new KernelBootError({
@@ -864,6 +1127,53 @@ export const VmLive = Layer.effect(
               message: cause instanceof Error ? cause.message : String(cause),
               cause,
             }),
+        }),
+      migrateDisk: (onProgress) =>
+        Effect.tryPromise({
+          try: async () => {
+            if (handle) await handle.sync({ timeout: 5000 }).catch(() => false);
+            if (await opfsDiskExists()) throw new Error("Un disque existe déjà dans le stockage rapide ; le copier par-dessus l’effacerait.");
+            await stopForDisk();
+            await runDataJob({ op: "migrate" }, onProgress);
+          },
+          catch: (cause) =>
+            new KernelBootError({
+              stage: "disk-migrate",
+              message: cause instanceof Error ? cause.message : String(cause),
+              cause,
+            }),
+        }).pipe(
+          Effect.andThen(settings.updateConfig({ dataBackend: "auto" })),
+          Effect.andThen(boot()),
+          // The IndexedDB copy is no longer read: free its space in the background.
+          Effect.tap(() => Effect.sync(() => void runDataJob({ op: "clear-moved" }).catch(() => {}))),
+        ),
+      openShell: (opts) =>
+        Effect.gen(function* () {
+          if (!handle) {
+            return yield* Effect.fail(new KernelNotRunningError({ operation: "openShell" }));
+          }
+          const vm = handle;
+          const failed = (cause: unknown) =>
+            new GuestExecError({
+              command: "login-shell",
+              exitCode: -1,
+              stderr: cause instanceof Error ? cause.message : String(cause),
+              cause,
+            });
+          const left = orphanShells.shift();
+          if (left) {
+            const back = yield* Effect.tryPromise({
+              try: () => vm.attach(left, { cols: opts.cols, rows: opts.rows }),
+              catch: failed,
+            }).pipe(Effect.option);
+            if (back._tag === "Some") return { pty: back.value, resumed: true };
+          }
+          const pty = yield* Effect.tryPromise({
+            try: () => vm.spawn(undefined, undefined, { ...opts, detachable: true }),
+            catch: failed,
+          });
+          return { pty, resumed: false };
         }),
       toggleMute: () =>
         Effect.gen(function* () {

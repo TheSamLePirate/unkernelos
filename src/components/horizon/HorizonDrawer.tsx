@@ -28,6 +28,7 @@ import {
 } from "../../core/context-store.ts";
 import { keepWindowSelection } from "../../core/horizon-selection.ts";
 import { wmStore, type WindowInstance } from "../../wm/wm-store.ts";
+import { windowTitle } from "./app-meta.tsx";
 function download(text: string, name: string) {
   const url = URL.createObjectURL(
     new Blob([text], { type: "application/json" }),
@@ -67,12 +68,12 @@ function ContextCard({
         />
         <span>
           {entry.kind === "image"
-            ? "IMAGE"
+            ? "Image"
             : entry.kind === "file"
-              ? "FICHIER"
+              ? "Fichier"
               : entry.kind === "link"
-                ? "LIEN"
-                : "EXTRAIT"}
+                ? "Lien"
+                : "Extrait"}
         </span>
         <time>
           {new Date(entry.createdAt).toLocaleTimeString("fr-FR", {
@@ -101,7 +102,7 @@ function ContextCard({
         <small>
           {entry.source.confidence === "unknown"
             ? "Source inconnue"
-            : (entry.source.document ?? "Ajout à cette session")}
+            : (entry.source.document ?? "Ajouté depuis cette fenêtre")}
         </small>
       </div>
       <div className="horizon-card-actions">
@@ -142,7 +143,7 @@ function ContextCard({
             }}
           >
             <Download size={12} />
-            Télécharger le fichier Linux
+            Télécharger
           </button>
         )}
         {entry.blob ? (
@@ -367,8 +368,7 @@ export function HorizonWindowDrawer({
     >
       <div className="horizon-panel-title">
         <div>
-          <span className="horizon-eyebrow">CONTEXTE · COPIES & FICHIERS</span>
-          <h2>{win?.title ?? "Fenêtre fermée"}</h2>
+          <h2>Tiroir de {windowTitle(win)}</h2>
         </div>
         <button
           onClick={() => wmStore.closeHorizonDrawer(win.id)}
@@ -378,7 +378,7 @@ export function HorizonWindowDrawer({
         </button>
       </div>
       <p className="horizon-panel-intro">
-        Les éléments utiles, près de votre travail.
+        Gardez ici copies, fichiers et idées liés à cette fenêtre.
       </p>
       <div className="horizon-panel-toolbar">
         <button
@@ -392,7 +392,7 @@ export function HorizonWindowDrawer({
             }
           }}
         >
-          <Plus size={14} /> Garder la sélection
+          <Plus size={14} /> Garder le texte sélectionné
         </button>
         <button
           onClick={() => input.current?.click()}
@@ -465,7 +465,7 @@ export function HorizonWindowDrawer({
         {entries.length === 0 && (
           <div className="horizon-tray-empty">
             <PanelRight size={30} strokeWidth={1} />
-            <h3>Gardez ce qui compte.</h3>
+            <h3>Rien ici pour l’instant</h3>
             <p>
               Sélectionnez du texte dans la fenêtre, déposez un fichier ou
               ajoutez une idée ci-dessous.
@@ -496,16 +496,14 @@ export function HorizonWindowDrawer({
                 surfaceRegistry.setSharing(win.id, e.target.checked)
               }
             />
-            Partager le contexte et toutes les commandes de cette session (par
-            défaut)
+            Laisser les agents lire ce tiroir et piloter cette fenêtre
           </label>
           <p>
             {surfaceRegistry.isShared(win.id)
-              ? "Les agents du système peuvent lire ce tiroir et piloter cette application."
-              : "Session privée : seul un accès explicite ci-dessous permet de la lire ou de la piloter."}
+              ? "Vos agents ont accès à cette fenêtre."
+              : "Fenêtre privée. Vous pouvez ouvrir un accès limité ci-dessous."}
           </p>
           <p>
-            Cette fenêtre uniquement.{" "}
             {
               picked.filter((id) =>
                 state.entries.some(
@@ -513,7 +511,7 @@ export function HorizonWindowDrawer({
                 ),
               ).length
             }{" "}
-            élément(s) choisi(s). Accès valable 15 minutes.
+            élément(s) choisi(s). L’accès dure 15 minutes.
           </p>
           <label className="horizon-check">
             <input
@@ -524,7 +522,7 @@ export function HorizonWindowDrawer({
                 setGrant(null);
               }}
             />{" "}
-            Lire l’état structuré de cette session
+            Lire l’état de cette fenêtre
           </label>
           {Object.entries(adapter?.actions ?? {}).map(([name, a]) => (
             <label key={name} className="horizon-check">
@@ -557,13 +555,12 @@ export function HorizonWindowDrawer({
                 !chosenActions.length)
             }
           >
-            <ShieldCheck size={14} /> Accorder ce périmètre
+            <ShieldCheck size={14} /> Donner cet accès
           </button>
           {grant && (
             <div className="horizon-grant">
               <p>
-                <CheckCheck size={14} /> Accès préparé. Aucun contenu envoyé
-                automatiquement.
+                <CheckCheck size={14} /> Accès prêt. Rien n’a été envoyé.
               </p>
               <button
                 onClick={() =>
@@ -597,7 +594,7 @@ export function HorizonWindowDrawer({
                   wmStore.closeHorizonDrawer(win.id);
                 }}
               >
-                <Bot size={13} /> Préparer dans Agent Studio
+                <Bot size={13} /> Ouvrir dans le Studio d’agents
               </button>
               <button
                 onClick={() => {
@@ -605,7 +602,7 @@ export function HorizonWindowDrawer({
                   setGrant(null);
                 }}
               >
-                <X size={13} /> Révoquer
+                <X size={13} /> Retirer l’accès
               </button>
             </div>
           )}
@@ -616,7 +613,7 @@ export function HorizonWindowDrawer({
               .map((g) => (
                 <div className="horizon-grant-row" key={g.id}>
                   <span>
-                    Accès actif · expire à{" "}
+                    Accès ouvert jusqu’à{" "}
                     {new Date(g.expiresAt).toLocaleTimeString("fr-FR", {
                       hour: "2-digit",
                       minute: "2-digit",
@@ -628,7 +625,7 @@ export function HorizonWindowDrawer({
                       if (grant === g.id) setGrant(null);
                     }}
                   >
-                    Révoquer
+                    Retirer l’accès
                   </button>
                 </div>
               ))}
@@ -637,14 +634,14 @@ export function HorizonWindowDrawer({
       <footer className="horizon-panel-footer">
         <LockKeyhole size={12} />
         {state.error
-          ? "Conservation interrompue"
+          ? "Enregistrement impossible"
           : state.saving
             ? "Enregistrement…"
             : state.ready
               ? "Conservé sur cet appareil"
-              : "Ouverture du stockage…"}
+              : "Ouverture…"}
         <button onClick={() => contextStore.clear(contextId)}>
-          Effacer les éléments non épinglés
+          Effacer sauf épinglés
         </button>
       </footer>
     </aside>

@@ -61,12 +61,20 @@ export const PiThinkingSchema = Schema.Literal(
 );
 export type PiThinking = typeof PiThinkingSchema.Type;
 
+export const PerfProfileSchema = Schema.Literal("auto", "eco", "balanced", "performance", "max", "custom");
+export const SwapSchema = Schema.Literal("off", "zram", "zswap");
+export type SwapKind = typeof SwapSchema.Type;
+export const DataBackendSchema = Schema.Literal("auto", "idb", "opfs");
+export type DataBackend = typeof DataBackendSchema.Type;
+
 export const UnkernelConfigSchema = Schema.Struct({
+  /** Performance profile (perf-profiles.ts): decides the settings it names, unless "custom". */
+  perfProfile: PerfProfileSchema,
+
   // Distribution & Boot
   distro: DistroSchema,
   safeMode: Schema.Boolean,
   cmdlineAppend: Schema.String,
-  verbose: Schema.Boolean,
 
   // Compute & Runtime
   memoryMiB: Schema.Number, // 256 .. 3072
@@ -75,15 +83,23 @@ export const UnkernelConfigSchema = Schema.Struct({
   worker: Schema.Boolean,
   shared: Schema.Boolean,
   wasi: Schema.Boolean,
+  swap: SwapSchema,
 
   // Persistent Storage (IndexedDB ext4)
   dataDisk: Schema.Boolean,
   dataSizeGiB: Schema.Number, // 4 .. 1024
+  dataBackend: DataBackendSchema,
+  /** Keep a suspended machine across page loads and resume it. */
+  instantResume: Schema.Boolean,
 
   // Networking (User Wisp Server)
   net: Schema.Boolean,
   wispUrl: Schema.String,
+  /** Answer npm and PyPI with the browser's own fetch(), without the proxy. */
   fetchRoutes: Schema.Boolean,
+  tailscale: Schema.Boolean,
+  tailscaleHostname: Schema.String,
+  tailscaleExitNode: Schema.String,
 
   // Graphics, FB0, GL (virgl), Wayland (wland) & Sound
   display: Schema.Boolean,
@@ -95,6 +111,12 @@ export const UnkernelConfigSchema = Schema.Struct({
   glStrictWaits: Schema.Boolean,
   wayland: Schema.Boolean,
   sound: Schema.Boolean,
+  vulkan: Schema.Boolean,
+  videoAccel: Schema.Boolean,
+  microphone: Schema.Boolean,
+  camera: Schema.Boolean,
+  /** Web Serial, WebUSB and Web Bluetooth devices, attached on request. */
+  hostDevices: Schema.Boolean,
 
   // Host Renderer & Desktop UX
   osTheme: OsThemeSchema,
@@ -110,7 +132,6 @@ export const UnkernelConfigSchema = Schema.Struct({
   fbScaling: FbScalingSchema,
   kittyTheme: KittyThemeSchema,
   terminalFontSize: Schema.Number,
-  terminalOpacity: Schema.Number,
   autosuspendSec: Schema.Number, // 0 = off
 });
 
@@ -124,15 +145,16 @@ export const CredentialsSchema = Schema.Struct({
   githubToken: Schema.String,
   gitUserName: Schema.String,
   gitUserEmail: Schema.String,
+  /** Claude subscription token from `claude setup-token`. */
+  claudeOauthToken: Schema.String,
+  tailscaleAuthKey: Schema.String,
   defaultAgent: AgentKindSchema,
   claudeModel: Schema.String,
   claudeEffort: ClaudeEffortSchema,
   claudePermissionMode: ClaudePermissionModeSchema,
-  claudeContinue: Schema.Boolean,
   piProvider: Schema.String,
   piModel: Schema.String,
   piThinking: PiThinkingSchema,
-  piContinue: Schema.Boolean,
   piApprove: Schema.Boolean,
 });
 
@@ -145,10 +167,10 @@ export const defaultCpus = (): number => {
 };
 
 export const DEFAULT_UNKERNEL_CONFIG: UnkernelConfig = {
+  perfProfile: "auto",
   distro: "debian",
   safeMode: false,
   cmdlineAppend: "",
-  verbose: false,
 
   memoryMiB: 2048,
   cpus: defaultCpus(),
@@ -156,23 +178,34 @@ export const DEFAULT_UNKERNEL_CONFIG: UnkernelConfig = {
   worker: true,
   shared: true,
   wasi: true,
+  swap: "zram",
 
   dataDisk: true,
   dataSizeGiB: 8,
+  dataBackend: "auto",
+  instantResume: true,
 
   net: true,
   wispUrl: "",
   fetchRoutes: true,
+  tailscale: false,
+  tailscaleHostname: "unkernelos",
+  tailscaleExitNode: "",
 
   display: true,
   displayWidth: 1024,
   displayHeight: 640,
   gpu: true,
   gl: true,
-  glEager: true,
+  glEager: false,
   glStrictWaits: false,
   wayland: true,
   sound: true,
+  vulkan: true,
+  videoAccel: true,
+  microphone: true,
+  camera: true,
+  hostDevices: true,
 
   osTheme: "obsidian-aurora",
   wallpaperShader: "aurora",
@@ -187,7 +220,6 @@ export const DEFAULT_UNKERNEL_CONFIG: UnkernelConfig = {
   fbScaling: "crisp",
   kittyTheme: "tokyo-night",
   terminalFontSize: 13.5,
-  terminalOpacity: 0.88,
   autosuspendSec: 0,
 };
 
@@ -199,14 +231,14 @@ export const DEFAULT_CREDENTIALS: CredentialsConfig = {
   githubToken: "",
   gitUserName: "",
   gitUserEmail: "",
+  claudeOauthToken: "",
+  tailscaleAuthKey: "",
   defaultAgent: "claude",
   claudeModel: "",
   claudeEffort: "default",
   claudePermissionMode: "default",
-  claudeContinue: false,
   piProvider: "",
   piModel: "",
   piThinking: "default",
-  piContinue: false,
   piApprove: false,
 };

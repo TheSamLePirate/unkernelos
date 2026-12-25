@@ -22,6 +22,67 @@
 // "kw-vm-<vmId>", so this document learns when the page is gone.
 //
 // A plain script, not a module, and not part of the TypeScript build, like vm-sw.js.
+
+// unkernelOS: previews share this site's origin. Each port gets its own localStorage and
+// sessionStorage, so that an app's clear() cannot erase the desktop's settings and accounts.
+// It guards against accidents, not against hostile code.
+(() => {
+	"use strict";
+	const port = document.currentScript?.dataset.kwPort;
+	if (!port) return;
+	const prefix = `kw-app:${port}:`;
+	for (const name of ["localStorage", "sessionStorage"]) {
+		let real;
+		try { real = window[name]; } catch { continue; }
+		const keys = () => Object.keys(real).filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length));
+		const api = {
+			getItem: (k) => real.getItem(prefix + k),
+			setItem: (k, v) => real.setItem(prefix + k, String(v)),
+			removeItem: (k) => real.removeItem(prefix + k),
+			clear: () => { for (const k of keys()) real.removeItem(prefix + k); },
+			key: (i) => keys()[i] ?? null,
+		};
+		const box = new Proxy(Object.create(Storage.prototype), {
+			get: (target, k) => {
+				if (k === "length") return keys().length;
+				if (typeof k !== "string") return k === Symbol.toStringTag ? "Storage" : Reflect.get(target, k, real);
+				if (Object.hasOwn(api, k)) return api[k];
+				return real.getItem(prefix + k) ?? Object.prototype[k];
+			},
+			set: (_, k, v) => { real.setItem(prefix + String(k), String(v)); return true; },
+			has: (target, k) => (typeof k === "string" && real.getItem(prefix + k) !== null) || k in target,
+			deleteProperty: (_, k) => { real.removeItem(prefix + String(k)); return true; },
+			ownKeys: () => keys(),
+			getOwnPropertyDescriptor: (_, k) => {
+				const value = typeof k === "string" ? real.getItem(prefix + k) : null;
+				return value === null ? undefined : { value, writable: true, enumerable: true, configurable: true };
+			},
+		});
+		Object.defineProperty(window, name, { configurable: true, enumerable: true, get: () => box });
+	}
+})();
+
+// unkernelOS: a preview in an iframe tells its parent about its errors.
+(() => {
+	"use strict";
+	if (parent === window) return;
+	try { parent.postMessage({ t: "kw-preview-start" }, location.origin); } catch { /* another origin */ }
+	const send = (message, where) => {
+		try { parent.postMessage({ t: "kw-preview-error", message: String(message).slice(0, 1500), where: String(where ?? "").slice(0, 300) }, location.origin); } catch { /* the parent is gone */ }
+	};
+	const own = (url) => String(url ?? "").replace(/^.*?\/vm\/[^/]+\/\d+\//, "");
+	addEventListener("error", (e) => {
+		if (e.message) send(e.error?.stack ? own(e.error.stack.split("\n").slice(0, 4).join("\n")) : e.message, `${own(e.filename)}:${e.lineno}`);
+		else if (e.target instanceof Element) send(`Fichier introuvable : ${own(e.target.src || e.target.href)}`, e.target.localName);
+	}, true);
+	addEventListener("unhandledrejection", (e) => send(e.reason?.stack ?? e.reason, "promesse"));
+	const log = console.error;
+	console.error = (...args) => {
+		send(args.map((a) => (a instanceof Error ? a.stack : typeof a === "object" ? JSON.stringify(a) : String(a))).join(" "), "console");
+		log.apply(console, args);
+	};
+})();
+
 (() => {
 	"use strict";
 	const script = document.currentScript;

@@ -6,11 +6,11 @@ const compact = (text: string) => text.replace(/\s+/g, " ").trim();
 
 export function glossaryEntry(signature: string, usual: string, rigorous: string): GlossaryEntry {
   const match = /^\s*([A-Za-z_][\w']*)\s*(?:\(([^)]*)\))?\s*$/.exec(signature);
-  if (!match) throw new Error("Utilise un symbole comme Monde, p ou pair(n).");
+  if (!match) throw new Error("Utilisez un symbole comme Monde, p ou pair(n).");
   const params = match[2]?.trim() ? match[2].split(",").map((p) => p.trim()) : [];
   if (params.some((p) => !identifier.test(p)) || new Set(params).size !== params.length)
     throw new Error("Chaque paramètre doit être un nom distinct, séparé des autres par une virgule.");
-  if (!compact(usual)) throw new Error("Écris une lecture usuelle pour ce symbole.");
+  if (!compact(usual)) throw new Error("Écrivez une lecture usuelle pour ce symbole.");
   if (/\(\*|\*\)/.test(usual + rigorous))
     throw new Error("Les délimiteurs de commentaire (* et *) ne sont pas autorisés dans une définition.");
   return { key: match[1]!, params, usual: compact(usual), rigorous: compact(rigorous) || null };

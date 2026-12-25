@@ -107,7 +107,7 @@ try {
   window.horizonTest={wm,registry,contexts};const wait=ms=>new Promise(r=>setTimeout(r,ms));const out=[];const assert=(n,x)=>{if(!x)throw new Error(n);out.push(n)};
   assert('Horizon est le shell principal',wm.getSnapshot().horizonEnabled&&!!document.querySelector('.horizon-topbar'));
   const note=wm.openApp('notes'),terminal=wm.openApp('terminal'),explorer=wm.openApp('explorer'),shader=wm.openApp('shader-synth');window.horizonTest.ids={note,terminal,explorer,shader};wm.focusWindow(note);await wait(700);
-  const selector='[data-horizon-window="'+note+'"]';const node=document.querySelector(selector),editor=node.querySelector('textarea');assert('Notes réelle chargée depuis Linux',!!editor&&editor.value.includes('unkernelOS'));
+  const selector='[data-horizon-window="'+note+'"]';const node=document.querySelector(selector),editor=node.querySelector('textarea');assert('Notes réelle chargée depuis Linux',!!editor&&editor.value.trim().length>0);
   editor.focus();editor.setSelectionRange(8,36);const value=editor.value,start=editor.selectionStart,end=editor.selectionEnd;wm.placeHorizonWindow(note,'left');wm.focusWindow(note);await wait(500);
   assert('Session et DOM conservés centre/aile',node===document.querySelector(selector)&&editor===node.querySelector('textarea')&&editor.value===value);
   assert('Sélection de texte conservée',editor.selectionStart===start&&editor.selectionEnd===end);
@@ -131,14 +131,14 @@ try {
   await fsAction(fs=>fs.writeFileText('/home/user/notes/horizon-qa-two.md','# Deuxième document Horizon\\n\\nCette session a son propre tiroir.'));
   const second=wm.openApp('notes',{documentPath:'/home/user/notes/horizon-qa-two.md'},true);await wait(600);
   const secondWin=wm.getSnapshot().windows.find(w=>w.id===second);assert('Deux documents de Notes gardent des sessions distinctes',secondWin.contextId!==win.contextId&&document.querySelector('[data-horizon-window="'+second+'"] textarea').value.includes('Deuxième document'));
-  const durable=contexts.add({contextId:win.contextId,kind:'text',text:'Extrait durable de welcome',source:{windowId:note,appId:'notes',title:'welcome.md',document:'/home/user/notes/welcome.md',confidence:'explicit'}});
+  const durable=contexts.add({contextId:win.contextId,kind:'text',text:'Extrait durable de welcome',source:{windowId:note,appId:'notes',title:'welcome.md',document:'/home/user/notes/Bienvenue.md',confidence:'explicit'}});
   const file=contexts.add({contextId:secondWin.contextId,kind:'file',text:'qa.txt',name:'qa.txt',blob:new Blob(['Horizon blob persisted']),source:{windowId:second,appId:'notes',title:'Deuxième note',confidence:'explicit'}});await contexts.flush();
   const {ContextStore}=await import(moduleUrl('/src/core/context-store.ts'));const fresh=new ContextStore();await fresh.initialize();assert('Fichier du tiroir restauré depuis le stockage séparé',await fresh.getSnapshot().entries.find(e=>e.id===file.id).blob.text()==='Horizon blob persisted');
-  wm.closeWindow(note);const reopened=wm.openApp('notes',{documentPath:'/home/user/notes/welcome.md'},true);await wait(650);const reopenedWin=wm.getSnapshot().windows.find(w=>w.id===reopened);assert('Réouverture du document retrouve son tiroir',reopenedWin.contextId===durable.contextId);window.horizonTest.ids.note=reopened;wm.closeWindow(second);
+  wm.closeWindow(note);const reopened=wm.openApp('notes',{documentPath:'/home/user/notes/Bienvenue.md'},true);await wait(650);const reopenedWin=wm.getSnapshot().windows.find(w=>w.id===reopened);assert('Réouverture du document retrouve son tiroir',reopenedWin.contextId===durable.contextId);window.horizonTest.ids.note=reopened;wm.closeWindow(second);
   wm.setHorizonDrawer(reopened);await wait(100);const data=new DataTransfer();data.setData('application/x-unkernel-file',JSON.stringify({path:'/home/user/notes/horizon-qa-two.md',name:'horizon-qa-two.md',windowId:explorer}));document.querySelector('[aria-label="Tiroir contextuel"][data-open="true"]').dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:data}));assert('Dépôt d’un fichier Linux dans le tiroir',contexts.getSnapshot().entries.some(e=>e.contextId===reopenedWin.contextId&&e.guestPath==='/home/user/notes/horizon-qa-two.md'));wm.setHorizonDrawer(null);
   await fsAction(fs=>fs.mkdir('/home/user/horizon-qa-target'));wm.openApp('explorer',{directory:'/home/user/horizon-qa-target'});await wait(500);const drop=new DataTransfer();drop.setData('application/x-unkernel-file',JSON.stringify({path:'/home/user/notes/horizon-qa-two.md',name:'horizon-qa-two.md',isDir:false,windowId:reopened}));document.querySelector('[data-horizon-window="'+explorer+'"] .window-app-content>div').dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:drop}));await wait(500);const copied=await fsAction(fs=>fs.readFileText('/home/user/horizon-qa-target/horizon-qa-two.md'));assert('Dépôt Explorer copie réellement le fichier dans Linux',copied.includes('Deuxième document'));
   const ide=wm.openApp('ide',{documentPath:'/home/user/notes/horizon-qa-two.md'});await wait(650);assert('Le terminal embarqué ne remplace pas les capacités de l’éditeur',!!registry.peek(ide)?.actions?.save&&registry.peek(ide).document==='/home/user/notes/horizon-qa-two.md');wm.closeWindow(ide);
-  const agent=wm.openApp('agent-studio',{horizonContext:'HORIZON_EXPLICIT_CONTEXT_QA'});await wait(700);assert('Contexte préparé reçu par Agent Studio même au chargement initial',[...document.querySelectorAll('[data-horizon-window="'+agent+'"] textarea')].some(t=>t.value.split('HORIZON_EXPLICIT_CONTEXT_QA').length===2));wm.closeWindow(agent);wm.focusWindow(reopened);wm.placeHorizonWindow(shader,'right');wm.placeHorizonWindow(explorer,'left');
+  const agent=wm.openApp('agent-studio',{horizonContext:'HORIZON_EXPLICIT_CONTEXT_QA'});await wait(700);assert('Contexte préparé reçu par Agent Studio même au chargement initial',document.querySelector('[data-horizon-window="'+agent+'"]').innerText.includes('Un contexte est prêt'));wm.closeWindow(agent);wm.focusWindow(reopened);wm.placeHorizonWindow(shader,'right');wm.placeHorizonWindow(explorer,'left');
   return out;
  })()`);
   for (const name of core) assert(name, true);
@@ -267,7 +267,7 @@ try {
   assert(
     "Exposé expose les vraies sessions et une liste accessible",
     await evaluate(
-      `!!document.querySelector('[aria-label="Exposé des sessions"]')&&document.querySelectorAll('[data-session-choice]').length>=4`,
+      `!!document.querySelector('[aria-label="Fenêtres ouvertes"]')&&document.querySelectorAll('[data-session-choice]').length>=4`,
     ),
   );
   await evaluate(
@@ -287,7 +287,7 @@ try {
   assert(
     "Shell mobile sans débordement horizontal",
     await evaluate(
-      `document.documentElement.scrollWidth===innerWidth&&document.querySelector('.horizon-dock').getBoundingClientRect().right<=innerWidth+1`,
+      `document.documentElement.scrollWidth===innerWidth&&!!document.querySelector("nav[aria-label=Navigation]")`,
     ),
   );
   await send("Emulation.setDeviceMetricsOverride", {

@@ -1,4 +1,3 @@
-import { createPortal } from "react-dom";
 import {
   useAppSurface,
   useSurfaceRevision,
@@ -12,14 +11,12 @@ import {
   ArrowUp,
   BookOpen,
   Bot,
-  Check,
-  ChevronRight,
   Clipboard,
   Code2,
   Copy,
   Download,
+  Ellipsis,
   Eye,
-  EyeOff,
   File,
   FileCode2,
   FileImage,
@@ -30,10 +27,11 @@ import {
   FolderPlus,
   HardDrive,
   Home,
+  Laptop,
   LayoutGrid,
-  List,
   PanelLeft,
   Pencil,
+  Plus,
   RefreshCw,
   Save,
   Scissors,
@@ -43,6 +41,7 @@ import {
   Trash2,
   Upload,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import React, {
   useCallback,
@@ -56,14 +55,16 @@ import { hostMountManager, useHostMounts } from "../../core/host-mount.ts";
 import { appRuntime, GuestFsService, VmService } from "../../core/runtime.ts";
 import { useIsMobile } from "../../core/use-viewport.ts";
 import { useWm, wmStore } from "../../wm/wm-store.ts";
+import { ActionMenu, below } from "../horizon/ActionMenu.tsx";
+import { askConfirm, askText } from "../horizon/ask.ts";
+import { Tool } from "../horizon/Tool.tsx";
 
-const SIDEBAR_LOCATIONS = [
-  { label: "Workspace Root", path: "/home/user/workspace", icon: Folder },
-  { label: "Home", path: "/home/user", icon: Home },
-  { label: "Persistent /data", path: "/data", icon: HardDrive },
-  { label: "Root /", path: "/", icon: HardDrive },
-  { label: "/etc", path: "/etc", icon: Folder },
-  { label: "/tmp", path: "/tmp", icon: Folder },
+const PLACES = [
+  { label: "Tous les projets", path: "/home/user/workspace", icon: FolderGit2 },
+  { label: "Dossier personnel", path: "/home/user", icon: Home },
+  { label: "Stockage durable", path: "/data", icon: HardDrive },
+  { label: "Système Linux", path: "/", icon: HardDrive },
+  { label: "Fichiers temporaires", path: "/tmp", icon: Folder },
 ];
 
 type SortKey = "name" | "size" | "type";
@@ -81,9 +82,9 @@ const CODE_RE =
   /\.(ts|tsx|js|jsx|mjs|py|rs|go|sh|json|html|css|md|yml|yaml|toml|sql|c|cpp|h|wgsl|glsl)$/i;
 
 function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes < 1024) return `${bytes} o`;
+  const [n, unit] = bytes < 1024 * 1024 ? [bytes / 1024, "Ko"] : [bytes / 1024 / 1024, "Mo"];
+  return `${n.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} ${unit}`;
 }
 
 function guessMime(name: string): string {
@@ -95,6 +96,39 @@ function guessMime(name: string): string {
   if (ext === "gif") return "image/gif";
   return "application/octet-stream";
 }
+
+function fileIcon(e: FsEntry): readonly [LucideIcon, string] {
+  if (e.isDir) return [Folder, "text-(--hz-accent)"];
+  if (MEDIA_STUDIO_RE.test(e.name)) return [Film, "text-(--hz-code-red)"];
+  if (IMAGE_RE.test(e.name)) return [FileImage, "text-(--hz-code-green)"];
+  if (CODE_RE.test(e.name)) return [FileCode2, "text-(--hz-code-blue)"];
+  return [File, "text-zinc-400"];
+}
+
+const Places: React.FC<{
+  title: string;
+  items: readonly { path: string; label: string; icon: LucideIcon }[];
+  cwd: string;
+  go: (path: string) => void;
+}> = ({ title, items, cwd, go }) =>
+  items.length > 0 && (
+    <section>
+      <h3 className="px-2.5 pb-1 text-xs text-zinc-400">{title}</h3>
+      {items.map((p) => (
+        <button
+          key={p.path}
+          type="button"
+          title={p.path}
+          aria-current={cwd === p.path || undefined}
+          onClick={() => go(p.path)}
+          className="flex min-h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] text-zinc-300 hover:bg-white/8 aria-[current]:bg-white/12 aria-[current]:text-white pointer-coarse:min-h-11 pointer-coarse:text-[15px]"
+        >
+          <p.icon className="h-4 w-4 shrink-0" />
+          <span className="truncate">{p.label}</span>
+        </button>
+      ))}
+    </section>
+  );
 
 export const FileExplorerApp: React.FC = () => {
   const wm = useWm();
@@ -119,7 +153,12 @@ export const FileExplorerApp: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [showHidden, setShowHidden] = useState(true);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const closeSearch = () => {
+    setSearch("");
+    setSearchOpen(false);
+  };
+  const [showHidden, setShowHidden] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [sidebarOpen, setSidebarOpen] = useState(!isMobile);
@@ -137,13 +176,13 @@ export const FileExplorerApp: React.FC = () => {
     entry: FsEntry;
   } | null>(null);
 
+  const [menu, setMenu] = useState<{
+    kind: "add" | "more";
+    x: number;
+    y: number;
+  } | null>(null);
+
   const uploadInputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (ctxMenu)
-      document
-        .querySelector<HTMLElement>("[data-explorer-context-menu] button")
-        ?.focus();
-  }, [ctxMenu]);
   useEffect(() => {
     const dir = session?.props?.directory;
     if (typeof dir === "string" && dir !== cwd) void loadDir(dir, true);
@@ -322,7 +361,7 @@ export const FileExplorerApp: React.FC = () => {
         setImagePreviewUrl(URL.createObjectURL(blob));
         setEditorText("");
       } else {
-        setEditorText(`[Error loading image: ${res.left.message}]`);
+        setEditorText(`Image illisible : ${res.left.message}`);
       }
       return;
     }
@@ -335,7 +374,7 @@ export const FileExplorerApp: React.FC = () => {
     if (res._tag === "Right") {
       setEditorText(res.right);
     } else {
-      setEditorText(`[Error reading file: ${res.left.message}]`);
+      setEditorText(`Fichier illisible : ${res.left.message}`);
     }
   };
 
@@ -355,18 +394,19 @@ export const FileExplorerApp: React.FC = () => {
     setSaving(false);
     if (res._tag === "Right") {
       setDirty(false);
-      wmStore.pushToast("File Saved", selectedFile.path, "success");
+      wmStore.pushToast("Enregistré", selectedFile.name, "success");
       await loadDir(cwd, false);
     } else {
-      wmStore.pushToast("Save Failed", res.left.message, "error");
+      wmStore.pushToast("Enregistrement impossible", res.left.message, "error");
     }
   };
 
   const handleCreate = async (kind: "file" | "dir") => {
-    const name = window.prompt(
-      kind === "dir" ? "New folder name:" : "New file name:",
-    );
-    if (!name || !name.trim()) return;
+    const name = await askText({
+      title: kind === "dir" ? "Nouveau dossier" : "Nouveau fichier",
+      action: "Créer",
+    });
+    if (!name) return;
     const target = `${cwd.replace(/\/$/, "")}/${name.trim()}`;
     const eff =
       kind === "dir"
@@ -377,12 +417,16 @@ export const FileExplorerApp: React.FC = () => {
       await loadDir(cwd, false);
       if (kind === "dir") void loadProjects();
     } else {
-      wmStore.pushToast("Error", res.left.message, "error");
+      wmStore.pushToast("Création impossible", res.left.message, "error");
     }
   };
 
   const handleRename = async (entry: FsEntry) => {
-    const nextName = window.prompt(`Rename ${entry.name} to:`, entry.name);
+    const nextName = await askText({
+      title: `Renommer ${entry.name}`,
+      value: entry.name,
+      action: "Renommer",
+    });
     if (!nextName || !nextName.trim() || nextName.trim() === entry.name) return;
     const parent = entry.path.split("/").slice(0, -1).join("/") || "/";
     const toPath = `${parent}/${nextName.trim()}`.replace(/\/+/g, "/");
@@ -394,14 +438,14 @@ export const FileExplorerApp: React.FC = () => {
     if (res._tag === "Right") {
       if (selectedFile?.path === entry.path) setSelectedFile(null);
       wmStore.pushToast(
-        "Renamed",
+        "Renommé",
         `${entry.name} → ${nextName.trim()}`,
         "success",
       );
       await loadDir(cwd, false);
       void loadProjects();
     } else {
-      wmStore.pushToast("Rename Failed", res.left.message, "error");
+      wmStore.pushToast("Nom impossible", res.left.message, "error");
     }
   };
 
@@ -423,19 +467,27 @@ export const FileExplorerApp: React.FC = () => {
     const res = await appRuntime.runPromise(Effect.either(eff));
     if (res._tag === "Right") {
       wmStore.pushToast(
-        clipboard.mode === "cut" ? "Moved" : "Copied",
+        clipboard.mode === "cut" ? "Déplacé" : "Copié",
         `${clipboard.entry.name} → ${cwd}`,
         "success",
       );
       if (clipboard.mode === "cut") setClipboard(null);
       await loadDir(cwd, false);
     } else {
-      wmStore.pushToast("Paste Failed", res.left.message, "error");
+      wmStore.pushToast("Collage impossible", res.left.message, "error");
     }
   };
 
   const handleDelete = async (entry: FsEntry) => {
-    if (!window.confirm(`Delete ${entry.name}?`)) return;
+    const sure = await askConfirm({
+      title: `Supprimer ${entry.name} ?`,
+      text: entry.isDir
+        ? "Le dossier et tout son contenu seront effacés. Il n’y a pas de corbeille."
+        : "Il n’y a pas de corbeille.",
+      action: "Supprimer",
+      danger: true,
+    });
+    if (!sure) return;
     const res = await appRuntime.runPromise(
       Effect.either(
         Effect.flatMap(GuestFsService, (fs) => fs.remove(entry.path)),
@@ -446,7 +498,7 @@ export const FileExplorerApp: React.FC = () => {
       await loadDir(cwd, false);
       void loadProjects();
     } else {
-      wmStore.pushToast("Delete Failed", res.left.message, "error");
+      wmStore.pushToast("Suppression impossible", res.left.message, "error");
     }
   };
 
@@ -482,14 +534,34 @@ export const FileExplorerApp: React.FC = () => {
       );
     }
     wmStore.pushToast(
-      "Uploaded",
-      `${files.length} file(s) copied into ${cwd}`,
+      "Fichiers ajoutés",
+      `${files.length} dans ${cwd}`,
       "success",
     );
     await loadDir(cwd, false);
   };
 
-  const isWorkspaceActive = cwd === wm.activeWorkspaceDir;
+  const goPlace = (path: string) => {
+    setSelectedFile(null);
+    void loadDir(path, true);
+    if (isMobile) setSidebarOpen(false);
+  };
+
+  const closeFile = async () => {
+    if (
+      dirty &&
+      !(await askConfirm({
+        title: "Fermer sans enregistrer ?",
+        text: "Vos modifications seront perdues.",
+        action: "Fermer",
+        danger: true,
+      }))
+    )
+      return;
+    setDirty(false);
+    setSelectedFile(null);
+  };
+
   const breadcrumbs = cwd.split("/").filter(Boolean);
 
   const filtered = useMemo(() => {
@@ -513,7 +585,7 @@ export const FileExplorerApp: React.FC = () => {
 
   return (
     <div
-      className="flex flex-col w-full h-full bg-[#0a0c13]/94 select-none"
+      className="@container flex flex-col w-full h-full hz-app select-none"
       onDragOver={(e) => {
         e.preventDefault();
         e.dataTransfer.dropEffect = e.shiftKey ? "move" : "copy";
@@ -585,718 +657,286 @@ export const FileExplorerApp: React.FC = () => {
         void handleUploadFiles(e.dataTransfer.files);
       }}
     >
-      {/* Top Navigation, Path Bar & Primary Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 bg-black/50 border-b border-white/10 shrink-0">
-        <div className="flex items-center gap-1 min-w-0 flex-1">
-          <button
-            type="button"
-            onClick={() => setSidebarOpen((v) => !v)}
-            className={`p-1.5 rounded-lg transition ${
-              sidebarOpen
-                ? "bg-amber-500/20 text-amber-200"
-                : "bg-white/5 text-zinc-400 hover:text-white"
-            }`}
-            title="Toggle Sidebar"
-          >
-            <PanelLeft className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            disabled={histIdx <= 0}
-            onClick={goBack}
-            className="p-1.5 rounded-lg bg-white/5 hover:bg-white/12 text-zinc-300 disabled:opacity-30"
-            title="Back"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            disabled={histIdx >= history.length - 1}
-            onClick={goForward}
-            className="p-1.5 rounded-lg bg-white/5 hover:bg-white/12 text-zinc-300 disabled:opacity-30"
-            title="Forward"
-          >
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            disabled={cwd === "/"}
-            onClick={goUp}
-            className="p-1.5 rounded-lg bg-white/5 hover:bg-white/12 text-zinc-300 disabled:opacity-30"
-            title="Parent Folder"
-          >
-            <ArrowUp className="w-3.5 h-3.5" />
-          </button>
-
-          {/* Editable Breadcrumb / Path Input */}
-          {editingPath ? (
-            <input
-              autoFocus
-              value={pathDraft}
-              onChange={(e) => setPathDraft(e.target.value)}
-              onBlur={() => setEditingPath(false)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  setEditingPath(false);
-                  void loadDir(pathDraft, true);
-                }
-                if (e.key === "Escape") {
-                  setPathDraft(cwd);
-                  setEditingPath(false);
-                }
-              }}
-              className="flex-1 min-w-[140px] px-2.5 py-1 rounded-lg bg-black/60 border border-amber-400/50 text-xs font-mono text-white outline-none"
-            />
-          ) : (
-            <div
-              onDoubleClick={() => {
-                setPathDraft(cwd);
-                setEditingPath(true);
-              }}
-              className="flex items-center gap-0.5 text-xs font-mono overflow-x-auto no-scrollbar px-1.5 py-0.5 rounded-lg bg-white/[0.04] border border-white/8 flex-1 min-w-[120px]"
-              title="Double-click to edit path directly"
-            >
-              <button
-                type="button"
-                onClick={() => void loadDir("/", true)}
-                className="px-1 py-0.5 rounded hover:bg-white/10 text-zinc-400 hover:text-white shrink-0"
-              >
-                /
-              </button>
-              {breadcrumbs.map((part, idx) => {
-                const full = "/" + breadcrumbs.slice(0, idx + 1).join("/");
-                return (
-                  <React.Fragment key={full}>
-                    <ChevronRight className="w-3 h-3 text-zinc-600 shrink-0" />
-                    <button
-                      type="button"
-                      onClick={() => void loadDir(full, true)}
-                      className="px-1 py-0.5 rounded hover:bg-white/10 text-zinc-200 truncate max-w-[120px] shrink-0"
-                    >
-                      {part}
-                    </button>
-                  </React.Fragment>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => {
-                  setPathDraft(cwd);
-                  setEditingPath(true);
-                }}
-                className="ml-auto p-0.5 text-zinc-500 hover:text-zinc-200 shrink-0"
-                title="Edit Path"
-              >
-                <Pencil className="w-2.5 h-2.5" />
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1 shrink-0">
-          <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-white/5 border border-white/10">
-            <Search className="w-3 h-3 text-zinc-500" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter..."
-              className="bg-transparent text-xs text-zinc-200 outline-none w-20 sm:w-28"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={() => setViewMode((v) => (v === "list" ? "grid" : "list"))}
-            title={
-              viewMode === "list"
-                ? "Switch to Grid View"
-                : "Switch to List View"
-            }
-            className="p-1.5 rounded-lg bg-white/6 hover:bg-white/12 text-zinc-300"
-          >
-            {viewMode === "list" ? (
-              <LayoutGrid className="w-3.5 h-3.5" />
-            ) : (
-              <List className="w-3.5 h-3.5" />
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              setSortKey((k) =>
-                k === "name" ? "size" : k === "size" ? "type" : "name",
-              )
-            }
-            title={`Sort by: ${sortKey} (click to cycle)`}
-            className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-lg bg-white/6 hover:bg-white/12 text-[11px] text-zinc-300 capitalize"
-          >
-            <ArrowDownAZ className="w-3.5 h-3.5" />
-            {sortKey}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowHidden((v) => !v)}
-            title={showHidden ? "Hide dotfiles" : "Show dotfiles"}
-            className={`p-1.5 rounded-lg transition ${
-              showHidden
-                ? "bg-white/10 text-zinc-200"
-                : "bg-white/5 text-zinc-500"
-            }`}
-          >
-            {showHidden ? (
-              <Eye className="w-3.5 h-3.5" />
-            ) : (
-              <EyeOff className="w-3.5 h-3.5" />
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleCreate("file")}
-            title="New File"
-            className="p-1.5 rounded-lg bg-white/6 hover:bg-white/12 text-zinc-300"
-          >
-            <FilePlus2 className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleCreate("dir")}
-            title="New Folder"
-            className="p-1.5 rounded-lg bg-white/6 hover:bg-white/12 text-zinc-300"
-          >
-            <FolderPlus className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => uploadInputRef.current?.click()}
-            title="Upload files from host"
-            className="p-1.5 rounded-lg bg-white/6 hover:bg-white/12 text-zinc-300"
-          >
-            <Upload className="w-3.5 h-3.5" />
-          </button>
+      <div className="flex h-11 pointer-coarse:h-14 shrink-0 items-center gap-1 border-b border-white/10 px-2">
+        <Tool label="Emplacements" on={sidebarOpen} press={() => setSidebarOpen(!sidebarOpen)}><PanelLeft /></Tool>
+        <Tool label="Retour" off={histIdx <= 0} press={goBack}><ArrowLeft /></Tool>
+        <span className="hidden @2xl:contents">
+          <Tool label="Suivant" off={histIdx >= history.length - 1} press={goForward}><ArrowRight /></Tool>
+        </span>
+        <Tool label="Dossier parent" off={cwd === "/"} press={goUp}><ArrowUp /></Tool>
+        {searchOpen ? (
           <input
-            ref={uploadInputRef}
-            type="file"
-            multiple
-            className="hidden"
-            onChange={(e) => void handleUploadFiles(e.target.files)}
+            autoFocus
+            type="search"
+            aria-label="Filtrer ce dossier"
+            placeholder="Filtrer ce dossier"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") closeSearch();
+            }}
+            className="h-8 pointer-coarse:h-11 min-w-0 flex-1 rounded-lg bg-white/8 px-3 text-[13px]"
           />
-          <button
-            type="button"
-            onClick={() => void loadDir(cwd, false)}
-            title="Refresh"
-            className="p-1.5 rounded-lg bg-white/6 hover:bg-white/12 text-zinc-300"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
-            />
-          </button>
-        </div>
-      </div>
-
-      {/* Workspace & Cross-App Integration Ribbon */}
-      <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-white/[0.025] border-b border-white/8 text-[11px] overflow-x-auto no-scrollbar shrink-0">
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              wmStore.setWorkspaceDir(cwd);
-              wmStore.pushToast("Active Workspace Set", cwd, "success");
+        ) : editingPath ? (
+          <input
+            autoFocus
+            aria-label="Chemin du dossier"
+            value={pathDraft}
+            onChange={(e) => setPathDraft(e.target.value)}
+            onBlur={() => setEditingPath(false)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                setEditingPath(false);
+                void loadDir(pathDraft, true);
+              }
+              if (e.key === "Escape") setEditingPath(false);
             }}
-            className={`flex items-center gap-1 px-2 py-0.5 rounded-full border font-medium transition ${
-              isWorkspaceActive
-                ? "bg-amber-500/20 border-amber-400/40 text-amber-200"
-                : "bg-white/5 hover:bg-amber-500/15 border-white/10 text-zinc-300"
-            }`}
-          >
-            {isWorkspaceActive ? (
-              <Check className="w-3 h-3" />
-            ) : (
-              <Star className="w-3 h-3 text-amber-400" />
-            )}
-            {isWorkspaceActive ? "Active Workspace" : "Set as Workspace"}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => wmStore.openTerminalInDir(cwd)}
-            className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-500/12 hover:bg-cyan-500/22 border border-cyan-400/25 text-cyan-200 transition"
-          >
-            <Terminal className="w-3 h-3" />
-            Terminal
-          </button>
-          <button
-            type="button"
-            onClick={() => wmStore.openDirInIde(cwd)}
-            className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/12 hover:bg-sky-500/22 border border-sky-400/25 text-sky-200 transition"
-          >
-            <Code2 className="w-3 h-3" />
-            Code IDE
-          </button>
-          <button
-            type="button"
-            onClick={() => wmStore.openDirInStudio(cwd)}
-            className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-violet-500/12 hover:bg-violet-500/22 border border-violet-400/25 text-violet-200 transition"
-          >
-            <Bot className="w-3 h-3" />
-            Studio
-          </button>
-          <button
-            type="button"
-            onClick={() => wmStore.openDirInGit(cwd)}
-            className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-500/12 hover:bg-orange-500/22 border border-orange-400/25 text-orange-200 transition"
-          >
-            <FolderGit2 className="w-3 h-3" />
-            Git
-          </button>
-          <button
-            type="button"
-            onClick={async () => {
-              const m = await hostMountManager.mountLocalFolder();
-              if (m) void loadDir(m.mountPath, true);
+            className="h-8 min-w-0 flex-1 rounded-lg bg-white/8 px-3 font-mono text-[13px]"
+          />
+        ) : (
+          <nav
+            aria-label="Dossier actuel"
+            title="Double-cliquez pour saisir un chemin"
+            onDoubleClick={() => {
+              setPathDraft(cwd);
+              setEditingPath(true);
             }}
-            className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-emerald-200 transition"
-            title="Mount a real folder from your Mac/PC into /mnt/host via 9P"
+            className="no-scrollbar flex min-w-0 flex-1 items-center overflow-x-auto px-1 text-[13px]"
           >
-            <HardDrive className="w-3 h-3" />
-            Mount Local PC Folder
-          </button>
-        </div>
-
-        {clipboard && (
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-zinc-400 font-mono truncate max-w-[140px]">
-              {clipboard.mode === "cut" ? "Move:" : "Copy:"}{" "}
-              {clipboard.entry.name}
+            <span className="contents @max-lg:hidden">
+              {breadcrumbs.slice(0, -1).map((part, i) => (
+                <React.Fragment key={i}>
+                  <button
+                    type="button"
+                    onClick={() => void loadDir("/" + breadcrumbs.slice(0, i + 1).join("/"), true)}
+                    className="shrink-0 rounded-md px-1.5 py-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+                  >
+                    {part}
+                  </button>
+                  <span className="text-zinc-500">/</span>
+                </React.Fragment>
+              ))}
             </span>
-            <button
-              type="button"
-              onClick={() => void handlePaste()}
-              className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 text-emerald-200"
-            >
-              <Clipboard className="w-3 h-3" />
-              Paste Here
-            </button>
-            <button
-              type="button"
-              onClick={() => setClipboard(null)}
-              className="p-0.5 text-zinc-400 hover:text-white"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </div>
+            <strong className="truncate px-1.5 font-semibold text-zinc-100">
+              {breadcrumbs.at(-1) ?? "Système Linux"}
+            </strong>
+          </nav>
         )}
+        <Tool
+          label={searchOpen ? "Fermer le filtre" : "Filtrer ce dossier"}
+          press={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
+        >
+          {searchOpen ? <X /> : <Search />}
+        </Tool>
+        <Tool label="Ajouter" press={(e) => setMenu({ kind: "add", ...below(e) })}><Plus /></Tool>
+        <Tool label="Plus d’actions" press={(e) => setMenu({ kind: "more", ...below(e) })}><Ellipsis /></Tool>
+        <input
+          ref={uploadInputRef}
+          type="file"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            void handleUploadFiles(e.target.files);
+            e.target.value = "";
+          }}
+        />
       </div>
 
-      {/* Main Split: Sidebar | File List/Grid | Preview & Quick Editor */}
-      <div className="relative flex flex-1 min-h-0 overflow-hidden">
-        {/* Sidebar */}
+      {menu && (
+        <ActionMenu
+          label={menu.kind === "add" ? "Ajouter ici" : (breadcrumbs.at(-1) ?? "Système Linux")}
+          at={menu}
+          close={() => setMenu(null)}
+          actions={
+            menu.kind === "add"
+              ? [
+                  { icon: Upload, label: "Envoyer des fichiers", run: () => uploadInputRef.current?.click() },
+                  { icon: FolderPlus, label: "Nouveau dossier", run: () => void handleCreate("dir") },
+                  { icon: FilePlus2, label: "Nouveau fichier", run: () => void handleCreate("file") },
+                  "showDirectoryPicker" in window && {
+                    icon: Laptop,
+                    label: "Relier un dossier de cet ordinateur",
+                    run: () =>
+                      void hostMountManager.mountLocalFolder().then((m) => {
+                        if (m) void loadDir(m.mountPath, true);
+                      }),
+                  },
+                ]
+              : [
+                  { icon: Terminal, label: "Ouvrir un terminal ici", run: () => wmStore.openTerminalInDir(cwd) },
+                  { icon: Code2, label: "Ouvrir dans l’éditeur", run: () => wmStore.openDirInIde(cwd) },
+                  { icon: Bot, label: "Confier à un agent", run: () => wmStore.openDirInStudio(cwd) },
+                  { icon: FolderGit2, label: "Ouvrir dans Git", run: () => wmStore.openDirInGit(cwd) },
+                  { icon: Star, label: "Projet actif", on: cwd === wm.activeWorkspaceDir, run: () => wmStore.setWorkspaceDir(cwd) },
+                  { icon: LayoutGrid, label: "Afficher en grille", on: viewMode === "grid", run: () => setViewMode(viewMode === "grid" ? "list" : "grid") },
+                  { icon: ArrowDownAZ, label: "Trier par taille", on: sortKey === "size", run: () => setSortKey(sortKey === "size" ? "name" : "size") },
+                  { icon: ArrowDownAZ, label: "Trier par type", on: sortKey === "type", run: () => setSortKey(sortKey === "type" ? "name" : "type") },
+                  { icon: Eye, label: "Fichiers cachés", on: showHidden, run: () => setShowHidden(!showHidden) },
+                  { icon: RefreshCw, label: "Actualiser", run: () => void loadDir(cwd, false) },
+                ]
+          }
+        />
+      )}
+
+      {clipboard && (
+        <div className="flex shrink-0 items-center gap-2 border-b border-white/10 bg-white/5 px-3 py-1.5 text-[13px]">
+          <span className="min-w-0 flex-1 truncate">
+            {clipboard.entry.name}, à {clipboard.mode === "cut" ? "déplacer" : "copier"}
+          </span>
+          <button type="button" onClick={() => void handlePaste()} className="hz-btn hz-btn-primary">
+            <Clipboard size={16} />
+            {clipboard.mode === "cut" ? "Déplacer ici" : "Coller ici"}
+          </button>
+          <Tool label="Annuler" press={() => setClipboard(null)}><X /></Tool>
+        </div>
+      )}
+
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {sidebarOpen && (
-          <div className="absolute md:relative inset-y-0 left-0 z-20 w-44 shrink-0 bg-[#0b0e17]/98 md:bg-black/25 border-r border-white/8 p-2 space-y-3 overflow-y-auto shadow-2xl md:shadow-none">
-            <div className="space-y-0.5">
-              <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-amber-400/80">
-                Active Workspace
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  void loadDir(wm.activeWorkspaceDir, true);
-                  if (isMobile) setSidebarOpen(false);
-                }}
-                className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs transition ${
-                  cwd === wm.activeWorkspaceDir
-                    ? "bg-amber-500/22 text-amber-100 border border-amber-400/35"
-                    : "text-zinc-300 hover:bg-white/6"
-                }`}
-              >
-                <Star className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span className="truncate font-mono">
-                  {wm.activeWorkspaceDir.split("/").filter(Boolean).pop() ||
-                    "workspace"}
-                </span>
-              </button>
-            </div>
-
-            {projects.length > 0 && (
-              <div className="space-y-0.5">
-                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                  Projects
-                </div>
-                {projects.map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => {
-                      void loadDir(p, true);
-                      if (isMobile) setSidebarOpen(false);
-                    }}
-                    className={`w-full flex items-center gap-2 px-2.5 py-1 rounded-lg text-xs transition ${
-                      cwd === p
-                        ? "bg-violet-500/20 text-white"
-                        : "text-zinc-400 hover:bg-white/6 hover:text-zinc-100"
-                    }`}
-                  >
-                    <Folder className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-                    <span className="truncate font-mono">
-                      {p.split("/").pop()}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {hostMounts.length > 0 && (
-              <div className="space-y-0.5">
-                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-emerald-400/80">
-                  Host 9P Mounts
-                </div>
-                {hostMounts.map((m) => (
-                  <button
-                    key={m.mountPath}
-                    type="button"
-                    onClick={() => {
-                      void loadDir(m.mountPath, true);
-                      if (isMobile) setSidebarOpen(false);
-                    }}
-                    className={`w-full flex items-center gap-2 px-2.5 py-1 rounded-lg text-xs transition ${
-                      cwd === m.mountPath
-                        ? "bg-emerald-500/22 text-emerald-100 border border-emerald-400/35"
-                        : "text-emerald-300/80 hover:bg-white/6 hover:text-white"
-                    }`}
-                  >
-                    <HardDrive className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate font-mono">{m.name}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div className="space-y-0.5">
-              <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                Locations
-              </div>
-              {SIDEBAR_LOCATIONS.map((loc) => {
-                const Icon = loc.icon;
-                const active = cwd === loc.path;
-                return (
-                  <button
-                    key={loc.path}
-                    type="button"
-                    onClick={() => {
-                      void loadDir(loc.path, true);
-                      if (isMobile) setSidebarOpen(false);
-                    }}
-                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs transition ${
-                      active
-                        ? "bg-amber-500/20 text-amber-200 border border-amber-400/30"
-                        : "text-zinc-400 hover:bg-white/6 hover:text-zinc-100"
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{loc.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <>
+            <button
+              type="button"
+              aria-label="Fermer les emplacements"
+              onClick={() => setSidebarOpen(false)}
+              className="absolute inset-0 z-10 bg-black/50 @2xl:hidden"
+            />
+            <nav
+              aria-label="Emplacements"
+              className="absolute inset-y-0 left-0 z-20 w-64 shrink-0 space-y-4 overflow-y-auto border-r border-white/10 bg-(--hz-app) p-2 @2xl:relative @2xl:w-48"
+            >
+              <Places title="Emplacements" items={PLACES} cwd={cwd} go={goPlace} />
+              <Places
+                title="Projets"
+                items={projects.map((path) => ({ path, label: path.split("/").pop() ?? path, icon: Folder }))}
+                cwd={cwd}
+                go={goPlace}
+              />
+              <Places
+                title="Dossiers de cet ordinateur"
+                items={hostMounts.map((m) => ({ path: m.mountPath, label: m.name, icon: Laptop }))}
+                cwd={cwd}
+                go={goPlace}
+              />
+            </nav>
+          </>
         )}
 
-        {/* File List / Grid */}
         <div
-          className={`flex-1 min-w-[200px] overflow-y-auto p-2 ${
-            selectedFile
-              ? "hidden sm:block sm:max-w-[340px] border-r border-white/8"
-              : ""
-          } ${dragOver ? "ring-2 ring-inset ring-cyan-400/60 bg-cyan-500/10" : ""}`}
+          className={`min-w-0 flex-1 overflow-y-auto p-2 ${
+            selectedFile ? "hidden border-r border-white/10 @2xl:block @2xl:max-w-[320px]" : ""
+          } ${dragOver ? "bg-white/8" : ""}`}
         >
-          {error && <div className="p-3 text-xs text-rose-400">{error}</div>}
-          {!loading && filtered.length === 0 && (
-            <div className="p-8 text-center text-xs text-zinc-500">
-              Empty directory. Drag &amp; drop files here to upload into Linux.
+          {error && (
+            <p role="alert" className="p-3 text-[13px] text-(--hz-danger)">{error}</p>
+          )}
+          {!loading && !error && filtered.length === 0 && (
+            <div className="grid justify-items-center gap-4 px-6 py-14 text-center text-sm text-zinc-300">
+              {search ? (
+                <p>Aucun fichier ne contient « {search} ».</p>
+              ) : (
+                <>
+                  <p>Ce dossier est vide.</p>
+                  <button type="button" className="hz-btn hz-btn-primary" onClick={() => uploadInputRef.current?.click()}>
+                    <Upload size={16} /> Envoyer des fichiers
+                  </button>
+                </>
+              )}
             </div>
           )}
-
-          {viewMode === "grid" ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-              {filtered.map((entry) => {
-                const active = selectedFile?.path === entry.path;
-                return (
-                  <div
-                    key={entry.path}
-                    draggable
-                    tabIndex={0}
-                    role="button"
-                    aria-label={entry.name}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") void openEntry(entry);
-                      if (
-                        e.key === "ContextMenu" ||
-                        (e.shiftKey && e.key === "F10")
-                      ) {
-                        e.preventDefault();
-                        const r = e.currentTarget.getBoundingClientRect();
-                        setCtxMenu({ x: r.left, y: r.bottom, entry });
-                      }
-                    }}
-                    onDragStart={(e) => {
-                      e.dataTransfer.effectAllowed = "copyMove";
-                      e.dataTransfer.setData(
-                        "application/x-unkernel-file",
-                        JSON.stringify({
-                          path: entry.path,
-                          name: entry.name,
-                          isDir: entry.isDir,
-                          windowId: session?.id,
-                        }),
-                      );
-                      e.dataTransfer.setData("text/plain", entry.path);
-                    }}
+          <div className={viewMode === "grid" ? "grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-1" : ""}>
+            {filtered.map((entry) => {
+              const grid = viewMode === "grid";
+              const [Icon, color] = fileIcon(entry);
+              return (
+                <div
+                  key={entry.path}
+                  className={`group relative rounded-lg ${
+                    selectedFile?.path === entry.path ? "bg-white/12" : "hover:bg-white/6"
+                  }`}
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = "copyMove";
+                    e.dataTransfer.setData(
+                      "application/x-unkernel-file",
+                      JSON.stringify({
+                        path: entry.path,
+                        name: entry.name,
+                        isDir: entry.isDir,
+                        windowId: session?.id,
+                      }),
+                    );
+                    e.dataTransfer.setData("text/plain", entry.path);
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setCtxMenu({ x: e.clientX, y: e.clientY, entry });
+                  }}
+                >
+                  <button
+                    type="button"
+                    title={entry.mtime}
                     onClick={() => void openEntry(entry)}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setCtxMenu({ x: e.clientX, y: e.clientY, entry });
+                    onKeyDown={(e) => {
+                      if (e.key === "F2") void handleRename(entry);
+                      if (e.key === "Delete") void handleDelete(entry);
                     }}
-                    className={`group relative flex flex-col items-center gap-1.5 p-3 rounded-2xl border cursor-pointer transition text-center ${
-                      active
-                        ? "bg-white/12 border-white/25 text-white"
-                        : "bg-white/[0.02] border-white/6 hover:bg-white/[0.07] text-zinc-200"
-                    }`}
+                    className={
+                      grid
+                        ? "flex w-full flex-col items-center gap-2 px-2 py-4 text-center"
+                        : "flex min-h-9 w-full items-center gap-3 px-2.5 pr-11 text-left pointer-coarse:min-h-13 pointer-coarse:pr-13"
+                    }
                   >
-                    {entry.isDir ? (
-                      <Folder className="w-8 h-8 text-amber-400" />
-                    ) : MEDIA_STUDIO_RE.test(entry.name) ? (
-                      <Film className="w-8 h-8 text-rose-400" />
-                    ) : IMAGE_RE.test(entry.name) ? (
-                      <FileImage className="w-8 h-8 text-pink-400" />
-                    ) : CODE_RE.test(entry.name) ? (
-                      <FileCode2 className="w-8 h-8 text-cyan-400" />
-                    ) : (
-                      <File className="w-8 h-8 text-zinc-400" />
-                    )}
-                    <span className="text-[11px] font-mono truncate w-full">
+                    <Icon className={`shrink-0 ${color} ${grid ? "h-9 w-9" : "h-[18px] w-[18px] pointer-coarse:h-6 pointer-coarse:w-6"}`} strokeWidth={1.6} />
+                    <span className={`min-w-0 truncate text-[13px] text-zinc-100 pointer-coarse:text-[15px] ${grid ? "w-full" : "flex-1"}`}>
                       {entry.name}
                     </span>
-                    <span className="text-[9px] font-mono text-zinc-500">
-                      {entry.isDir ? "Folder" : formatSize(entry.size)}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="space-y-0.5">
-              {filtered.map((entry) => {
-                const active = selectedFile?.path === entry.path;
-                return (
-                  <div
-                    key={entry.path}
-                    draggable
-                    tabIndex={0}
-                    role="button"
-                    aria-label={entry.name}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") void openEntry(entry);
-                      if (
-                        e.key === "ContextMenu" ||
-                        (e.shiftKey && e.key === "F10")
-                      ) {
-                        e.preventDefault();
-                        const r = e.currentTarget.getBoundingClientRect();
-                        setCtxMenu({ x: r.left, y: r.bottom, entry });
-                      }
-                    }}
-                    onDragStart={(e) => {
-                      e.dataTransfer.effectAllowed = "copyMove";
-                      e.dataTransfer.setData(
-                        "application/x-unkernel-file",
-                        JSON.stringify({
-                          path: entry.path,
-                          name: entry.name,
-                          isDir: entry.isDir,
-                          windowId: session?.id,
-                        }),
-                      );
-                      e.dataTransfer.setData("text/plain", entry.path);
-                    }}
-                    onClick={() => void openEntry(entry)}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setCtxMenu({ x: e.clientX, y: e.clientY, entry });
-                    }}
-                    className={`group flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer transition ${
-                      active
-                        ? "bg-white/12 text-white"
-                        : "text-zinc-300 hover:bg-white/6"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      {entry.isDir ? (
-                        <Folder className="w-4 h-4 text-amber-400 shrink-0" />
-                      ) : MEDIA_STUDIO_RE.test(entry.name) ? (
-                        <Film className="w-4 h-4 text-rose-400 shrink-0" />
-                      ) : IMAGE_RE.test(entry.name) ? (
-                        <FileImage className="w-4 h-4 text-pink-400 shrink-0" />
-                      ) : CODE_RE.test(entry.name) ? (
-                        <FileCode2 className="w-4 h-4 text-cyan-400 shrink-0" />
-                      ) : (
-                        <File className="w-4 h-4 text-zinc-400 shrink-0" />
-                      )}
-                      <span className="truncate font-mono">{entry.name}</span>
-                      {entry.gitStatus && (
-                        <span className="px-1 py-0.2 rounded text-[9px] font-mono bg-amber-500/20 text-amber-300 border border-amber-400/30 shrink-0">
-                          {entry.gitStatus}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="hidden lg:inline text-[10px] font-mono text-zinc-600 group-hover:hidden">
-                        {entry.mtime}
-                      </span>
-                      {!entry.isDir && (
-                        <span className="text-[10px] font-mono text-zinc-500 group-hover:hidden">
-                          {formatSize(entry.size)}
-                        </span>
-                      )}
-                      <div className="hidden group-hover:flex items-center gap-0.5">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleRename(entry);
-                          }}
-                          title="Rename"
-                          className="p-1 rounded hover:bg-white/15 text-zinc-300"
-                        >
-                          <Pencil className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setClipboard({ mode: "copy", entry });
-                          }}
-                          title="Copy"
-                          className="p-1 rounded hover:bg-white/15 text-zinc-300"
-                        >
-                          <Copy className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setClipboard({ mode: "cut", entry });
-                          }}
-                          title="Cut / Move"
-                          className="p-1 rounded hover:bg-white/15 text-zinc-300"
-                        >
-                          <Scissors className="w-3 h-3" />
-                        </button>
-                        {!entry.isDir && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleDownload(entry);
-                            }}
-                            title="Download"
-                            className="p-1 rounded hover:bg-white/15 text-zinc-300"
-                          >
-                            <Download className="w-3 h-3" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleDelete(entry);
-                          }}
-                          title="Delete"
-                          className="p-1 rounded hover:bg-rose-500/25 text-zinc-400 hover:text-rose-300"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                    {entry.gitStatus && (
+                      <span title="Modifié depuis la dernière version Git" className="text-xs text-(--hz-warn)">modifié</span>
+                    )}
+                    {!entry.isDir && <span className="shrink-0 text-xs tabular-nums text-zinc-400">{formatSize(entry.size)}</span>}
+                  </button>
+                  {!grid && (
+                    <button
+                      type="button"
+                      aria-label={`Actions pour ${entry.name}`}
+                      onClick={(e) => setCtxMenu({ ...below(e), entry })}
+                      className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-zinc-400 opacity-0 hover:text-white focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:w-12 pointer-coarse:opacity-100"
+                    >
+                      <Ellipsis className="h-[18px] w-[18px]" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Rich File Previewer / Quick Editor */}
         {selectedFile && (
-          <div className="flex-1 flex flex-col min-w-0 bg-[#070910]">
-            <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-black/45 border-b border-white/8 text-xs shrink-0">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => setSelectedFile(null)}
-                  className="sm:hidden p-1 rounded bg-white/8 text-zinc-300"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                </button>
-                <span className="font-mono text-zinc-200 truncate">
-                  {selectedFile.name}{" "}
-                  {dirty ? <span className="text-amber-400">●</span> : null}
-                </span>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard
-                      .writeText(selectedFile.path)
-                      .catch(() => {});
-                    wmStore.pushToast("Path Copied", selectedFile.path, "info");
-                  }}
-                  className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10"
-                  title="Copy Path"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                </button>
-                {!imagePreviewUrl && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => wmStore.openFileInIde(selectedFile.path)}
-                      className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/35 text-sky-200 transition"
-                    >
-                      <FileCode2 className="w-3 h-3" />
-                      IDE
+          <div className="flex-1 flex flex-col min-w-0 bg-(--hz-app-well)">
+            <div className="flex min-h-11 shrink-0 items-center gap-1 border-b border-white/10 px-2">
+              <Tool label="Fermer le fichier" press={() => void closeFile()}><ArrowLeft /></Tool>
+              <strong className="min-w-0 flex-1 truncate text-[13px] font-semibold">{selectedFile.name}</strong>
+              {!imagePreviewUrl && (
+                <>
+                  <Tool label="Ouvrir dans l’éditeur" press={() => wmStore.openFileInIde(selectedFile.path)}><Code2 /></Tool>
+                  {(dirty || saving) && (
+                    <button type="button" disabled={saving} onClick={() => void handleSave()} className="hz-btn hz-btn-primary" title="⌘S">
+                      <Save size={16} /> Enregistrer
                     </button>
-                    <button
-                      type="button"
-                      disabled={!dirty || saving}
-                      onClick={() => void handleSave()}
-                      className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white transition"
-                    >
-                      <Save className="w-3 h-3" />
-                      {saving ? "..." : "Save"}
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setSelectedFile(null)}
-                  className="hidden sm:inline-flex p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
+                  )}
+                </>
+              )}
+              {imagePreviewUrl && <Tool label="Télécharger" press={() => void handleDownload(selectedFile)}><Download /></Tool>}
             </div>
 
             {imagePreviewUrl ? (
-              <div className="flex-1 flex flex-col items-center justify-center p-6 overflow-auto gap-3">
+              <div className="flex-1 flex flex-col items-center justify-center p-4 overflow-auto">
                 <img
                   src={imagePreviewUrl}
                   alt={selectedFile.name}
-                  className="max-w-full max-h-[75%] rounded-xl border border-white/15 shadow-2xl object-contain bg-black/40"
+                  className="max-h-full max-w-full rounded-lg object-contain"
                 />
-                <div className="text-[11px] font-mono text-zinc-400">
-                  {selectedFile.name} · {formatSize(selectedFile.size)}
-                </div>
               </div>
             ) : (
               <textarea
@@ -1312,217 +952,45 @@ export const FileExplorerApp: React.FC = () => {
                   }
                 }}
                 spellCheck={false}
-                className="flex-1 w-full p-3 bg-transparent text-xs font-mono text-zinc-200 leading-relaxed outline-none resize-none select-text"
+                aria-label={`Contenu de ${selectedFile.name}`}
+                className="flex-1 w-full p-3 bg-transparent text-[13px] font-mono text-zinc-200 leading-relaxed outline-none resize-none select-text"
               />
             )}
           </div>
         )}
       </div>
 
-      {/* Status Footer */}
-      <div className="flex items-center justify-between px-3 py-1 bg-black/55 border-t border-white/8 text-[10px] font-mono text-zinc-400 shrink-0">
-        <span className="truncate">
-          {filtered.length} item{filtered.length === 1 ? "" : "s"} · {cwd}
-        </span>
-        <span className="shrink-0">
-          {selectedFile
-            ? `${selectedFile.permissions} · ${formatSize(selectedFile.size)}`
-            : `Workspace: ${wm.activeWorkspaceDir.split("/").pop() || "/"}`}
-        </span>
-      </div>
-
-      {/* File/Folder Right-Click Context Menu */}
-      {ctxMenu &&
-        createPortal(
-          <>
-            <div
-              className="fixed inset-0 z-[120]"
-              onClick={() => setCtxMenu(null)}
-            />
-            <div
-              style={{
-                left: Math.min(
-                  ctxMenu.x,
-                  (typeof window !== "undefined" ? window.innerWidth : 1200) -
-                    210,
-                ),
-                top: Math.min(
-                  ctxMenu.y,
-                  (typeof window !== "undefined" ? window.innerHeight : 800) -
-                    280,
-                ),
-              }}
-              role="menu"
-              aria-label="Actions du fichier"
-              data-explorer-context-menu
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  e.preventDefault();
-                  setCtxMenu(null);
-                }
-                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                  e.preventDefault();
-                  const buttons = [
-                    ...e.currentTarget.querySelectorAll<HTMLButtonElement>(
-                      "button",
-                    ),
-                  ];
-                  const i = buttons.indexOf(
-                    document.activeElement as HTMLButtonElement,
-                  );
-                  buttons[
-                    (i + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) %
-                      buttons.length
-                  ]?.focus();
-                }
-              }}
-              className="fixed z-[125] w-52 rounded-2xl glass-surface-focused p-1.5 text-xs shadow-2xl animate-window-in"
-            >
-              <div className="px-2.5 py-1 text-[10px] font-mono text-zinc-400 truncate border-b border-white/8 mb-1">
-                {ctxMenu.entry.name}
-              </div>
-              {ctxMenu.entry.isDir ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      wmStore.setWorkspaceDir(ctxMenu.entry.path);
-                      wmStore.pushToast(
-                        "Active Workspace Set",
-                        ctxMenu.entry.path,
-                        "success",
-                      );
-                      setCtxMenu(null);
-                    }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-white/10 text-amber-200"
-                  >
-                    <Star className="w-3.5 h-3.5" />
-                    Set as Active Workspace
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      wmStore.openTerminalInDir(ctxMenu.entry.path);
-                      setCtxMenu(null);
-                    }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-white/10 text-cyan-200"
-                  >
-                    <Terminal className="w-3.5 h-3.5" />
-                    Open Terminal Here
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      wmStore.openDirInIde(ctxMenu.entry.path);
-                      setCtxMenu(null);
-                    }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-white/10 text-sky-200"
-                  >
-                    <Code2 className="w-3.5 h-3.5" />
-                    Open in Code IDE
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      wmStore.openFileInIde(ctxMenu.entry.path);
-                      setCtxMenu(null);
-                    }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-white/10 text-sky-200"
-                  >
-                    <Code2 className="w-3.5 h-3.5" />
-                    Open in Code IDE
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      wmStore.openFileInMedia(ctxMenu.entry.path);
-                      setCtxMenu(null);
-                    }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-white/10 text-pink-200"
-                  >
-                    <Film className="w-3.5 h-3.5" />
-                    Open in Media Studio
-                  </button>
-                  {/\.ipynb$/i.test(ctxMenu.entry.name) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        wmStore.openFileInNotebook(ctxMenu.entry.path);
-                        setCtxMenu(null);
-                      }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-white/10 text-amber-200"
-                    >
-                      <BookOpen className="w-3.5 h-3.5" />
-                      Open in Notebook
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void handleDownload(ctxMenu.entry);
-                      setCtxMenu(null);
-                    }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-white/10 text-zinc-200"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    Download to PC
-                  </button>
-                </>
-              )}
-              <div className="my-1 border-t border-white/8" />
-              <button
-                type="button"
-                onClick={() => {
-                  const e = ctxMenu.entry;
-                  setCtxMenu(null);
-                  void handleRename(e);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-white/10 text-zinc-200"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                Rename
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setClipboard({ mode: "copy", entry: ctxMenu.entry });
-                  setCtxMenu(null);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-white/10 text-zinc-200"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                Copy
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setClipboard({ mode: "cut", entry: ctxMenu.entry });
-                  setCtxMenu(null);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-white/10 text-zinc-200"
-              >
-                <Scissors className="w-3.5 h-3.5" />
-                Cut / Move
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const e = ctxMenu.entry;
-                  setCtxMenu(null);
-                  void handleDelete(e);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-rose-500/20 text-rose-300"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Delete
-              </button>
-            </div>
-          </>,
-          document.body,
-        )}
+      {ctxMenu && (
+        <ActionMenu
+          label={ctxMenu.entry.name}
+          at={ctxMenu}
+          close={() => setCtxMenu(null)}
+          actions={[
+            ctxMenu.entry.isDir && { icon: Terminal, label: "Ouvrir un terminal ici", run: () => wmStore.openTerminalInDir(ctxMenu.entry.path) },
+            ctxMenu.entry.isDir && { icon: Star, label: "Définir comme projet actif", run: () => wmStore.setWorkspaceDir(ctxMenu.entry.path) },
+            {
+              icon: Code2,
+              label: "Ouvrir dans l’éditeur",
+              run: () => (ctxMenu.entry.isDir ? wmStore.openDirInIde(ctxMenu.entry.path) : wmStore.openFileInIde(ctxMenu.entry.path)),
+            },
+            (IMAGE_RE.test(ctxMenu.entry.name) || MEDIA_STUDIO_RE.test(ctxMenu.entry.name)) && {
+              icon: Film,
+              label: "Ouvrir dans Médias",
+              run: () => wmStore.openFileInMedia(ctxMenu.entry.path),
+            },
+            /\.ipynb$/i.test(ctxMenu.entry.name) && {
+              icon: BookOpen,
+              label: "Ouvrir dans le carnet de calcul",
+              run: () => wmStore.openFileInNotebook(ctxMenu.entry.path),
+            },
+            !ctxMenu.entry.isDir && { icon: Download, label: "Télécharger", run: () => void handleDownload(ctxMenu.entry) },
+            { icon: Pencil, label: "Renommer", run: () => void handleRename(ctxMenu.entry) },
+            { icon: Copy, label: "Copier", run: () => setClipboard({ mode: "copy", entry: ctxMenu.entry }) },
+            { icon: Scissors, label: "Déplacer", run: () => setClipboard({ mode: "cut", entry: ctxMenu.entry }) },
+            { icon: Trash2, label: "Supprimer", danger: true, run: () => void handleDelete(ctxMenu.entry) },
+          ]}
+        />
+      )}
     </div>
   );
 };

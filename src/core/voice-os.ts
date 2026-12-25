@@ -1,3 +1,4 @@
+import { appMeta } from "../components/horizon/app-meta.tsx";
 import { useSyncExternalStore } from "react";
 import { executeOsAction } from "./agent-os-api.ts";
 import { uiSounds } from "./ui-sounds.ts";
@@ -31,36 +32,36 @@ interface SpeechRecognitionLike {
   abort?: () => void;
 }
 
-const APP_KEYWORDS: readonly [RegExp, AppId, string][] = [
-  [/\b(mod|mods|modder|mod studio|variantes?|décorateur)\b/i, "mod-studio", "OS Mod Studio"],
-  [/\b(rune|liquid metal|métal liquide|metal liquide)\b/i, "rune-settings", "Liquid Metal Réglages (Rune)"],
-  [/\b(preuve|preuves|proof|poule|théorème|theoreme)\b/i, "proof-studio", "Studio de preuves"],
-  [/\b(notebook|jupyter|science|python|rust|ocaml)\b/i, "notebook", "Polyglot Notebook"],
-  [/\b(microml|micro ml|compilateur)\b/i, "microml", "microML Explorer"],
-  [/\b(swarm|essaim|multi-agent)\b/i, "agent-swarm", "Agent Swarm"],
-  [/\b(store|boutique|catalogue|templates?)\b/i, "app-store", "App Store"],
-  [/\b(network|réseau|reseau|http|trafic|inspecteur)\b/i, "network-inspector", "Network Inspector"],
-  [/\b(media|vidéo|video|pdf|webcam|recorder)\b/i, "media-studio", "Media Studio"],
-  [/\b(automation|workflow|automatisation)\b/i, "automations", "Automations"],
-  [/\b(studio|agent studio|claude|pi)\b/i, "agent-studio", "Agent Studio"],
-  [/\b(api|osctl|bridge|mcp)\b/i, "agent-api", "Agent OS API"],
-  [/\b(ide|code|editor|éditeur)\b/i, "ide", "Code IDE"],
-  [/\b(terminal|kitty|shell|console)\b/i, "terminal", "Kitty Terminal"],
-  [/\b(files|explorer|fichiers|dossier)\b/i, "explorer", "File Explorer"],
-  [/\b(preview|browser|aperçu|navigateur)\b/i, "preview", "Web Preview"],
-  [/\b(git|github|pages)\b/i, "git", "Git & Pages"],
-  [/\b(screen|écran|wayland|framebuffer)\b/i, "screen", "Graphical Display"],
-  [/\b(3d|gl|virgl|cube)\b/i, "gl-window", "3D GL Viewport"],
-  [/\b(database|sql|sqlite|base)\b/i, "database", "SQL Studio"],
-  [/\b(services|daemon|serveur)\b/i, "services", "Service Runner"],
-  [/\b(notes|markdown)\b/i, "notes", "Notes Studio"],
-  [/\b(whiteboard|sketch|dessin)\b/i, "whiteboard", "Whiteboard"],
-  [/\b(shader|synth|audio|musique)\b/i, "shader-synth", "Shader & Synth"],
-  [/\b(process|processus|htop)\b/i, "processes", "Process Manager"],
-  [/\b(monitor|moniteur|system|système|cpu)\b/i, "monitor", "System Monitor"],
-  [/\b(toolchain|install|installeur)\b/i, "toolchain", "Toolchain Installer"],
-  [/\b(settings|paramètres|réglages|config)\b/i, "settings", "Settings"],
-  [/\b(utils|outils|json|jwt)\b/i, "dev-utils", "Dev Utilities"],
+const APP_KEYWORDS: readonly [RegExp, AppId][] = [
+  [/\b(mod|mods|modder|mod studio|variantes?|décorateur)\b/i, "mod-studio"],
+  [/\b(rune|liquid metal|métal liquide|metal liquide)\b/i, "rune-settings"],
+  [/\b(preuve|preuves|proof|poule|théorème|theoreme)\b/i, "proof-studio"],
+  [/\b(notebook|jupyter|science|python|rust|ocaml)\b/i, "notebook"],
+  [/\b(microml|micro ml|compilateur)\b/i, "microml"],
+  [/\b(swarm|essaim|multi-agent)\b/i, "agent-swarm"],
+  [/\b(store|boutique|catalogue|templates?)\b/i, "app-store"],
+  [/\b(network|réseau|reseau|http|trafic|inspecteur)\b/i, "network-inspector"],
+  [/\b(media|vidéo|video|pdf|webcam|recorder)\b/i, "media-studio"],
+  [/\b(automation|workflow|automatisation)\b/i, "automations"],
+  [/\b(studio|agent studio|claude|pi)\b/i, "agent-studio"],
+  [/\b(api|osctl|bridge|mcp)\b/i, "agent-api"],
+  [/\b(ide|code|editor|éditeur)\b/i, "ide"],
+  [/\b(terminal|kitty|shell|console)\b/i, "terminal"],
+  [/\b(files|explorer|fichiers|dossier)\b/i, "explorer"],
+  [/\b(preview|browser|aperçu|navigateur)\b/i, "preview"],
+  [/\b(git|github|pages)\b/i, "git"],
+  [/\b(screen|écran|wayland|framebuffer)\b/i, "screen"],
+  [/\b(3d|gl|virgl|cube)\b/i, "gl-window"],
+  [/\b(database|sql|sqlite|base)\b/i, "database"],
+  [/\b(services|daemon|serveur)\b/i, "services"],
+  [/\b(notes|markdown)\b/i, "notes"],
+  [/\b(whiteboard|sketch|dessin)\b/i, "whiteboard"],
+  [/\b(shader|synth|audio|musique)\b/i, "shader-synth"],
+  [/\b(process|processus|htop)\b/i, "processes"],
+  [/\b(monitor|moniteur|system|système|cpu)\b/i, "monitor"],
+  [/\b(toolchain|install|installeur)\b/i, "toolchain"],
+  [/\b(settings|paramètres|réglages|config)\b/i, "settings"],
+  [/\b(utils|outils|json|jwt)\b/i, "dev-utils"],
 ];
 
 const THEME_KEYWORDS: readonly [RegExp, string, string, string][] = [
@@ -294,6 +295,13 @@ class VoiceOsEngine {
     this.setState({ listening: false });
   }
 
+  private async toForge(idea: string): Promise<string> {
+    const { forgeStore } = await import("./forge/forge-store.ts");
+    forgeStore.propose(idea, false);
+    wmStore.openApp("forge");
+    return "Votre idée est dans Forge";
+  }
+
   public async executeNaturalCommand(raw: string): Promise<string> {
     const text = raw.trim();
     if (!text) return "";
@@ -301,12 +309,15 @@ class VoiceOsEngine {
 
     let reply = "";
 
+    // 0. "Crée un jeu de memory": an idea, whatever app names it contains.
+    if (/^(crée|cree|créer|fais|fabrique|construis|imagine|build|create|make)[\s-]/i.test(text) && text.split(/\s+/).length > 2) reply = await this.toForge(text);
+
     // 1. Theme switching
-    if (/\b(thème|theme|shader|ambiance|couleurs?|style)\b/i.test(text)) {
+    if (!reply && /\b(thème|theme|shader|ambiance|couleurs?|style)\b/i.test(text)) {
       for (const [re, osTheme, wallpaperShader, label] of THEME_KEYWORDS) {
         if (re.test(text)) {
           await executeOsAction("theme.set", { osTheme, wallpaperShader }, { source: "ui" });
-          reply = `Theme switched to ${label}`;
+          reply = `Thème ${label}`;
           break;
         }
       }
@@ -316,7 +327,7 @@ class VoiceOsEngine {
     if (!reply && /\b(bureau 3d|desktop 3d|mode 3d|spatial 3d|three\.?js)\b/i.test(text)) {
       const disable = /\b(off|désactive|desactive|stop|2d|quitte)\b/i.test(text);
       await executeOsAction("mod.desktop3d.set", { enabled: !disable }, { source: "ui" });
-      reply = disable ? "Switched back to 2D Desktop" : "Activated AAA 3D WebGPU Desktop";
+      reply = disable ? "Bureau à plat" : "Bureau en 3D";
     }
 
     // 2. Virtual Desktop Switch (workspace 1..4)
@@ -324,7 +335,7 @@ class VoiceOsEngine {
       const m = /\b(bureau|desktop|workspace|espace)\s*([1-4])\b/i.exec(text)!;
       const ws = Number(m[2]) as WorkspaceId;
       await executeOsAction("wm.workspace.switch", { workspace: ws }, { source: "ui" });
-      reply = `Switched to Desktop ${ws}`;
+      reply = `Espace ${ws}`;
     }
 
     // 3. Preview Port
@@ -332,7 +343,7 @@ class VoiceOsEngine {
       const m = /(\d{2,5})/.exec(text)!;
       const port = Number(m[1]);
       await executeOsAction("preview.open", { port, path: "/" }, { source: "ui" });
-      reply = `Opened live preview on port ${port}`;
+      reply = `Aperçu du port ${port}`;
     }
 
     // 4. Smart Tiling
@@ -345,45 +356,39 @@ class VoiceOsEngine {
         ? "focus-studio-terminal"
         : "focus-ide-preview";
       await executeOsAction("wm.tile", { layout }, { source: "ui" });
-      reply = `Applied window layout: ${layout}`;
+      reply = "Fenêtres rangées";
     }
 
     // 5. Lock Screen
     if (!reply && /\b(lock|verrouille|verrouiller)\b/i.test(text)) {
       await executeOsAction("system.lock", { locked: true }, { source: "ui" });
-      reply = "Screen locked";
+      reply = "Écran verrouillé";
     }
 
     // 6. Clipboard History
     if (!reply && /\b(clipboard|presse-?papiers)\b/i.test(text)) {
       wmStore.setClipboardOpen(true);
-      reply = "Opened Clipboard History";
+      reply = "Textes copiés";
     }
 
     // 7. Open App
     if (!reply) {
-      for (const [re, appId, label] of APP_KEYWORDS) {
+      for (const [re, appId] of APP_KEYWORDS) {
         if (re.test(text)) {
           await executeOsAction("wm.open", { appId }, { source: "ui" });
-          reply = `Opened ${label}`;
+          reply = `${appMeta(appId).name} : ouvert`;
           break;
         }
       }
     }
 
-    // 8. Fallback: open Agent Studio
+    // 8. Anything else is an idea: Forge shows it, the person sends it.
     if (!reply) {
-      await executeOsAction("wm.open", { appId: "agent-studio" }, { source: "ui" });
-      await executeOsAction(
-        "system.notify",
-        { title: "Voice Command Ready", message: text, level: "info" },
-        { source: "ui" }
-      );
-      reply = `Opened Agent Studio for: "${text}"`;
+      reply = await this.toForge(text);
     }
 
     this.setState({ lastResponse: reply });
-    wmStore.pushToast("Voice OS", reply, "success");
+    wmStore.pushToast(reply, "", "success");
     return reply;
   }
 }

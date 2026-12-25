@@ -1,8 +1,10 @@
 /** Isolated real-browser checks against the Vite app. No production test hooks. */
 import fs from "node:fs";
-const base = process.env.FULLSCREEN_BASE_URL || "http://127.0.0.1:3081";
+const base = process.env.FULLSCREEN_BASE_URL || "http://localhost:3080";
 const port = Number(process.env.FULLSCREEN_CDP_PORT || 9334);
 const out = ".cache/fullscreen-qa";
+// A kept profile could serve an old build from its service worker.
+fs.rmSync(`${out}/profile`, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 const chrome = Bun.spawn([
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -55,12 +57,15 @@ try {
   await send("Emulation.setDeviceMetricsOverride", { width: 1512, height: 982, deviceScaleFactor: 1, mobile: false });
   await send("Page.navigate", { url: base + "/?app=notes" });
   for (let i = 0; i < 150; i++) {
-    if (await evaluate("!!document.querySelector('[data-horizon-window]')")) break;
+    // The boot screen covers the windows until Linux runs.
+    if (await evaluate("!!document.querySelector('[data-horizon-window]') && !document.querySelector('[data-boot-overlay]')")) break;
     await delay(200);
   }
   await evaluate(`(async () => {
-    const {wmStore:wm}=await import('/src/wm/wm-store.ts');
-    const {modStore:mods}=await import('/src/core/mod-store.ts');
+    // After a hot update the page may run another instance than the plain path gives.
+    const moduleUrl=path=>performance.getEntriesByType('resource').map(r=>r.name).find(n=>new URL(n).pathname===path&&n.includes('?t='))??path;
+    const {wmStore:wm}=await import(moduleUrl('/src/wm/wm-store.ts'));
+    const {modStore:mods}=await import(moduleUrl('/src/core/mod-store.ts'));
     const id=wm.openApp('notes'), other=wm.openApp('explorer');
     wm.setHorizonLayout('split'); wm.focusWindow(id);
     window.fullscreenTest={wm,mods,id,other};
@@ -96,7 +101,10 @@ try {
   })()`));
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
   await delay(650);
-  await assertFull("Fullscreen follows phone viewport resizing");
+  check("On a phone the window fills the screen down to the navigation bar", await evaluate(`(() => {
+    const t=window.fullscreenTest, n=document.querySelector('[data-horizon-window="'+t.id+'"]'), r=n.getBoundingClientRect(), nav=document.querySelector('nav[aria-label="Navigation"]').getBoundingClientRect();
+    return Math.abs(r.x)<.1&&Math.abs(r.y)<.1&&Math.abs(r.width-innerWidth)<.1&&Math.abs(r.bottom-nav.top)<1.1&&n===t.node&&n.querySelector('.horizon-windowbody')===t.body;
+  })()`));
   await send("Emulation.setDeviceMetricsOverride", { width: 1512, height: 982, deviceScaleFactor: 1, mobile: false });
   await delay(650);
   await evaluate("fullscreenTest.node.querySelector('[aria-label=\"Restaurer la fenêtre\"]').click(); fullscreenTest.wm.toggleHorizonDrawer(fullscreenTest.id)");
@@ -131,6 +139,7 @@ try {
   })()`);
   await delay(650);
   const legacyFull = () => evaluate(`(() => {const n=document.querySelector('[data-window-surface="true"][data-maximized="true"]'),r=n?.getBoundingClientRect();return !fullscreenTest.wm.getSnapshot().horizonEnabled&&!!r&&Math.abs(r.x)<.1&&Math.abs(r.y)<.1&&Math.abs(r.width-innerWidth)<.1&&Math.abs(r.height-visualViewport.height)<.1&&n.contains(document.elementFromPoint(20,20));})()`);
+  for (let i = 0; i < 25 && !(await legacyFull()); i++) await delay(200);
   check("Classic shell fullscreen fills viewport", await legacyFull());
   await evaluate("fullscreenTest.mods.setDesktop3d({enabled:true})");
   await delay(3000);

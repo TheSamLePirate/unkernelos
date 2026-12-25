@@ -225,6 +225,7 @@ export class WebGpuBackdrop {
   private uniformBuf: GPUBuffer | null = null;
   private stockBindGroup: GPUBindGroup | null = null;
   private customBindGroup: GPUBindGroup | null = null;
+  private whenCompiled: ((result: { ok: boolean; error?: string }) => void) | null = null;
   private pendingCustomWgsl: string | null = null;
   private startTime = performance.now();
   private lastDrawTime = 0;
@@ -266,7 +267,10 @@ export class WebGpuBackdrop {
       return { ok: true };
     }
     if (!this.device || !this.uniformBuf) {
-      return { ok: true }; // Will compile automatically as soon as init() finishes
+      // init() compiles it, and gives the answer then.
+      return new Promise((resolve) => {
+        this.whenCompiled = resolve;
+      });
     }
     try {
       const fullCode = wrapCustomWgsl(wgslCode);
@@ -360,7 +364,9 @@ export class WebGpuBackdrop {
       this.stockBindGroup = bindGroup;
 
       if (this.pendingCustomWgsl) {
-        await this.setCustomWgsl(this.pendingCustomWgsl);
+        const result = await this.setCustomWgsl(this.pendingCustomWgsl);
+        this.whenCompiled?.(result);
+        this.whenCompiled = null;
       }
 
       document.addEventListener("visibilitychange", this.onVisibilityChange);

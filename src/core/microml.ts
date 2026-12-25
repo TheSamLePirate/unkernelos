@@ -31,58 +31,58 @@ export const MICROML_PASSES: readonly PassDef[] = [
   {
     id: "parsing",
     flag: "parsing",
-    title: "Parsing",
-    short: "Parse",
+    title: "Lecture",
+    short: "Lecture",
     kind: "ml",
-    description: "Menhir parser output: the raw AST, every name still a string.",
+    description: "Le texte devient un arbre. Les noms sont encore de simples mots.",
   },
   {
     id: "bindings",
     flag: "bindings",
-    title: "Bindings",
-    short: "Bind",
+    title: "Portée des noms",
+    short: "Noms",
     kind: "ml",
-    description: "Scope resolution: each identifier becomes a unique variable vN. Unbound names fail here.",
+    description: "Chaque nom devient une variable unique (v1, v2…). Un nom inconnu s’arrête ici.",
   },
   {
     id: "typer",
     flag: "typer",
-    title: "Type inference",
+    title: "Types",
     short: "Types",
     kind: "ml",
-    description: "Polymorphic type inference (let-generalization), compared live against real OCaml (ocamlc -i).",
+    description: "Les types sont devinés, puis comparés à ceux du vrai OCaml.",
   },
   {
     id: "fields",
     flag: "fields",
-    title: "Fields",
-    short: "Fields",
+    title: "Champs",
+    short: "Champs",
     kind: "ml",
-    description: "Constructors and record fields are numbered (f0, f1, …) for the runtime.",
+    description: "Constructeurs et champs reçoivent un numéro (f0, f1…).",
   },
   {
     id: "lazy",
     flag: "lazy",
-    title: "Lazy operators",
-    short: "Lazy",
+    title: "Opérateurs paresseux",
+    short: "Paresse",
     kind: "ml",
-    description: "&& and || are rewritten into short-circuit conditionals.",
+    description: "&& et || deviennent des conditions : la suite n’est calculée que si besoin.",
   },
   {
     id: "backend",
     flag: "backend",
-    title: "Backend IR",
-    short: "IR",
+    title: "Forme intermédiaire",
+    short: "Interne",
     kind: "ir",
-    description: "Lowered to a flat let-IR with explicit closures (clot-make / clot-call) and constructors.",
+    description: "Une suite plate de définitions, où les fermetures sont explicites (clot-make, clot-call).",
   },
   {
     id: "inline",
     flag: "inline backend",
-    title: "Inline",
-    short: "Inline",
+    title: "Simplification",
+    short: "Simplifié",
     kind: "ir",
-    description: "Backend inlining: trivial variable aliases are propagated away.",
+    description: "Les variables qui ne font qu’en recopier une autre disparaissent.",
   },
 ];
 
@@ -102,8 +102,8 @@ const PRINT_INT = 'external print_int : int -> unit = "prim_print_int_clot"';
 export const MICROML_EXAMPLES: readonly MicromlExample[] = [
   {
     id: "closures",
-    title: "Closures & currying",
-    blurb: "Partial application, composition and higher-order functions",
+    title: "Fermetures et application partielle",
+    blurb: "Des fonctions qui en reçoivent ou en rendent d’autres",
     source: `${PRINT_INT}
 
 let compose f g = fun x -> f (g x)
@@ -119,8 +119,8 @@ let out =
   },
   {
     id: "peano",
-    title: "Peano arithmetic",
-    blurb: "Sum types and recursion: 6 × 7 with unary naturals",
+    title: "Arithmétique de Peano",
+    blurb: "Types somme et récursion : 6 × 7 en comptant un par un",
     source: `${PRINT_INT}
 
 type nat = Zero | Succ of nat
@@ -147,8 +147,8 @@ let out = print_int (to_int (mul (of_int 6) (of_int 7)))
   },
   {
     id: "lists",
-    title: "Polymorphic lists",
-    blurb: "map / fold / filter over a user-defined 'a mylist",
+    title: "Listes polymorphes",
+    blurb: "map, fold et filter sur une liste faite maison",
     source: `${PRINT_INT}
 
 type 'a mylist = Nil | Cons of 'a * 'a mylist
@@ -179,7 +179,7 @@ let out =
   {
     id: "fib",
     title: "Fibonacci",
-    blurb: "Naive double recursion vs tuples — interpreter vs native timing",
+    blurb: "Récursion naïve ou avec des couples : comparez les temps",
     source: `${PRINT_INT}
 
 let rec fib n = if n < 2 then n else fib (n - 1) + fib (n - 2)
@@ -198,8 +198,8 @@ let out =
   },
   {
     id: "lazy",
-    title: "Lazy && / ||",
-    blurb: "Watch the Lazy pass turn boolean operators into conditionals",
+    title: "&& et || paresseux",
+    blurb: "L’étape Paresse les change en conditions",
     source: `${PRINT_INT}
 
 let print_and_return = fun i -> fun r ->
@@ -211,8 +211,8 @@ let b = (print_and_return 3 false) && (print_and_return 4 false)
   },
   {
     id: "tour",
-    title: "Feature tour (upstream)",
-    blurb: "coucou747's own end-to-end test: lists, options, closures, polymorphism",
+    title: "Tour d’horizon",
+    blurb: "Le test complet de l’auteur : listes, options, fermetures, polymorphisme",
     source: `${PRINT_INT}
 
 type 'a mylist =
@@ -269,8 +269,8 @@ let test_nested_match =
   },
   {
     id: "type-error",
-    title: "Type error: λ is monomorphic",
-    blurb: "A lambda-bound f can't be used at int and bool (let-polymorphism only)",
+    title: "Une erreur de type",
+    blurb: "Un argument f ne peut pas servir à la fois sur int et sur bool",
     source: `let ok =
   let bad = fun f -> (f 0, f true) in
   bad

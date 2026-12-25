@@ -59,10 +59,10 @@ export interface T3CodeState {
 const STORAGE_KEY = "unkernelos:t3code-cfg:v1";
 
 const DEFAULT_PROVIDERS: readonly T3ProviderStatus[] = [
-  { id: "claude", name: "Claude Code", installed: false, version: null, limitPct: 0, statusLabel: "Checking…" },
-  { id: "pi", name: "Pi Coding Agent", installed: false, version: null, limitPct: 0, statusLabel: "Checking…" },
-  { id: "codex", name: "OpenAI Codex", installed: false, version: null, limitPct: 0, statusLabel: "Prêt à installer" },
-  { id: "antigravity", name: "Google Antigravity", installed: false, version: null, limitPct: 0, statusLabel: "Prêt à installer" },
+  { id: "claude", name: "Claude Code", installed: false, version: null, limitPct: 0, statusLabel: "Vérification…" },
+  { id: "pi", name: "Pi Coding Agent", installed: false, version: null, limitPct: 0, statusLabel: "Vérification…" },
+  { id: "codex", name: "OpenAI Codex", installed: false, version: null, limitPct: 0, statusLabel: "Vérification…" },
+  { id: "antigravity", name: "Google Antigravity", installed: false, version: null, limitPct: 0, statusLabel: "Vérification…" },
 ];
 
 const EMPTY_METRICS: T3MetricsSnapshot = {
@@ -110,6 +110,8 @@ def cmd_ver(bin_name, flag="--version"):
     p = shutil.which(bin_name)
     if not p:
         return (False, None)
+    if os.environ.get("QUICK"):
+        return (True, None)
     try:
         out = subprocess.check_output([p, flag], stderr=subprocess.STDOUT, timeout=2).decode("utf-8", "ignore").strip().splitlines()
         return (True, out[0][:48] if out else "installed")
@@ -179,7 +181,7 @@ for dbp in db_paths[:4]:
                         if len(recent) < 12:
                             recent.append({
                                 "id": str(rec.get("id", ""))[:18],
-                                "title": str(rec.get("title") or rec.get("name") or "Thread")[:44],
+                                "title": str(rec.get("title") or rec.get("name") or "Conversation")[:80],
                                 "status": st,
                                 "provider": str(rec.get("provider") or rec.get("driver_kind") or "claude"),
                                 "updatedAt": str(rec.get("updated_at") or rec.get("updatedat") or ""),
@@ -237,10 +239,10 @@ print(json.dumps({
     "recentThreads": recent,
     "logTail": log_tail,
     "providers": [
-        {"id": "claude", "name": "Claude Code", "installed": cl_ok, "version": cl_ver, "limitPct": min(100, round((tok_in + tok_out) / 2000)), "statusLabel": "Connecté" if cl_ok else "Absent"},
-        {"id": "pi", "name": "Pi Coding Agent", "installed": pi_ok, "version": pi_ver, "limitPct": min(100, round((tok_in + tok_out) / 4000)), "statusLabel": "Connecté" if pi_ok else "Absent"},
-        {"id": "codex", "name": "OpenAI Codex", "installed": cx_ok, "version": cx_ver, "limitPct": 0, "statusLabel": "Connecté" if cx_ok else "Bientôt intégré"},
-        {"id": "antigravity", "name": "Google Antigravity", "installed": ag_ok, "version": ag_ver, "limitPct": 0, "statusLabel": "Connecté" if ag_ok else "Bientôt intégré"},
+        {"id": "claude", "name": "Claude Code", "installed": cl_ok, "version": cl_ver, "limitPct": min(100, round((tok_in + tok_out) / 2000)), "statusLabel": "Installé" if cl_ok else "Absent"},
+        {"id": "pi", "name": "Pi Coding Agent", "installed": pi_ok, "version": pi_ver, "limitPct": min(100, round((tok_in + tok_out) / 4000)), "statusLabel": "Installé" if pi_ok else "Absent"},
+        {"id": "codex", "name": "OpenAI Codex", "installed": cx_ok, "version": cx_ver, "limitPct": 0, "statusLabel": "Installé" if cx_ok else "Absent"},
+        {"id": "antigravity", "name": "Google Antigravity", "installed": ag_ok, "version": ag_ver, "limitPct": 0, "statusLabel": "Installé" if ag_ok else "Absent"},
     ],
 }))
 `.trim();
@@ -310,10 +312,18 @@ class T3CodeStore {
 
   public startPolling(): void {
     if (this.pollTimer || typeof window === "undefined") return;
-    void this.refreshProbe();
     this.pollTimer = window.setInterval(() => {
-      if (!document.hidden) void this.refreshProbe();
+      if (!document.hidden && this.inUse()) void this.refreshProbe(this.state.metrics.lastProbeAt > 0);
     }, 5000);
+  }
+
+  /** The probe costs a Python start: it runs only while T3 Code does, or while its window is open. */
+  private inUse(): boolean {
+    if (this.state.status === "installing" || this.state.status === "starting") return true;
+    if (wmStore.getSnapshot().windows.some((w) => w.appId === "t3-code" && !w.minimized)) return true;
+    if (this.state.mode === "remote") return false;
+    const vm = appRuntime.runSync(Effect.flatMap(VmService, (v) => v.stateRef.get).pipe(Effect.catchAll(() => Effect.succeed(null))));
+    return this.state.pid !== null || !!vm?.detectedPorts.some((p) => p.port === this.state.port);
   }
 
   public stopPolling(): void {
@@ -386,7 +396,8 @@ class T3CodeStore {
     }
   }
 
-  public async refreshProbe(): Promise<void> {
+  /** `quick` keeps the versions already read: asking each agent for its own starts them all. */
+  public async refreshProbe(quick = false): Promise<void> {
     if (this.probing) return;
     const vmSnap = appRuntime.runSync(
       Effect.flatMap(VmService, (v) => v.stateRef.get).pipe(Effect.catchAll(() => Effect.succeed(null)))
@@ -399,7 +410,7 @@ class T3CodeStore {
       const res = await appRuntime.runPromise(
         Effect.either(
           Effect.flatMap(VmService, (v) =>
-            v.execShell(`printf '%s' '${b64}' | base64 -d | python3`)
+            v.execShell(`printf '%s' '${b64}' | base64 -d | ${quick ? "QUICK=1 " : ""}python3`)
           )
         )
       );
@@ -440,8 +451,8 @@ class T3CodeStore {
 
       if (parsed.threadsWaiting > this.prevWaiting) {
         wmStore.pushToast(
-          "T3 Code — Action Requise",
-          `${parsed.threadsWaiting} thread(s) en attente de validation ou réponse.`,
+          "T3 Code attend une réponse",
+          parsed.threadsWaiting > 1 ? `${parsed.threadsWaiting} conversations attendent votre accord.` : "Une conversation attend votre accord.",
           "warn"
         );
       }
@@ -460,7 +471,7 @@ class T3CodeStore {
 
       this.setState({
         binaryInstalled: parsed.t3Installed,
-        version: parsed.t3Version,
+        version: parsed.t3Version ?? (parsed.t3Installed ? this.state.version : null),
         pid: parsed.pid,
         status: nextStatus,
         embedUrl: this.state.mode === "remote" ? this.state.remoteUrl : parsed.pid ? embedUrl : null,
@@ -477,7 +488,7 @@ class T3CodeStore {
           costTodayUsd: parsed.costTodayUsd,
           costSessionUsd: parsed.costSessionUsd,
           recentThreads: parsed.recentThreads,
-          providers: parsed.providers,
+          providers: parsed.providers.map((p) => ({ ...p, version: p.version ?? (p.installed ? (this.state.metrics.providers.find((o) => o.id === p.id)?.version ?? null) : null) })),
           lastProbeAt: Date.now(),
         },
       });
@@ -491,7 +502,7 @@ class T3CodeStore {
 
   public async installInVm(): Promise<{ ok: boolean; error?: string }> {
     this.setState({ status: "installing", error: null });
-    wmStore.pushToast("Installation T3 Code", "Téléchargement du binaire linux-arm64 officiel…", "info");
+    wmStore.pushToast("Installation de T3 Code", "Le téléchargement peut prendre quelques minutes.", "info");
     try {
       const b64 = toB64(installT3CodeScript);
       const res = await appRuntime.runPromise(
@@ -503,16 +514,16 @@ class T3CodeStore {
       );
       if (res._tag === "Left") throw new Error(String(res.left));
       if (res.right.exitCode !== 0) {
-        throw new Error(res.right.stdout.slice(-300) || res.right.stderr.slice(-300) || "Install failed");
+        throw new Error(res.right.stdout.slice(-300) || res.right.stderr.slice(-300) || "L’installation a échoué.");
       }
       this.setState({ status: "stopped", binaryInstalled: true, logs: res.right.stdout });
       await this.refreshProbe();
-      wmStore.pushToast("T3 Code Installé", "Harnais multi-agents prêt à démarrer !", "success");
+      wmStore.pushToast("T3 Code installé", "Il est prêt à démarrer.", "success");
       return { ok: true };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.setState({ status: "error", error: msg });
-      wmStore.pushToast("Échec Installation T3 Code", msg.slice(0, 140), "error");
+      wmStore.pushToast("T3 Code non installé", msg.slice(0, 140), "error");
       return { ok: false, error: msg };
     }
   }
@@ -566,12 +577,14 @@ class T3CodeStore {
         error: null,
       });
       await this.refreshProbe();
-      wmStore.pushToast("T3 Code En Ligne", `Harnais démarré sur :${port} (${workDir})`, "success");
+      // The probe saw no such process: it stopped at once, and its log says why.
+      if (this.getSnapshot().status === "stopped") throw new Error(this.state.logs.trim().slice(-600) || "Le serveur s’est arrêté aussitôt.");
+      wmStore.pushToast("T3 Code est prêt", workDir, "success");
       return { ok: true, url };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.setState({ status: "error", error: msg });
-      wmStore.pushToast("Erreur Démarrage T3 Code", msg.slice(0, 140), "error");
+      wmStore.pushToast("T3 Code n’a pas démarré", msg.slice(0, 140), "error");
       return { ok: false, error: msg };
     }
   }
@@ -586,7 +599,7 @@ class T3CodeStore {
     );
     this.setState({ status: "stopped", pid: null, embedUrl: null });
     this.pushReactiveSignals();
-    wmStore.pushToast("T3 Code Arrêté", "Daemon Linux stoppé proprement.", "info");
+    wmStore.pushToast("T3 Code arrêté", "Vos conversations sont gardées.", "info");
   }
 
   public async addProject(dir: string): Promise<{ ok: boolean; output?: string }> {
@@ -599,9 +612,10 @@ class T3CodeStore {
       )
     );
     if (res._tag === "Right") {
-      wmStore.pushToast("Projet T3 Code Ajouté", dir, "success");
+      wmStore.pushToast("Projet ajouté à T3 Code", dir, "success");
       return { ok: true, output: res.right.stdout };
     }
+    wmStore.pushToast("Projet non ajouté", String(res.left).slice(0, 140), "error");
     return { ok: false, output: String(res.left) };
   }
 }

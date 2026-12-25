@@ -1,23 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0b0d17"/>
-      <stop offset="50%" stop-color="#1e1b4b"/>
-      <stop offset="100%" stop-color="#0a1628"/>
+    <linearGradient id="s" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#12303b"/>
+      <stop offset="1" stop-color="#3b6f74"/>
     </linearGradient>
-    <linearGradient id="aurora" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#8b5cf6"/>
-      <stop offset="50%" stop-color="#ec4899"/>
-      <stop offset="100%" stop-color="#22d3ee"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="50%" cy="30%" r="60%">
-      <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0.45"/>
-      <stop offset="100%" stop-color="#0b0d17" stop-opacity="0"/>
-    </radialGradient>
   </defs>
-  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
-  <rect width="512" height="512" rx="116" fill="url(#glow)"/>
-  <rect x="20" y="20" width="472" height="472" rx="100" fill="none" stroke="url(#aurora)" stroke-opacity="0.55" stroke-width="8"/>
-  <path d="M164 148 v148 c0 56 38 94 92 94 s92 -38 92 -94 V148" fill="none" stroke="url(#aurora)" stroke-width="46" stroke-linecap="round"/>
-  <circle cx="352" cy="148" r="14" fill="#22d3ee"/>
+  <rect width="512" height="512" fill="url(#s)"/>
+  <circle cx="256" cy="232" r="92" fill="#e2cda1"/>
+  <path d="M0 318c70-56 132-52 196-10 62 40 104 44 160 8 58-37 104-34 156 2v194H0z" fill="#1d4650"/>
+  <path d="M0 396c92-46 170-34 248 0 92 40 176 28 264-24v140H0z" fill="#0c1f27"/>
 </svg>

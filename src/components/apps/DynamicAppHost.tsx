@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { Code2, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { AppWindow, Code2, RefreshCw, Trash2 } from "lucide-react";
 import React, {
   useCallback,
   useContext,
@@ -14,6 +14,8 @@ import {
 } from "../../core/dynamic-apps-store.ts";
 import { appRuntime, GuestFsService } from "../../core/runtime.ts";
 import { wmStore } from "../../wm/wm-store.ts";
+import { askConfirm } from "../horizon/ask.ts";
+import { Empty, IconButton } from "./shared/tool.tsx";
 
 import { sdkPrelude } from "../../core/app-sdk.ts";
 import {
@@ -99,14 +101,14 @@ export const DynamicAppHost: React.FC<{ dynamicAppId: string }> = ({
         setSrcDoc(injectBridge(res.right, token.current));
         setReloadKey((k) => k + 1);
       } else {
-        setError(`Could not load ${app.guestPath}: ${res.left.message}`);
+        setError(res.left.message);
       }
       return;
     }
     setSrcDoc(
       injectBridge(
         app.html ||
-          "<html><body style='color:white;background:#0a0c13'>Empty App</body></html>",
+          "<html><body style='font:15px system-ui'>Cette mini-app est vide.</body></html>",
         token.current,
       ),
     );
@@ -273,61 +275,31 @@ export const DynamicAppHost: React.FC<{ dynamicAppId: string }> = ({
 
   if (!app) {
     return (
-      <div className="flex items-center justify-center w-full h-full bg-[#090b12] text-xs text-zinc-400">
-        Custom app <code>{dynamicAppId}</code> is no longer installed.
+      <div className="tl hz-app">
+        <Empty icon={AppWindow} title="Mini-app introuvable">Elle a été supprimée de cette machine.</Empty>
       </div>
     );
   }
 
+  const uninstall = async () => {
+    if (!(await askConfirm({ title: `Supprimer « ${app.title} » ?`, text: app.guestPath ? "Le fichier d’origine reste en place." : undefined, action: "Supprimer", danger: true }))) return;
+    dynamicAppsStore.uninstall(app.id);
+    if (win) wmStore.closeWindow(win.id);
+  };
+
   return (
-    <div className="flex flex-col w-full h-full bg-[#090b12]">
-      <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-black/50 border-b border-white/10 text-xs shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <span>{app.emoji}</span>
-          <span className="font-medium text-white truncate">{app.title}</span>
-          <span className="px-1.5 py-0.2 rounded-full bg-violet-500/20 border border-violet-400/30 text-[9px] font-mono text-violet-200">
-            AGENT APP
-          </span>
-        </div>
-        <div className="flex items-center gap-1 shrink-0">
-          {app.guestPath && (
-            <button
-              type="button"
-              onClick={() => wmStore.openFileInIde(app.guestPath!)}
-              className="flex items-center gap-1 px-2 py-0.5 rounded bg-white/8 hover:bg-white/14 text-[11px] text-sky-300"
-            >
-              <Code2 className="w-3 h-3" />
-              Edit
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => void loadContent()}
-            className="p-1 rounded bg-white/8 hover:bg-white/14 text-zinc-300"
-            title="Reload App"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (!window.confirm(`Uninstall ${app.title}?`)) return;
-              dynamicAppsStore.uninstall(app.id);
-              wmStore.pushToast("App Uninstalled", app.title, "info");
-            }}
-            className="p-1 rounded bg-rose-500/15 hover:bg-rose-500/30 text-rose-300"
-            title="Uninstall Custom App"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
+    <div className="tl hz-app">
+      <div className="tl-bar !min-h-10 !py-0.5">
+        <span className="tl-grow tl-cut tl-muted px-1" title={app.guestPath ?? app.description}>{app.description}</span>
+        {app.guestPath && <IconButton label="Modifier le code" icon={Code2} onClick={() => wmStore.openFileInIde(app.guestPath!)} />}
+        <IconButton label="Recharger" icon={RefreshCw} onClick={() => void loadContent()} />
+        <IconButton label="Supprimer cette mini-app" icon={Trash2} onClick={() => void uninstall()} />
       </div>
 
       {error ? (
-        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-2">
-          <Sparkles className="w-7 h-7 text-rose-400" />
-          <p className="text-xs text-rose-300">{error}</p>
-        </div>
+        <Empty icon={AppWindow} title="La page ne s’ouvre pas" actions={<button type="button" className="hz-btn" onClick={() => void loadContent()}>Réessayer</button>}>
+          Le fichier <code>{app.guestPath}</code> ne peut pas être lu. {error}
+        </Empty>
       ) : (
         <iframe
           ref={iframeRef}
@@ -343,7 +315,7 @@ export const DynamicAppHost: React.FC<{ dynamicAppId: string }> = ({
           sandbox="allow-scripts allow-forms allow-modals"
           allow="autoplay"
           title={app.title}
-          className="flex-1 w-full h-full border-0 bg-[#090b12]"
+          className="min-h-0 w-full flex-1 border-0 bg-white"
         />
       )}
     </div>

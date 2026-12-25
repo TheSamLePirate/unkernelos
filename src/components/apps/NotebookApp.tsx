@@ -1,34 +1,15 @@
 import { Effect } from "effect";
-import {
-  ArrowDown,
-  ArrowUp,
-  BookOpen,
-  Check,
-  Code2,
-  Copy,
-  Download,
-  Eraser,
-  FolderOpen,
-  Image as ImageIcon,
-  Layers,
-  Sigma,
-  Loader2,
-  Play,
-  PlayCircle,
-  Plus,
-  Save,
-  Sparkles,
-  Table2,
-  Trash2,
-  Upload,
-} from "lucide-react";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, Copy, Download, Ellipsis, Eraser, Layers, Loader2, Package, Pencil, Play, Plus, Save, Sigma, Trash2, Upload } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
 import { executeOsAction } from "../../core/agent-os-api.ts";
 import { runMicroml } from "../../core/microml-runner.ts";
 import { prettyFormula } from "../../core/poule.ts";
 import { runPoule } from "../../core/poule-runner.ts";
 import { appRuntime, GuestFsService, VmService } from "../../core/runtime.ts";
 import { useWm, wmStore } from "../../wm/wm-store.ts";
+import { ActionMenu, below } from "../horizon/ActionMenu.tsx";
+import { askConfirm, askText } from "../horizon/ask.ts";
+import { errorText, homePath, IconButton } from "./shared/tool.tsx";
 
 export type CellLang =
   | "python"
@@ -64,88 +45,33 @@ interface NotebookCell {
 interface StarterNotebook {
   readonly id: string;
   readonly title: string;
-  readonly badge: string;
   readonly description: string;
   readonly cells: readonly { lang: CellLang; source: string }[];
 }
 
-const LANG_META: Record<
-  CellLang,
-  { label: string; short: string; badge: string; dot: string }
-> = {
-  python: {
-    label: "Python 3 (Science)",
-    short: "PY",
-    badge: "bg-emerald-500/20 text-emerald-300 border-emerald-400/35",
-    dot: "bg-emerald-400",
-  },
-  rust: {
-    label: "Rust (rustc)",
-    short: "RS",
-    badge: "bg-orange-500/20 text-orange-300 border-orange-400/35",
-    dot: "bg-orange-400",
-  },
-  ocaml: {
-    label: "OCaml",
-    short: "ML",
-    badge: "bg-amber-500/20 text-amber-300 border-amber-400/35",
-    dot: "bg-amber-400",
-  },
-  microml: {
-    label: "microML (coucou747)",
-    short: "μML",
-    badge: "bg-orange-500/20 text-orange-200 border-orange-400/40",
-    dot: "bg-orange-400",
-  },
-  poule: {
-    label: "Poule proofs",
-    short: "⊢",
-    badge: "bg-violet-500/20 text-violet-200 border-violet-400/40",
-    dot: "bg-violet-400",
-  },
-  bun: {
-    label: "Bun / TypeScript",
-    short: "TS",
-    badge: "bg-sky-500/20 text-sky-300 border-sky-400/35",
-    dot: "bg-sky-400",
-  },
-  sql: {
-    label: "SQLite SQL",
-    short: "SQL",
-    badge: "bg-cyan-500/20 text-cyan-300 border-cyan-400/35",
-    dot: "bg-cyan-400",
-  },
-  bash: {
-    label: "Bash Shell",
-    short: "SH",
-    badge: "bg-zinc-500/20 text-zinc-200 border-zinc-400/35",
-    dot: "bg-zinc-300",
-  },
-  osctl: {
-    label: "Agent OS API",
-    short: "OS",
-    badge: "bg-violet-500/20 text-violet-300 border-violet-400/35",
-    dot: "bg-violet-400",
-  },
-  markdown: {
-    label: "Markdown",
-    short: "MD",
-    badge: "bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-400/35",
-    dot: "bg-fuchsia-400",
-  },
+const LANGS: Record<CellLang, string> = {
+  python: "Python",
+  markdown: "Texte",
+  bash: "Terminal (Bash)",
+  sql: "SQL (SQLite)",
+  bun: "TypeScript (Bun)",
+  rust: "Rust",
+  ocaml: "OCaml",
+  microml: "microML",
+  poule: "Preuve (Poule)",
+  osctl: "Action du bureau",
 };
 
 const STARTER_NOTEBOOKS: readonly StarterNotebook[] = [
   {
     id: "science-lab",
-    title: "Python Data Science & Inline Plots",
-    badge: "Science",
-    description: "NumPy FFT spectrum, dark-theme Matplotlib chart & structured table output",
+    title: "Courbes et tableaux en Python",
+    description: "NumPy, Matplotlib et une base SQL",
     cells: [
       {
         lang: "markdown",
         source:
-          "# Polyglot Science Lab\nRun native **Python 3 + NumPy + Matplotlib**, **Rust**, **OCaml**, **SQL** & **osctl** directly inside your live aarch64 Linux kernel. Press **Shift+Enter** to execute any cell.",
+          "# Premier carnet\nUn carnet mêle du texte et du code. Chaque cellule s’exécute dans votre machine Linux : placez-vous dans une cellule et appuyez sur **Maj+Entrée**.\nEn Python, `plt.show()` affiche une courbe et `show_table(lignes)` un tableau.",
       },
       {
         lang: "python",
@@ -160,57 +86,56 @@ try:
 
     plt.style.use("dark_background")
     fig, ax = plt.subplots(figsize=(7.5, 3.2), dpi=130)
-    fig.patch.set_facecolor("#0b0f1a")
-    ax.set_facecolor("#0b0f1a")
-    ax.plot(t, signal, color="#22d3ee", lw=2.0, label="Composite Signal")
-    ax.plot(t, envelope, color="#c084fc", lw=1.2, ls="--", label="Decay Envelope")
-    ax.fill_between(t, signal, alpha=0.14, color="#22d3ee")
-    ax.set_title("Damped Harmonic Spectrum (NumPy + Matplotlib)", color="#f8fafc", fontsize=11)
+    fig.patch.set_facecolor("#0b1419")
+    ax.set_facecolor("#0b1419")
+    ax.plot(t, signal, color="#9cc4d4", lw=2.0, label="Signal")
+    ax.plot(t, envelope, color="#e0c893", lw=1.2, ls="--", label="Enveloppe")
+    ax.fill_between(t, signal, alpha=0.14, color="#9cc4d4")
+    ax.set_title("Une oscillation qui s’amortit", color="#edf1ef", fontsize=11)
     ax.grid(alpha=0.18, color="#94a3b8")
     ax.legend(framealpha=0.2)
     plt.tight_layout()
     plt.show()
 
     show_table([
-        {"metric": "Samples", "value": int(len(t)), "unit": "pts"},
-        {"metric": "Mean", "value": round(float(np.mean(signal)), 5), "unit": "amp"},
-        {"metric": "Std Dev", "value": round(float(np.std(signal)), 5), "unit": "amp"},
-        {"metric": "Peak", "value": round(float(np.max(signal)), 5), "unit": "amp"},
+        {"mesure": "Points", "valeur": int(len(t))},
+        {"mesure": "Moyenne", "valeur": round(float(np.mean(signal)), 5)},
+        {"mesure": "Écart type", "valeur": round(float(np.std(signal)), 5)},
+        {"mesure": "Maximum", "valeur": round(float(np.max(signal)), 5)},
     ])
 except ImportError as e:
-    print("NumPy/Matplotlib not installed yet — install Python Science in Toolchain or Store!", e)
+    print("NumPy et Matplotlib ne sont pas installés : ouvrez Langages et outils.", e)
     pts = [(i, round(math.sin(i * 0.4), 4)) for i in range(12)]
     show_table([{"x": x, "sin(0.4x)": y} for x, y in pts])`,
       },
       {
         lang: "sql",
-        source: `CREATE TABLE IF NOT EXISTS experiments (
+        source: `CREATE TABLE IF NOT EXISTS mesures (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  lang TEXT NOT NULL,
-  benchmark TEXT NOT NULL,
-  latency_ms REAL NOT NULL
+  langage TEXT NOT NULL,
+  essai TEXT NOT NULL,
+  duree_ms REAL NOT NULL
 );
-DELETE FROM experiments;
-INSERT INTO experiments (lang, benchmark, latency_ms) VALUES
-  ('Rust', 'Prime Sieve 1M', 4.2),
-  ('OCaml', 'AST Evaluator 100k', 9.8),
-  ('Bun/TS', 'JSON Pipeline', 12.1),
-  ('Python', 'NumPy FFT 4096', 6.4);
-SELECT lang, benchmark, latency_ms, ROUND(1000.0 / latency_ms, 1) AS ops_per_sec
-FROM experiments ORDER BY latency_ms ASC;`,
+DELETE FROM mesures;
+INSERT INTO mesures (langage, essai, duree_ms) VALUES
+  ('Rust', 'Nombres premiers', 4.2),
+  ('OCaml', 'Calcul symbolique', 9.8),
+  ('Bun/TS', 'Lecture de JSON', 12.1),
+  ('Python', 'Transformée de Fourier', 6.4);
+SELECT langage, essai, duree_ms, ROUND(1000.0 / duree_ms, 1) AS par_seconde
+FROM mesures ORDER BY duree_ms;`,
       },
     ],
   },
   {
     id: "rust-systems",
-    title: "Rust Systems & Algorithms",
-    badge: "Rust",
-    description: "Compile & run native aarch64 Rust snippets with ownership, iterators & sieve benchmarks",
+    title: "Algorithmes en Rust",
+    description: "Nombres premiers et itérateurs, compilés dans Linux",
     cells: [
       {
         lang: "markdown",
         source:
-          "# Rust Native aarch64 Playground\nCells compile directly with `rustc -O` inside the Linux VM. Snippets without `fn main()` are automatically wrapped!",
+          "# Rust\nChaque cellule est compilée avec `rustc -O`. Sans `fn main()`, elle est complétée automatiquement.",
       },
       {
         lang: "rust",
@@ -238,36 +163,35 @@ fn main() {
     let t0 = Instant::now();
     let primes = sieve(200_000);
     let dt = t0.elapsed();
-    println!("Found {} primes <= 200,000 in {:.2?}", primes.len(), dt);
-    println!("Largest 8 primes: {:?}", &primes[primes.len() - 8..]);
+    println!("{} nombres premiers jusqu’à 200 000, en {:.2?}", primes.len(), dt);
+    println!("Les 8 plus grands : {:?}", &primes[primes.len() - 8..]);
 }`,
       },
       {
         lang: "rust",
-        source: `// Quick expression cell (auto-wrapped in fn main)
+        source: `// Sans fn main : la cellule est complétée automatiquement
 let data = vec![("Rust", 100), ("OCaml", 98), ("Python", 95), ("Bun", 94)];
 let avg: f64 = data.iter().map(|(_, v)| *v as f64).sum::<f64>() / data.len() as f64;
 for (lang, score) in &data {
     println!("{:<8} | {} ({})", lang, "█".repeat(*score / 5), score);
 }
-println!("Average score: {:.1}", avg);`,
+println!("Moyenne : {:.1}", avg);`,
       },
     ],
   },
   {
     id: "ocaml-functional",
-    title: "OCaml Functional & Type Theory",
-    badge: "OCaml",
-    description: "Algebraic Data Types, symbolic AST differentiation & tail-recursive pipelines",
+    title: "Calcul symbolique en OCaml",
+    description: "Dériver une expression, trier une liste",
     cells: [
       {
         lang: "markdown",
         source:
-          "# OCaml Functional & Symbolic Math Lab\nNative `ocaml` interpreter running in Linux aarch64 — algebraic types, pattern matching, and symbolic calculus.",
+          "# OCaml\nDes types qui décrivent une expression, et des fonctions qui la dérivent.",
       },
       {
         lang: "ocaml",
-        source: `(* Symbolic Expression AST & Exact Differentiation in OCaml *)
+        source: `(* Une expression, et sa dérivée exacte *)
 type expr =
   | Const of float
   | Var of string
@@ -308,7 +232,7 @@ let () =
       },
       {
         lang: "ocaml",
-        source: `(* Functional Quicksort & Tail-Recursive Fibonacci *)
+        source: `(* Tri rapide et suite de Fibonacci *)
 let rec qsort = function
   | [] -> []
   | p :: xs ->
@@ -321,7 +245,7 @@ let fib n =
 
 let () =
   let sorted = qsort [42; 7; 19; 3; 88; 14; 1; 64] in
-  Printf.printf "Sorted: [%s]\\n" (String.concat "; " (List.map string_of_int sorted));
+  Printf.printf "Trié : [%s]\\n" (String.concat "; " (List.map string_of_int sorted));
   Printf.printf "Fib(0..14): %s\\n"
     (String.concat ", " (List.init 15 (fun i -> string_of_int (fib i))))
 `,
@@ -330,14 +254,13 @@ let () =
   },
   {
     id: "microml-lab",
-    title: "microML Compiler Lab",
-    badge: "microML",
-    description: "coucou747's mini-OCaml compiler: inferred types, interpreter runs & a one-click jump to every compiler pass",
+    title: "microML et Poule",
+    description: "Un petit compilateur OCaml et un vérificateur de preuves",
     cells: [
       {
         lang: "markdown",
         source:
-          "# microML Compiler Lab\n[microML](https://github.com/coucou747/microML) is a small OCaml-like compiler written in OCaml by **coucou747**: polymorphic type inference, sum types, tuples, closures, pattern matching and a C backend.\n\nEach `μML` cell is type-checked and interpreted inside Linux; its inferred top-level types appear as a table. Click **Explore** on a cell to watch every compiler pass, the generated C and the native binary in the Compiler Explorer.",
+          "# microML\n[microML](https://github.com/coucou747/microML) est un petit compilateur proche d’OCaml, écrit par **coucou747**.\nLes types trouvés s’affichent en tableau sous la cellule. Le menu d’une cellule permet de l’ouvrir dans l’app microML, pour suivre chaque étape de la compilation.",
       },
       {
         lang: "microml",
@@ -362,7 +285,7 @@ let out = print_int (to_int (add (of_int 19) (of_int 23)))`,
       {
         lang: "markdown",
         source:
-          "## Let-polymorphism\nA `let`-bound function is generalised and can be used at several types; a `fun`-bound parameter cannot. The next two cells show both sides.",
+          "## Une fonction, plusieurs types\nUne fonction définie par `let` peut servir à plusieurs types ; un paramètre de `fun`, non. La seconde cellule est donc refusée.",
       },
       {
         lang: "microml",
@@ -381,7 +304,7 @@ let out = match pair with (n, _) -> print_int n`,
       {
         lang: "markdown",
         source:
-          "## Poule: proofs as programs\nThe same repository ships **Poule**, a proof checker for typed first-order logic in natural deduction. A proof is a term: `fun` proves an implication, a pair proves a conjunction, `gen` a universal. Click **Prove** to open the cell in the Proof Studio (goal view, proof tree, replay, LaTeX).",
+          "## Poule : une preuve est un programme\n`fun` prouve une implication, une paire prouve un « et », `gen` prouve un « pour tout ». Le menu de la cellule l’ouvre dans l’app Preuves.",
       },
       {
         lang: "poule",
@@ -398,15 +321,14 @@ theorem some_even : exists (n : Nat). even(n) = pack [Nat, Zero, even_zero]`,
       },
       {
         lang: "bash",
-        source: `cat /opt/microml/VERSION 2>/dev/null && ls /opt/microml/examples || echo "microML not installed (App Store → Linux Toolchains)"`,
+        source: `cat /opt/microml/VERSION 2>/dev/null && ls /opt/microml/examples || echo "microML n’est pas installé (voir Langages et outils)"`,
       },
     ],
   },
   {
     id: "polyglot-agent",
-    title: "Polyglot Pipeline (Rust + OCaml + Python + osctl)",
-    badge: "Polyglot",
-    description: "Combine system benchmarks, functional logic, visualization & live Agent OS telemetry",
+    title: "Plusieurs langages et le bureau",
+    description: "Ce qui est installé, et une action du bureau",
     cells: [
       {
         lang: "osctl",
@@ -415,22 +337,36 @@ theorem some_even : exists (n : Nat). even(n) = pack [Nat, Zero, even_zero]`,
       {
         lang: "bun",
         source: `const langs = ["Rust", "OCaml", "Python", "TypeScript/Bun", "SQLite"];
-console.log("Running on Bun", Bun.version, "— active polyglot stack:", langs.join(" · "));`,
+console.log("Bun", Bun.version, "avec", langs.join(" · "));`,
       },
       {
         lang: "bash",
-        source: `echo "=== Installed Compilers & Runtimes ==="
+        source: `echo "Langages installés"
 for cmd in rustc cargo ocaml dune python3 sqlite3 bun node; do
   if command -v "$cmd" >/dev/null 2>&1; then
     printf "✓ %-9s %s\\n" "$cmd" "$("$cmd" --version 2>&1 | head -n1)"
   else
-    printf "✗ %-9s (install via Store / Toolchain)\\n" "$cmd"
+    printf "✗ %-9s (voir Langages et outils)\\n" "$cmd"
   fi
 done`,
       },
     ],
   },
 ];
+
+const slug = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "carnet";
+
+const DRAFT = "unkernel:notebook:v1";
+interface Draft { readonly title: string; readonly filePath: string | null; readonly cells: readonly { lang: CellLang; source: string }[] }
+const loadDraft = (): Draft => {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT) ?? "null") as Draft | null;
+    if (d?.cells?.length && d.cells.every((c) => c.lang in LANGS && typeof c.source === "string")) return d;
+  } catch {
+    // unreadable: start from the first model
+  }
+  return { ...STARTER_NOTEBOOKS[0]!, filePath: null };
+};
 
 const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
@@ -496,7 +432,7 @@ function parseRichOutput(rawStdout: string): {
   return { cleanStdout: kept.join("\n").replace(/\n+$/, ""), images, tables };
 }
 
-function makeCells(starter: StarterNotebook): NotebookCell[] {
+function makeCells(starter: Pick<StarterNotebook, "cells">): NotebookCell[] {
   return starter.cells.map((c, idx) => ({
     id: `cell-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
     lang: c.lang,
@@ -504,53 +440,23 @@ function makeCells(starter: StarterNotebook): NotebookCell[] {
   }));
 }
 
-function renderMarkdownSimple(src: string): React.ReactNode {
-  return src.split("\n").map((line, i) => {
-    if (line.startsWith("### ")) {
-      return (
-        <h3 key={i} className="text-sm font-semibold text-cyan-200 mt-2 mb-1">
-          {line.slice(4)}
-        </h3>
-      );
-    }
-    if (line.startsWith("## ")) {
-      return (
-        <h2 key={i} className="text-base font-bold text-white mt-2 mb-1">
-          {line.slice(3)}
-        </h2>
-      );
-    }
-    if (line.startsWith("# ")) {
-      return (
-        <h1 key={i} className="text-lg font-bold text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-white to-violet-300 mb-1.5">
-          {line.slice(2)}
-        </h1>
-      );
-    }
-    const parts = line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
-    return (
-      <p key={i} className="text-xs text-zinc-300 leading-relaxed">
-        {parts.map((p, j) => {
-          if (p.startsWith("**") && p.endsWith("**")) {
-            return (
-              <strong key={j} className="font-semibold text-white">
-                {p.slice(2, -2)}
-              </strong>
-            );
-          }
-          if (p.startsWith("`") && p.endsWith("`")) {
-            return (
-              <code key={j} className="px-1.5 py-0.5 rounded bg-white/10 font-mono text-[11px] text-cyan-300">
-                {p.slice(1, -1)}
-              </code>
-            );
-          }
-          return <React.Fragment key={j}>{p}</React.Fragment>;
-        })}
-      </p>
-    );
+const inline = (line: string): React.ReactNode[] =>
+  line.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:[^)\s]+\))/g).map((p, i) => {
+    if (p.startsWith("**") && p.endsWith("**")) return <strong key={i}>{p.slice(2, -2)}</strong>;
+    if (p.startsWith("`") && p.endsWith("`")) return <code key={i}>{p.slice(1, -1)}</code>;
+    const link = /^\[([^\]]+)\]\((.+)\)$/.exec(p);
+    return link ? <a key={i} href={link[2]} target="_blank" rel="noreferrer">{link[1]}</a> : p;
   });
-}
+const Markdown: React.FC<{ source: string }> = ({ source }) => (
+  <>
+    {source.split("\n").map((line, i) => {
+      const head = /^(#{1,3}) (.*)$/.exec(line);
+      if (!head) return <p key={i}>{inline(line)}</p>;
+      const Tag = `h${head[1]!.length}` as "h1" | "h2" | "h3";
+      return <Tag key={i}>{inline(head[2]!)}</Tag>;
+    })}
+  </>
+);
 
 function toIpynbJson(title: string, cells: readonly NotebookCell[]): string {
   return JSON.stringify(
@@ -594,7 +500,7 @@ function fromIpynbJson(raw: string): { title?: string; cells: NotebookCell[] } {
     const lang: CellLang =
       c.cell_type === "markdown"
         ? "markdown"
-        : c.metadata?.unkernel_lang && c.metadata.unkernel_lang in LANG_META
+        : c.metadata?.unkernel_lang && c.metadata.unkernel_lang in LANGS
         ? c.metadata.unkernel_lang
         : "python";
     return {
@@ -611,14 +517,25 @@ function fromIpynbJson(raw: string): { title?: string; cells: NotebookCell[] } {
 
 export const NotebookApp: React.FC = () => {
   const wm = useWm();
-  const [title, setTitle] = useState(STARTER_NOTEBOOKS[0]!.title);
-  const [filePath, setFilePath] = useState<string | null>(null);
-  const [cells, setCells] = useState<NotebookCell[]>(() => makeCells(STARTER_NOTEBOOKS[0]!));
+  const [draft] = useState(loadDraft);
+  const [title, setTitle] = useState(draft.title);
+  const [filePath, setFilePath] = useState<string | null>(draft.filePath);
+  const [cells, setCells] = useState<NotebookCell[]>(() => makeCells(draft));
   const [editingMd, setEditingMd] = useState<Record<string, boolean>>({});
   const [runningAll, setRunningAll] = useState(false);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; cell?: string } | null>(null);
   const execCounterRef = useRef(1);
   const importInputRef = useRef<HTMLInputElement>(null);
+
+  // The text of the notebook outlives its window; results are computed again.
+  const saved = JSON.stringify({ title, filePath, cells: cells.map(({ lang, source }) => ({ lang, source })) });
+  useEffect(() => {
+    try {
+      localStorage.setItem(DRAFT, saved);
+    } catch {
+      // Storage is full: "Enregistrer" still writes a file.
+    }
+  }, [saved]);
 
   // Open .ipynb file when routed from File Explorer
   useEffect(() => {
@@ -634,275 +551,175 @@ export const NotebookApp: React.FC = () => {
           try {
             const loaded = fromIpynbJson(res.right);
             setCells(loaded.cells);
-            setTitle(loaded.title || targetPath.split("/").pop() || "Notebook");
+            setTitle(loaded.title || targetPath.split("/").pop() || "Carnet");
             setFilePath(targetPath);
-            wmStore.pushToast("Notebook Opened", targetPath, "success");
+            wmStore.pushToast("Carnet ouvert", targetPath, "success");
           } catch (e) {
-            wmStore.pushToast("Invalid .ipynb", e instanceof Error ? e.message : String(e), "error");
+            wmStore.pushToast("Ce fichier n’est pas un carnet", errorText(e), "error");
           }
-        }
+        } else wmStore.pushToast("Le carnet ne s’ouvre pas", targetPath, "error");
       });
   }, [wm.notebookOpenFilePath]);
 
-  const runCell = useCallback(
-    async (cell: NotebookCell) => {
-      if (cell.lang === "markdown") {
-        setEditingMd((prev) => ({ ...prev, [cell.id]: false }));
-        return;
-      }
-      setCells((prev) => prev.map((c) => (c.id === cell.id ? { ...c, running: true } : c)));
-      const t0 = performance.now();
-      const cwd = wm.activeWorkspaceDir || "/home/user/workspace";
-      const execNo = execCounterRef.current++;
+  const runCell = async (cell: NotebookCell) => {
+    if (cell.lang === "markdown") {
+      setEditingMd((prev) => ({ ...prev, [cell.id]: false }));
+      return;
+    }
+    setCells((prev) => prev.map((c) => (c.id === cell.id ? { ...c, running: true } : c)));
+    const t0 = performance.now();
+    const cwd = wm.activeWorkspaceDir || "/home/user/workspace";
+    const execNo = execCounterRef.current++;
+    const finish = (output: Partial<CellOutput>) =>
+      setCells((prev) => prev.map((c) => c.id === cell.id
+        ? { ...c, running: false, execCount: execNo, output: { stdout: "", stderr: "", exitCode: 0, images: [], tables: [], ...output, durationMs: Math.round(performance.now() - t0) } }
+        : c));
 
-      try {
-        if (cell.lang === "osctl") {
-          let method = "system.info";
-          let params: Record<string, unknown> = {};
-          const trimmed = cell.source.trim();
-          if (trimmed.startsWith("{")) {
-            const parsed = JSON.parse(trimmed) as { method?: string; params?: Record<string, unknown> };
-            method = parsed.method || "system.info";
-            params = parsed.params || {};
-          } else {
-            const [m, ...rest] = trimmed.split(/\s+/);
-            method = m || "system.info";
-            if (rest.length > 0) params = JSON.parse(rest.join(" "));
-          }
-          let res: { ok: true; result: unknown } | { ok: false; error: string };
-          try {
-            res = { ok: true, result: await executeOsAction(method, params, { source: "ui" }) };
-          } catch (err) {
-            res = { ok: false, error: err instanceof Error ? err.message : String(err) };
-          }
-          const durationMs = Math.round(performance.now() - t0);
-          setCells((prev) =>
-            prev.map((c) =>
-              c.id === cell.id
-                ? {
-                    ...c,
-                    running: false,
-                    execCount: execNo,
-                    output: {
-                      stdout: res.ok ? JSON.stringify(res.result, null, 2) : "",
-                      stderr: res.ok ? "" : res.error || "API call failed",
-                      exitCode: res.ok ? 0 : 1,
-                      durationMs,
-                      images: [],
-                      tables: [],
-                      json: res.ok ? res.result : undefined,
-                    },
-                  }
-                : c
-            )
-          );
-          return;
-        }
-
-        if (cell.lang === "poule") {
-          const res = await appRuntime.runPromise(Effect.either(runPoule(cell.source)));
-          const durationMs = Math.round(performance.now() - t0);
-          const blank = { stdout: "", stderr: "", exitCode: 0, durationMs, images: [], tables: [] };
-          let output: CellOutput;
-          if (res._tag === "Left") {
-            const e = res.left as { _tag?: string; stderr?: string; message?: string };
-            output = { ...blank, stderr: e.stderr || e.message || String(e._tag), exitCode: 1 };
-          } else if (!res.right.installed || res.right.outdated) {
-            output = {
-              ...blank,
-              stderr: res.right.outdated
-                ? "This microML predates the Poule proof checker. Update it from App Store → Linux Toolchains."
-                : "Poule is not installed in this VM. Install microML from App Store → Linux Toolchains (Debian).",
-              exitCode: 127,
-            };
-          } else {
-            const r = res.right;
-            const lines = r.theorems.map((t) =>
-              t.ok
-                ? `✓ ${t.label}  (${t.size} steps)`
-                : `✗ ${t.label}${t.errorLoc ? ` — line ${t.errorLoc.line}` : ""}\n    ${(t.message ?? "").split("\n").join("\n    ")}`
-            );
-            const failed = r.theorems.filter((t) => !t.ok).length;
-            output = {
-              ...blank,
-              stdout: lines.join("\n"),
-              stderr: r.fatal ? `${r.fatal.loc ? `line ${r.fatal.loc.line}: ` : ""}${r.fatal.message}` : "",
-              exitCode: r.fatal || failed > 0 ? 1 : 0,
-              tables: r.theorems.length
-                ? [
-                    r.theorems.map((t) => ({
-                      theorem: t.name ?? "check",
-                      status: t.ok ? "proved" : "rejected",
-                      statement: t.formula ? prettyFormula(t.formula) : "—",
-                      steps: t.ok ? t.size : "—",
-                    })),
-                  ]
-                : [],
-            };
-          }
-          setCells((prev) =>
-            prev.map((c) => (c.id === cell.id ? { ...c, running: false, execCount: execNo, output } : c))
-          );
-          return;
-        }
-
-        if (cell.lang === "microml") {
-          const res = await appRuntime.runPromise(Effect.either(runMicroml(cell.source, "cell")));
-          const durationMs = Math.round(performance.now() - t0);
-          const blank = { stdout: "", stderr: "", exitCode: 0, durationMs, images: [], tables: [] };
-          let output: CellOutput;
-          if (res._tag === "Left") {
-            const e = res.left as { _tag?: string; stderr?: string; message?: string };
-            output = { ...blank, stderr: e.stderr || e.message || String(e._tag), exitCode: 1 };
-          } else if (!res.right.installed) {
-            output = {
-              ...blank,
-              stderr: "microML is not installed in this VM. Install it from the App Store → Linux Toolchains (Debian).",
-              exitCode: 127,
-            };
-          } else if (res.right.error) {
-            const { message, loc } = res.right.error;
-            output = { ...blank, stderr: loc ? `line ${loc.line}:${loc.col}  ${message}` : message, exitCode: 2 };
-          } else {
-            const r = res.right;
-            output = {
-              ...blank,
-              stdout: r.evalRun?.stdout ?? "",
-              stderr: r.evalRun?.stderr ?? "",
-              exitCode: r.evalRun?.exitCode ?? 0,
-              tables: r.types.length ? [r.types.map((t) => ({ val: t.name ?? t.vname, type: t.microml }))] : [],
-            };
-          }
-          setCells((prev) =>
-            prev.map((c) => (c.id === cell.id ? { ...c, running: false, execCount: execNo, output } : c))
-          );
-          return;
-        }
-
-        const token = `nb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-        const b64 = (txt: string) => {
-          const bytes = new TextEncoder().encode(txt);
-          let bin = "";
-          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
-          return btoa(bin);
-        };
-
-        let script = `mkdir -p ${sq(cwd)} /tmp/unkernel-nb && cd ${sq(cwd)}\nexport PATH="$HOME/.cargo/bin:$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"\n`;
-        if (cell.lang === "python") {
-          const fullPy = `${PYTHON_PREAMBLE}\n${cell.source}\n`;
-          script += `printf '%s' ${sq(b64(fullPy))} | base64 -d > /tmp/unkernel-nb/${token}.py && python3 /tmp/unkernel-nb/${token}.py; EC=$?; rm -f /tmp/unkernel-nb/${token}.py; exit $EC`;
-        } else if (cell.lang === "rust") {
-          const hasMain = /\bfn\s+main\s*\(/.test(cell.source);
-          const rustCode = hasMain
-            ? cell.source
-            : `fn main() {\n${cell.source}\n}\n`;
-          script += `if ! command -v rustc >/dev/null 2>&1; then echo "rustc not installed. Install Rust in App Store or Toolchain Installer." >&2; exit 127; fi\nprintf '%s' ${sq(b64(rustCode))} | base64 -d > /tmp/unkernel-nb/${token}.rs && rustc -O /tmp/unkernel-nb/${token}.rs -o /tmp/unkernel-nb/${token}.bin && /tmp/unkernel-nb/${token}.bin; EC=$?; rm -f /tmp/unkernel-nb/${token}.rs /tmp/unkernel-nb/${token}.bin; exit $EC`;
-        } else if (cell.lang === "ocaml") {
-          script += `if ! command -v ocaml >/dev/null 2>&1; then echo "ocaml not installed. Install OCaml in App Store or Toolchain Installer." >&2; exit 127; fi\nprintf '%s' ${sq(b64(cell.source))} | base64 -d > /tmp/unkernel-nb/${token}.ml && ocaml /tmp/unkernel-nb/${token}.ml; EC=$?; rm -f /tmp/unkernel-nb/${token}.ml; exit $EC`;
-        } else if (cell.lang === "bun") {
-          script += `printf '%s' ${sq(b64(cell.source))} | base64 -d > /tmp/unkernel-nb/${token}.ts && bun run /tmp/unkernel-nb/${token}.ts; EC=$?; rm -f /tmp/unkernel-nb/${token}.ts; exit $EC`;
-        } else if (cell.lang === "sql") {
-          const dbPath = `${cwd}/.notebook.db`;
-          script += `if ! command -v sqlite3 >/dev/null 2>&1; then echo "sqlite3 not installed. Install SQLite 3 in Store or Toolchain." >&2; exit 127; fi\nprintf '%s' ${sq(b64(cell.source))} | base64 -d > /tmp/unkernel-nb/${token}.sql && sqlite3 -json ${sq(dbPath)} < /tmp/unkernel-nb/${token}.sql; EC=$?; rm -f /tmp/unkernel-nb/${token}.sql; exit $EC`;
+    try {
+      if (cell.lang === "osctl") {
+        let method = "system.info";
+        let params: Record<string, unknown> = {};
+        const trimmed = cell.source.trim();
+        if (trimmed.startsWith("{")) {
+          const parsed = JSON.parse(trimmed) as { method?: string; params?: Record<string, unknown> };
+          method = parsed.method || "system.info";
+          params = parsed.params || {};
         } else {
-          // bash
-          script += `printf '%s' ${sq(b64(cell.source))} | base64 -d > /tmp/unkernel-nb/${token}.sh && /bin/bash /tmp/unkernel-nb/${token}.sh; EC=$?; rm -f /tmp/unkernel-nb/${token}.sh; exit $EC`;
+          const [m, ...rest] = trimmed.split(/\s+/);
+          method = m || "system.info";
+          if (rest.length > 0) params = JSON.parse(rest.join(" "));
         }
+        const result = await executeOsAction(method, params, { source: "ui" });
+        return finish({ stdout: JSON.stringify(result, null, 2), json: result });
+      }
 
-        const res = await appRuntime.runPromise(
-          Effect.either(Effect.flatMap(VmService, (vm) => vm.execShell(script)))
-        );
-        const durationMs = Math.round(performance.now() - t0);
-
+      if (cell.lang === "poule") {
+        const res = await appRuntime.runPromise(Effect.either(runPoule(cell.source)));
+        let output: Partial<CellOutput>;
         if (res._tag === "Left") {
-          setCells((prev) =>
-            prev.map((c) =>
-              c.id === cell.id
-                ? {
-                    ...c,
-                    running: false,
-                    execCount: execNo,
-                    output: {
-                      stdout: "",
-                      stderr: String(res.left),
-                      exitCode: 1,
-                      durationMs,
-                      images: [],
-                      tables: [],
-                    },
-                  }
-                : c
-            )
-          );
-          return;
-        }
-
-        const { stdout, stderr, exitCode } = res.right;
-        let tables: Record<string, unknown>[][] = [];
-        let cleanStdout = stdout;
-        let images: string[] = [];
-
-        if (cell.lang === "sql" && exitCode === 0 && stdout.trim().startsWith("[")) {
-          try {
-            const parsed = JSON.parse(stdout.trim());
-            if (Array.isArray(parsed)) {
-              tables = [parsed as Record<string, unknown>[]];
-              cleanStdout = `${parsed.length} row(s) returned`;
-            }
-          } catch {
-            // keep raw stdout
-          }
+          const e = res.left as { _tag?: string; stderr?: string; message?: string };
+          output = { stderr: e.stderr || e.message || String(e._tag), exitCode: 1 };
+        } else if (!res.right.installed || res.right.outdated) {
+          output = {
+            stderr: res.right.outdated
+              ? "Ce microML est trop ancien pour vérifier des preuves : mettez-le à jour dans Langages et outils."
+              : "Poule n’est pas installé : ouvrez Langages et outils, puis microML.",
+            exitCode: 127,
+          };
         } else {
-          const rich = parseRichOutput(stdout);
-          cleanStdout = rich.cleanStdout;
-          images = rich.images;
-          tables = rich.tables;
+          const r = res.right;
+          const lines = r.theorems.map((t) =>
+            t.ok
+              ? `✓ ${t.label}  (${t.size} étapes)`
+              : `✗ ${t.label}${t.errorLoc ? `, ligne ${t.errorLoc.line}` : ""}\n    ${(t.message ?? "").split("\n").join("\n    ")}`
+          );
+          const failed = r.theorems.filter((t) => !t.ok).length;
+          output = {
+            stdout: lines.join("\n"),
+            stderr: r.fatal ? `${r.fatal.loc ? `ligne ${r.fatal.loc.line} : ` : ""}${r.fatal.message}` : "",
+            exitCode: r.fatal || failed > 0 ? 1 : 0,
+            tables: r.theorems.length
+              ? [
+                  r.theorems.map((t) => ({
+                    théorème: t.name ?? "check",
+                    état: t.ok ? "prouvé" : "refusé",
+                    énoncé: t.formula ? prettyFormula(t.formula) : "—",
+                    étapes: t.ok ? t.size : "—",
+                  })),
+                ]
+              : [],
+          };
         }
-
-        setCells((prev) =>
-          prev.map((c) =>
-            c.id === cell.id
-              ? {
-                  ...c,
-                  running: false,
-                  execCount: execNo,
-                  output: {
-                    stdout: cleanStdout,
-                    stderr: stderr.trim(),
-                    exitCode: exitCode ?? -1,
-                    durationMs,
-                    images,
-                    tables,
-                  },
-                }
-              : c
-          )
-        );
-      } catch (err) {
-        const durationMs = Math.round(performance.now() - t0);
-        setCells((prev) =>
-          prev.map((c) =>
-            c.id === cell.id
-              ? {
-                  ...c,
-                  running: false,
-                  execCount: execNo,
-                  output: {
-                    stdout: "",
-                    stderr: err instanceof Error ? err.message : String(err),
-                    exitCode: 1,
-                    durationMs,
-                    images: [],
-                    tables: [],
-                  },
-                }
-              : c
-          )
-        );
+        return finish(output);
       }
-    },
-    [wm.activeWorkspaceDir]
-  );
+
+      if (cell.lang === "microml") {
+        const res = await appRuntime.runPromise(Effect.either(runMicroml(cell.source, "cell")));
+        let output: Partial<CellOutput>;
+        if (res._tag === "Left") {
+          const e = res.left as { _tag?: string; stderr?: string; message?: string };
+          output = { stderr: e.stderr || e.message || String(e._tag), exitCode: 1 };
+        } else if (!res.right.installed) {
+          output = {
+            stderr: "microML n’est pas installé : ouvrez Langages et outils.",
+            exitCode: 127,
+          };
+        } else if (res.right.error) {
+          const { message, loc } = res.right.error;
+          output = { stderr: loc ? `ligne ${loc.line}, colonne ${loc.col} : ${message}` : message, exitCode: 2 };
+        } else {
+          const r = res.right;
+          output = {
+            stdout: r.evalRun?.stdout ?? "",
+            stderr: r.evalRun?.stderr ?? "",
+            exitCode: r.evalRun?.exitCode ?? 0,
+            tables: r.types.length ? [r.types.map((t) => ({ nom: t.name ?? t.vname, type: t.microml }))] : [],
+          };
+        }
+        return finish(output);
+      }
+
+      const token = `nb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const b64 = (txt: string) => {
+        const bytes = new TextEncoder().encode(txt);
+        let bin = "";
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
+        return btoa(bin);
+      };
+
+      let script = `mkdir -p ${sq(cwd)} /tmp/unkernel-nb && cd ${sq(cwd)}\nexport PATH="$HOME/.cargo/bin:$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"\n`;
+      if (cell.lang === "python") {
+        const fullPy = `${PYTHON_PREAMBLE}\n${cell.source}\n`;
+        script += `printf '%s' ${sq(b64(fullPy))} | base64 -d > /tmp/unkernel-nb/${token}.py && python3 /tmp/unkernel-nb/${token}.py; EC=$?; rm -f /tmp/unkernel-nb/${token}.py; exit $EC`;
+      } else if (cell.lang === "rust") {
+        const hasMain = /\bfn\s+main\s*\(/.test(cell.source);
+        const rustCode = hasMain
+          ? cell.source
+          : `fn main() {\n${cell.source}\n}\n`;
+        script += `if ! command -v rustc >/dev/null 2>&1; then echo "Rust n’est pas installé : ouvrez Langages et outils." >&2; exit 127; fi\nprintf '%s' ${sq(b64(rustCode))} | base64 -d > /tmp/unkernel-nb/${token}.rs && rustc -O /tmp/unkernel-nb/${token}.rs -o /tmp/unkernel-nb/${token}.bin && /tmp/unkernel-nb/${token}.bin; EC=$?; rm -f /tmp/unkernel-nb/${token}.rs /tmp/unkernel-nb/${token}.bin; exit $EC`;
+      } else if (cell.lang === "ocaml") {
+        script += `if ! command -v ocaml >/dev/null 2>&1; then echo "OCaml n’est pas installé : ouvrez Langages et outils." >&2; exit 127; fi\nprintf '%s' ${sq(b64(cell.source))} | base64 -d > /tmp/unkernel-nb/${token}.ml && ocaml /tmp/unkernel-nb/${token}.ml; EC=$?; rm -f /tmp/unkernel-nb/${token}.ml; exit $EC`;
+      } else if (cell.lang === "bun") {
+        script += `printf '%s' ${sq(b64(cell.source))} | base64 -d > /tmp/unkernel-nb/${token}.ts && bun run /tmp/unkernel-nb/${token}.ts; EC=$?; rm -f /tmp/unkernel-nb/${token}.ts; exit $EC`;
+      } else if (cell.lang === "sql") {
+        const dbPath = `${cwd}/.notebook.db`;
+        script += `if ! command -v sqlite3 >/dev/null 2>&1; then echo "SQLite n’est pas installé : ouvrez Langages et outils." >&2; exit 127; fi\nprintf '%s' ${sq(b64(cell.source))} | base64 -d > /tmp/unkernel-nb/${token}.sql && sqlite3 -json ${sq(dbPath)} < /tmp/unkernel-nb/${token}.sql; EC=$?; rm -f /tmp/unkernel-nb/${token}.sql; exit $EC`;
+      } else {
+        // bash
+        script += `printf '%s' ${sq(b64(cell.source))} | base64 -d > /tmp/unkernel-nb/${token}.sh && /bin/bash /tmp/unkernel-nb/${token}.sh; EC=$?; rm -f /tmp/unkernel-nb/${token}.sh; exit $EC`;
+      }
+
+      const res = await appRuntime.runPromise(
+        Effect.either(Effect.flatMap(VmService, (vm) => vm.execShell(script)))
+      );
+      if (res._tag === "Left") return finish({ stderr: errorText(res.left), exitCode: 1 });
+      const { stdout, stderr, exitCode } = res.right;
+      let tables: Record<string, unknown>[][] = [];
+      let cleanStdout = stdout;
+      let images: string[] = [];
+
+      if (cell.lang === "sql" && exitCode === 0 && stdout.trim().startsWith("[")) {
+        try {
+          const parsed = JSON.parse(stdout.trim());
+          if (Array.isArray(parsed)) {
+            tables = [parsed as Record<string, unknown>[]];
+            cleanStdout = "";
+          }
+        } catch {
+          // keep raw stdout
+        }
+      } else {
+        const rich = parseRichOutput(stdout);
+        cleanStdout = rich.cleanStdout;
+        images = rich.images;
+        tables = rich.tables;
+      }
+
+      finish({ stdout: cleanStdout, stderr: stderr.trim(), exitCode: exitCode ?? -1, images, tables });
+    } catch (err) {
+      finish({ stderr: errorText(err), exitCode: 1 });
+    }
+  };
 
   const runAllCells = async () => {
     setRunningAll(true);
@@ -917,15 +734,15 @@ export const NotebookApp: React.FC = () => {
   const addCell = (lang: CellLang, afterId?: string) => {
     const defaults: Record<CellLang, string> = {
       python: "import math\nprint('π =', round(math.pi, 6))",
-      rust: 'println!("Hello from native aarch64 Rust!");',
-      ocaml: 'Printf.printf "Hello from OCaml! 6 * 7 = %d\\n" (6 * 7);;',
+      rust: 'println!("Bonjour depuis Rust");',
+      ocaml: 'Printf.printf "Bonjour depuis OCaml : 6 * 7 = %d\\n" (6 * 7);;',
       poule: "pred p : ()\npred q : ()\n\ntheorem and_comm : p() /\\ q() -> q() /\\ p() =\n  fun (h : p() /\\ q()) => (snd h, fst h)",
       microml: 'external print_int : int -> unit = "prim_print_int_clot"\n\nlet square x = x * x\nlet out = print_int (square 7)',
       bun: 'console.log("Bun", Bun.version, new Date().toISOString());',
       sql: "SELECT sqlite_version() AS version, datetime('now') AS utc_now;",
       bash: "uname -a && ls -la",
       osctl: JSON.stringify({ method: "system.info", params: {} }, null, 2),
-      markdown: "## Section Notes\nWrite **Markdown** documentation here.",
+      markdown: "## Titre\nDu texte, en **gras** ou en `code`.",
     };
     const nextCell: NotebookCell = {
       id: `cell-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -959,8 +776,8 @@ export const NotebookApp: React.FC = () => {
     const dir = wm.activeWorkspaceDir || "/home/user/workspace";
     const defaultName =
       filePath?.split("/").pop() ||
-      `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "notebook"}.ipynb`;
-    const chosen = window.prompt(`Save .ipynb notebook in ${dir}:`, defaultName);
+      `${slug(title)}.ipynb`;
+    const chosen = await askText({ title: "Enregistrer le carnet", text: `Dans ${homePath(dir)}, au format Jupyter (.ipynb)`, value: defaultName, action: "Enregistrer" });
     if (!chosen?.trim()) return;
     const target = chosen.startsWith("/") ? chosen.trim() : `${dir}/${chosen.trim()}`.replace(/\/+/g, "/");
     const json = toIpynbJson(title, cells);
@@ -969,9 +786,9 @@ export const NotebookApp: React.FC = () => {
     );
     if (res._tag === "Right") {
       setFilePath(target);
-      wmStore.pushToast("Notebook Saved", target, "success");
+      wmStore.pushToast("Carnet enregistré", target, "success");
     } else {
-      wmStore.pushToast("Save Failed", res.left.message, "error");
+      wmStore.pushToast("Le carnet n’a pas été enregistré", res.left.message, "error");
     }
   };
 
@@ -981,7 +798,7 @@ export const NotebookApp: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "notebook"}.ipynb`;
+    a.download = `${slug(title)}.ipynb`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
@@ -995,452 +812,149 @@ export const NotebookApp: React.FC = () => {
       setCells(loaded.cells);
       setTitle(loaded.title || file.name.replace(/\.ipynb$/i, ""));
       setFilePath(null);
-      wmStore.pushToast("Notebook Imported", `${loaded.cells.length} cells loaded`, "success");
+      wmStore.pushToast("Carnet importé", `${loaded.cells.length} cellules`, "success");
     } catch (err) {
-      wmStore.pushToast("Import Error", err instanceof Error ? err.message : String(err), "error");
+      wmStore.pushToast("L’import a échoué", errorText(err), "error");
     } finally {
       e.target.value = "";
     }
   };
 
+  const openModel = async (id: string) => {
+    const model = STARTER_NOTEBOOKS.find((n) => n.id === id);
+    if (!model) return;
+    // Your own cells are not thrown away without a word.
+    const known = new Set(STARTER_NOTEBOOKS.flatMap((n) => n.cells.map((c) => c.source)));
+    if (cells.some((c) => c.source.trim() && !known.has(c.source)) && !(await askConfirm({ title: "Remplacer ce carnet ?", text: "Enregistrez-le d’abord si vous voulez le garder.", action: "Remplacer", danger: true }))) return;
+    setTitle(model.title);
+    setFilePath(null);
+    setCells(makeCells(model));
+  };
+  const removeCell = async (cell: NotebookCell) => {
+    if (cell.source.trim() && !(await askConfirm({ title: "Supprimer cette cellule ?", action: "Supprimer", danger: true }))) return;
+    setCells((prev) => prev.filter((c) => c.id !== cell.id));
+  };
+  const picked = menu?.cell ? cells.find((c) => c.id === menu.cell) : undefined;
+  const at = picked ? cells.indexOf(picked) : -1;
+
   return (
-    <div className="flex flex-col md:flex-row w-full h-full bg-[#080a11]/96 overflow-hidden">
-      {/* Left Sidebar: Starter Labs + Quick Add Kernels */}
-      <aside className="w-full md:w-60 max-h-44 md:max-h-none shrink-0 bg-black/35 border-b md:border-b-0 md:border-r border-white/10 p-3 flex flex-col gap-3 overflow-y-auto">
-        <div className="flex items-center gap-2">
-          <BookOpen className="w-4 h-4 text-amber-400" />
-          <span className="text-xs font-semibold text-white">Polyglot Notebooks</span>
-        </div>
+    <div className="tl hz-app">
+      <div className="tl-bar">
+        <input className="tl-field tl-grow !border-transparent !bg-transparent font-semibold" aria-label="Titre du carnet" title={filePath ? homePath(filePath) : undefined} value={title} onChange={(e) => setTitle(e.target.value)} />
+        <select className="tl-field !w-auto min-w-0 max-w-32" aria-label="Partir d’un modèle" value="" onChange={(e) => void openModel(e.target.value)}>
+          <option value="" disabled>Modèles</option>
+          {STARTER_NOTEBOOKS.map((n) => <option key={n.id} value={n.id} title={n.description}>{n.title}</option>)}
+        </select>
+        <IconButton label="Autres actions" icon={Ellipsis} onClick={(e) => setMenu(below(e))} />
+        <button type="button" className="hz-btn hz-btn-primary" aria-label="Tout exécuter" disabled={runningAll || !cells.length} onClick={() => void runAllCells()}>
+          {runningAll ? <Loader2 size={15} className="tl-spin" /> : <Play size={15} />}<span className="tl-wide">Tout exécuter</span>
+        </button>
+        <input ref={importInputRef} type="file" accept=".ipynb,.json" hidden onChange={(e) => void handleImportFile(e)} />
+      </div>
 
-        <div className="space-y-1.5">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-            Starter Labs
-          </div>
-          {STARTER_NOTEBOOKS.map((nb) => (
-            <button
-              key={nb.id}
-              type="button"
-              onClick={() => {
-                setTitle(nb.title);
-                setFilePath(null);
-                setCells(makeCells(nb));
-              }}
-              className="w-full text-left p-2 rounded-xl bg-white/[0.03] hover:bg-white/10 border border-white/8 transition space-y-0.5"
-            >
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="text-xs font-medium text-zinc-100 truncate">{nb.title}</span>
-                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 shrink-0">
-                  {nb.badge}
-                </span>
-              </div>
-              <p className="text-[10px] text-zinc-500 line-clamp-2">{nb.description}</p>
-            </button>
-          ))}
-        </div>
-
-        <div className="space-y-1.5 pt-1 border-t border-white/8">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-            Add Kernel Cell
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {(Object.keys(LANG_META) as CellLang[]).map((lang) => (
-              <button
-                key={lang}
-                type="button"
-                onClick={() => addCell(lang)}
-                className={`flex items-center gap-1.5 px-2 py-1.5 rounded-xl border text-[11px] font-medium hover:brightness-125 transition ${LANG_META[lang].badge}`}
-              >
-                <Plus className="w-3 h-3 shrink-0" />
-                <span className="truncate">{LANG_META[lang].short}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="mt-auto pt-2 border-t border-white/8 text-[10px] text-zinc-500 space-y-1">
-          <div className="flex items-center gap-1.5 text-zinc-400">
-            <Sparkles className="w-3 h-3 text-cyan-400" />
-            <span>Shortcuts:</span>
-          </div>
-          <div><kbd className="px-1 rounded bg-white/10 text-zinc-300 font-mono">⇧Enter</kbd> Run cell</div>
-          <div><code className="text-emerald-300">plt.show()</code> → inline PNG</div>
-          <div><code className="text-cyan-300">show_table(rows)</code> → table</div>
-        </div>
-      </aside>
-
-      {/* Main Notebook Canvas */}
-      <div className="flex-1 min-w-0 flex flex-col min-h-0">
-        {/* Top Action Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-black/40 border-b border-white/10 shrink-0">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <input
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="bg-transparent text-sm font-semibold text-white outline-none border-b border-transparent focus:border-cyan-400/60 truncate max-w-sm"
-            />
-            {filePath && (
-              <span className="text-[10px] font-mono text-zinc-500 truncate hidden sm:inline">
-                {filePath}
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              type="button"
-              disabled={runningAll}
-              onClick={() => void runAllCells()}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-emerald-500 to-cyan-500 text-white hover:brightness-110 disabled:opacity-50 shadow transition"
-            >
-              {runningAll ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlayCircle className="w-3.5 h-3.5" />}
-              Run All
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                setCells((prev) => prev.map((c) => ({ ...c, output: undefined, execCount: undefined })))
-              }
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs bg-white/8 hover:bg-white/14 text-zinc-200 transition"
-              title="Clear All Outputs"
-            >
-              <Eraser className="w-3.5 h-3.5" />
-              Clear
-            </button>
-            <button
-              type="button"
-              onClick={() => void saveToWorkspace()}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs bg-white/8 hover:bg-white/14 text-zinc-200 transition"
-              title="Save .ipynb to Active Linux Workspace"
-            >
-              <Save className="w-3.5 h-3.5 text-cyan-400" />
-              Save
-            </button>
-            <button
-              type="button"
-              onClick={exportIpynbDownload}
-              className="p-1.5 rounded-xl bg-white/8 hover:bg-white/14 text-zinc-300"
-              title="Download .ipynb"
-            >
-              <Download className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => importInputRef.current?.click()}
-              className="p-1.5 rounded-xl bg-white/8 hover:bg-white/14 text-zinc-300"
-              title="Import .ipynb"
-            >
-              <Upload className="w-3.5 h-3.5" />
-            </button>
-            <input
-              ref={importInputRef}
-              type="file"
-              accept=".ipynb,.json"
-              onChange={(e) => void handleImportFile(e)}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => wmStore.openApp("toolchain")}
-              className="flex items-center gap-1 px-2 py-1.5 rounded-xl text-[11px] bg-orange-500/15 hover:bg-orange-500/25 border border-orange-400/30 text-orange-200 transition"
-              title="Check / Install Rust, OCaml, NumPy & Matplotlib"
-            >
-              <FolderOpen className="w-3 h-3" />
-              Kernels
-            </button>
-          </div>
-        </div>
-
-        {/* Cells Scroll Stream */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3.5">
-          {cells.map((cell, idx) => {
-            const meta = LANG_META[cell.lang];
-            const isMdPreview = cell.lang === "markdown" && !editingMd[cell.id];
-            const lineCount = Math.max(2, Math.min(26, cell.source.split("\n").length));
-
+      <div className="tl-scroll">
+        <div className="tl-page !gap-3">
+          {cells.map((cell) => {
+            const text = cell.lang === "markdown" && !editingMd[cell.id];
+            const out = cell.output;
             return (
-              <div
-                key={cell.id}
-                className="rounded-2xl bg-white/[0.025] border border-white/10 hover:border-white/18 overflow-hidden transition shadow-sm"
-              >
-                {/* Cell Header */}
-                <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-black/40 border-b border-white/8">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-mono text-zinc-500 w-9">
-                      [{cell.running ? "*" : cell.execCount ?? " "}]
-                    </span>
-                    <select
-                      value={cell.lang}
-                      onChange={(e) =>
-                        setCells((prev) =>
-                          prev.map((c) =>
-                            c.id === cell.id ? { ...c, lang: e.target.value as CellLang } : c
-                          )
-                        )
-                      }
-                      className={`px-2 py-0.5 rounded-lg border text-[11px] font-mono font-medium outline-none cursor-pointer ${meta.badge}`}
-                    >
-                      {(Object.keys(LANG_META) as CellLang[]).map((l) => (
-                        <option key={l} value={l} className="bg-[#10131e] text-white">
-                          {LANG_META[l].label}
-                        </option>
-                      ))}
-                    </select>
-                    {cell.output && (
-                      <span
-                        className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
-                          cell.output.exitCode === 0
-                            ? "text-emerald-300 bg-emerald-500/12"
-                            : "text-rose-300 bg-rose-500/15"
-                        }`}
-                      >
-                        {cell.output.exitCode === 0 ? "OK" : `exit ${cell.output.exitCode}`} · {cell.output.durationMs}ms
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1">
-                    {cell.lang === "poule" && (
-                      <button
-                        type="button"
-                        onClick={() => wmStore.openInProofStudio(cell.source)}
-                        className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-violet-500/15 hover:bg-violet-500/25 border border-violet-400/35 text-violet-200 transition"
-                        title="Open in Proof Studio (goal view, proof tree, replay, LaTeX)"
-                      >
-                        <Sigma className="w-3 h-3" />
-                        Prove
-                      </button>
-                    )}
-                    {cell.lang === "microml" && (
-                      <button
-                        type="button"
-                        onClick={() => wmStore.openInMicroml(cell.source)}
-                        className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-orange-500/15 hover:bg-orange-500/25 border border-orange-400/35 text-orange-200 transition"
-                        title="Open this cell in the microML Compiler Explorer (every pass, C, native run)"
-                      >
-                        <Layers className="w-3 h-3" />
-                        Explore
-                      </button>
-                    )}
-                    {cell.lang !== "markdown" ? (
-                      <button
-                        type="button"
-                        disabled={cell.running}
-                        onClick={() => void runCell(cell)}
-                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-500/20 hover:bg-emerald-500/32 border border-emerald-400/35 text-emerald-200 disabled:opacity-50 transition"
-                        title="Run Cell (Shift+Enter)"
-                      >
-                        {cell.running ? (
-                          <Loader2 className="w-3 h-3 animate-spin" />
-                        ) : (
-                          <Play className="w-3 h-3" />
-                        )}
-                        Run
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditingMd((prev) => ({ ...prev, [cell.id]: !prev[cell.id] }))
-                        }
-                        className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] bg-white/8 hover:bg-white/14 text-zinc-200"
-                      >
-                        <Code2 className="w-3 h-3" />
-                        {isMdPreview ? "Edit" : "Preview"}
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(cell.source).catch(() => {});
-                        setCopiedId(cell.id);
-                        setTimeout(() => setCopiedId(null), 1200);
-                      }}
-                      className="p-1 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white"
-                      title="Copy Cell Source"
-                    >
-                      {copiedId === cell.id ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={idx === 0}
-                      onClick={() => moveCell(cell.id, -1)}
-                      className="p-1 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white disabled:opacity-30"
-                      title="Move Up"
-                    >
-                      <ArrowUp className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={idx === cells.length - 1}
-                      onClick={() => moveCell(cell.id, 1)}
-                      className="p-1 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white disabled:opacity-30"
-                      title="Move Down"
-                    >
-                      <ArrowDown className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => addCell(cell.lang, cell.id)}
-                      className="p-1 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-cyan-300"
-                      title="Insert Cell Below"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setCells((prev) =>
-                          prev.length > 1 ? prev.filter((c) => c.id !== cell.id) : prev
-                        )
-                      }
-                      className="p-1 rounded-lg hover:bg-rose-500/20 text-zinc-500 hover:text-rose-400"
-                      title="Delete Cell"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Cell Body */}
-                {isMdPreview ? (
-                  <div
-                    onDoubleClick={() => setEditingMd((prev) => ({ ...prev, [cell.id]: true }))}
-                    className="p-4 space-y-1 cursor-text"
-                  >
-                    {renderMarkdownSimple(cell.source)}
-                  </div>
+              <section key={cell.id} className="nb-cell" aria-label={`Cellule ${LANGS[cell.lang]}`}>
+                <header>
+                  <select className="tl-field !w-auto" aria-label="Langage" value={cell.lang} onChange={(e) => setCells((prev) => prev.map((c) => (c.id === cell.id ? { ...c, lang: e.target.value as CellLang, output: undefined } : c)))}>
+                    {(Object.keys(LANGS) as CellLang[]).map((l) => <option key={l} value={l}>{LANGS[l]}</option>)}
+                  </select>
+                  <span className={`tl-grow tl-cut tl-small tl-num ${out?.exitCode ? "tl-bad" : ""}`} role="status">
+                    {cell.running ? "En cours…" : out && (out.exitCode ? `Échec, code ${out.exitCode}` : out.durationMs < 1000 ? `${out.durationMs} ms` : `${(out.durationMs / 1000).toFixed(1).replace(".", ",")} s`)}
+                  </span>
+                  {cell.lang === "markdown"
+                    ? <IconButton label={text ? "Modifier le texte" : "Terminer"} icon={Pencil} on={!text} onClick={() => setEditingMd((prev) => ({ ...prev, [cell.id]: !prev[cell.id] }))} />
+                    : <IconButton label="Exécuter (Maj+Entrée)" icon={cell.running ? Loader2 : Play} spin={cell.running} disabled={cell.running} onClick={() => void runCell(cell)} />}
+                  <IconButton label="Actions de la cellule" icon={Ellipsis} onClick={(e) => setMenu({ ...below(e), cell: cell.id })} />
+                </header>
+                {text ? (
+                  <div className="nb-text" onDoubleClick={() => setEditingMd((prev) => ({ ...prev, [cell.id]: true }))}><Markdown source={cell.source} /></div>
                 ) : (
                   <textarea
+                    className="nb-code"
+                    aria-label={`Contenu, ${LANGS[cell.lang]}`}
                     value={cell.source}
-                    rows={lineCount}
-                    spellCheck={false}
+                    rows={Math.max(2, Math.min(26, cell.source.split("\n").length))}
+                    spellCheck={cell.lang === "markdown"}
+                    autoCapitalize={cell.lang === "markdown" ? undefined : "off"}
                     onChange={(e) => {
-                      const val = e.target.value;
-                      setCells((prev) =>
-                        prev.map((c) => (c.id === cell.id ? { ...c, source: val } : c))
-                      );
+                      const source = e.target.value;
+                      setCells((prev) => prev.map((c) => (c.id === cell.id ? { ...c, source } : c)));
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && (e.shiftKey || e.metaKey || e.ctrlKey)) {
-                        e.preventDefault();
-                        void runCell(cell);
-                      }
+                      if (e.key !== "Enter" || !(e.shiftKey || e.metaKey || e.ctrlKey)) return;
+                      e.preventDefault();
+                      void runCell(cell);
                     }}
-                    className="w-full bg-[#06080f] p-3.5 font-mono text-xs text-zinc-100 leading-relaxed outline-none resize-y"
                   />
                 )}
-
-                {/* Cell Rich Output */}
-                {cell.output && (
-                  <div className="border-t border-white/10 bg-[#05070c] p-3 space-y-3">
-                    {cell.output.images.length > 0 && (
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-1.5 text-[10px] font-mono text-cyan-400 uppercase tracking-wider">
-                          <ImageIcon className="w-3 h-3" />
-                          Rendered Figure ({cell.output.images.length})
-                        </div>
-                        <div className="flex flex-wrap gap-3">
-                          {cell.output.images.map((src, i) => (
-                            <img
-                              key={i}
-                              src={src}
-                              alt={`Cell figure ${i + 1}`}
-                              className="max-w-full rounded-xl border border-white/12 bg-[#0b0f1a] shadow-lg"
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {cell.output.tables.map((rows, tIdx) => {
-                      const cols = Array.from(
-                        new Set(rows.flatMap((r) => Object.keys(r)))
-                      );
-                      return (
-                        <div key={tIdx} className="space-y-1.5 overflow-x-auto">
-                          <div className="flex items-center gap-1.5 text-[10px] font-mono text-emerald-400 uppercase tracking-wider">
-                            <Table2 className="w-3 h-3" />
-                            Data Table ({rows.length} rows)
-                          </div>
-                          <table className="w-full text-left border-collapse text-xs font-mono">
-                            <thead>
-                              <tr className="border-b border-white/15 bg-white/[0.04]">
-                                {cols.map((col) => (
-                                  <th key={col} className="px-2.5 py-1.5 text-cyan-300 font-semibold">
-                                    {col}
-                                  </th>
-                                ))}
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {rows.slice(0, 100).map((row, rIdx) => (
-                                <tr key={rIdx} className="border-b border-white/6 hover:bg-white/[0.03]">
-                                  {cols.map((col) => (
-                                    <td key={col} className="px-2.5 py-1 text-zinc-200">
-                                      {row[col] === null || row[col] === undefined
-                                        ? "NULL"
-                                        : typeof row[col] === "object"
-                                        ? JSON.stringify(row[col])
-                                        : String(row[col])}
-                                    </td>
-                                  ))}
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      );
-                    })}
-
-                    {cell.output.stdout && (
-                      <pre className="text-xs font-mono text-emerald-200/95 whitespace-pre-wrap break-words select-text leading-relaxed">
-                        {cell.output.stdout}
-                      </pre>
-                    )}
-
-                    {cell.output.stderr && (
-                      <pre className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-400/25 text-xs font-mono text-rose-300 whitespace-pre-wrap break-words select-text">
-                        {cell.output.stderr}
-                      </pre>
-                    )}
-
-                    {!cell.output.stdout &&
-                      !cell.output.stderr &&
-                      cell.output.images.length === 0 &&
-                      cell.output.tables.length === 0 && (
-                        <div className="text-[11px] font-mono text-zinc-500 italic">
-                          (Completed with no stdout output)
-                        </div>
-                      )}
+                {out && (
+                  <div className="nb-out">
+                    {out.images.map((src, i) => <img key={i} src={src} alt={`Figure ${i + 1}`} />)}
+                    {out.tables.map((rows, i) => <Table key={i} rows={rows} />)}
+                    {out.stdout && <pre>{out.stdout}</pre>}
+                    {out.stderr && <pre className={out.exitCode ? "tl-bad" : "tl-muted"}>{out.stderr}</pre>}
+                    {!out.stdout && !out.stderr && !out.images.length && !out.tables.length && <p className="tl-small">Terminé, rien à afficher.</p>}
                   </div>
                 )}
-              </div>
+              </section>
             );
           })}
-
-          {/* Bottom Quick-Add Bar */}
-          <div className="flex items-center justify-center gap-1.5 flex-wrap pt-2 pb-6">
-            {(["python", "rust", "ocaml", "microml", "poule", "bun", "sql", "bash", "osctl", "markdown"] as CellLang[]).map(
-              (lang) => (
-                <button
-                  key={lang}
-                  type="button"
-                  onClick={() => addCell(lang)}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/[0.04] hover:bg-white/12 border border-white/10 text-[11px] text-zinc-300 transition"
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full ${LANG_META[lang].dot}`} />
-                  + {LANG_META[lang].label}
-                </button>
-              )
-            )}
+          <div className="tl-actions">
+            <button type="button" className="hz-btn" onClick={() => addCell("python")}><Plus size={15} />Python</button>
+            <button type="button" className="hz-btn" onClick={() => addCell("markdown")}><Plus size={15} />Texte</button>
+            <select className="tl-field" data-auto aria-label="Ajouter une cellule dans un autre langage" value="" onChange={(e) => addCell(e.target.value as CellLang)}>
+              <option value="" disabled>Autre cellule</option>
+              {(Object.keys(LANGS) as CellLang[]).filter((l) => l !== "python" && l !== "markdown").map((l) => <option key={l} value={l}>{LANGS[l]}</option>)}
+            </select>
           </div>
         </div>
       </div>
+
+      {menu && !picked && (
+        <ActionMenu
+          label="Carnet" at={menu} close={() => setMenu(null)}
+          actions={[
+            { label: "Enregistrer dans le projet", icon: Save, run: () => void saveToWorkspace() },
+            { label: "Télécharger (.ipynb)", icon: Download, run: exportIpynbDownload },
+            { label: "Importer un carnet", icon: Upload, run: () => importInputRef.current?.click() },
+            { label: "Effacer les résultats", icon: Eraser, run: () => setCells((prev) => prev.map((c) => ({ ...c, output: undefined, execCount: undefined }))) },
+            { label: "Installer un langage", icon: Package, run: () => wmStore.openApp("toolchain") },
+          ]}
+        />
+      )}
+      {menu && picked && (
+        <ActionMenu
+          label={LANGS[picked.lang]} at={menu} close={() => setMenu(null)}
+          actions={[
+            picked.lang === "poule" && { label: "Ouvrir dans Preuves", icon: Sigma, run: () => wmStore.openInProofStudio(picked.source) },
+            picked.lang === "microml" && { label: "Ouvrir dans microML", icon: Layers, run: () => wmStore.openInMicroml(picked.source) },
+            { label: "Ajouter une cellule dessous", icon: Plus, run: () => addCell(picked.lang, picked.id) },
+            { label: "Copier", icon: Copy, run: () => void navigator.clipboard.writeText(picked.source).then(() => wmStore.pushToast("Cellule copiée", LANGS[picked.lang], "success"), () => wmStore.pushToast("Copie refusée", "Le navigateur n’a pas donné accès au presse-papiers.", "error")) },
+            at > 0 && { label: "Monter", icon: ArrowUp, run: () => moveCell(picked.id, -1) },
+            at < cells.length - 1 && { label: "Descendre", icon: ArrowDown, run: () => moveCell(picked.id, 1) },
+            { label: "Supprimer", icon: Trash2, danger: true, run: () => void removeCell(picked) },
+          ]}
+        />
+      )}
+    </div>
+  );
+};
+
+const Table: React.FC<{ rows: readonly Record<string, unknown>[] }> = ({ rows }) => {
+  const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))];
+  const show = (v: unknown) => (v === null || v === undefined ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v));
+  return (
+    <div className="overflow-x-auto">
+      <table className="tl-table">
+        <thead><tr>{cols.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+        <tbody>{rows.slice(0, 100).map((r, i) => <tr key={i}>{cols.map((c) => <td key={c}>{show(r[c])}</td>)}</tr>)}</tbody>
+      </table>
+      <p className="tl-small mt-1.5">{rows.length > 100 ? `100 premières lignes sur ${rows.length}` : `${rows.length} ligne${rows.length > 1 ? "s" : ""}`}</p>
     </div>
   );
 };

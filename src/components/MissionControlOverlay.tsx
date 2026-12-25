@@ -1,4 +1,5 @@
 import { Box, Layers, LayoutGrid, Plus, Save, Trash2, X } from "lucide-react";
+import { askText } from "./horizon/ask.ts";
 import React, { useEffect, useState } from "react";
 import { useViewport } from "../core/use-viewport.ts";
 import { APP_CATALOG, useWm, wmStore, type AppId, type SnapZone, type WorkspaceId } from "../wm/wm-store.ts";
@@ -90,13 +91,13 @@ export const MissionControlOverlay: React.FC = () => {
       if (item.snap !== "none") wmStore.snapWindow(id, item.snap);
     }
     wmStore.setMissionControl(false);
-    wmStore.pushToast("Desktop Profile Applied", prof.name, "success");
+    wmStore.pushToast("Disposition appliquée", prof.name, "success");
   };
 
-  const saveCurrentProfile = () => {
+  const saveCurrentProfile = async () => {
     const visible = activeWins.filter((w) => !w.minimized && w.appId !== "wayland-surface" && w.appId !== "custom-app");
     if (visible.length === 0) return;
-    const name = window.prompt("Save current window layout as profile:", "My Workspace");
+    const name = await askText({ title: "Enregistrer cette disposition", action: "Enregistrer", value: "Mon bureau" });
     if (!name?.trim()) return;
     const prof: DesktopProfile = {
       id: `prof-${Date.now().toString(36)}`,
@@ -111,7 +112,7 @@ export const MissionControlOverlay: React.FC = () => {
     } catch {
       // ignore
     }
-    wmStore.pushToast("Profile Saved", prof.name, "success");
+    wmStore.pushToast("Disposition enregistrée", prof.name, "success");
   };
 
   const deleteProfile = (id: string) => {
@@ -143,7 +144,7 @@ export const MissionControlOverlay: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2 w-full max-w-3xl">
           <div className="flex items-center gap-2 text-xs font-medium text-zinc-200">
             <Layers className="w-4 h-4 text-violet-400" />
-            <span>Spatial Mission Control</span>
+            <span>Toutes les fenêtres</span>
             <span className="text-zinc-500 font-mono text-[11px]">· Desktop {wm.activeWorkspace}</span>
           </div>
 
@@ -166,7 +167,7 @@ export const MissionControlOverlay: React.FC = () => {
               className="flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/35 text-violet-200 transition"
             >
               <Save className="w-3 h-3" />
-              Save Layout
+              Enregistrer la disposition
             </button>
           </div>
         </div>
@@ -191,7 +192,7 @@ export const MissionControlOverlay: React.FC = () => {
                   type="button"
                   onClick={() => deleteProfile(prof.id)}
                   className="pr-2 text-zinc-500 hover:text-rose-400"
-                  title="Delete saved profile"
+                  title="Supprimer cette disposition"
                 >
                   <Trash2 className="w-2.5 h-2.5" />
                 </button>
@@ -231,7 +232,7 @@ export const MissionControlOverlay: React.FC = () => {
                         className={`h-2 flex-1 max-w-[26px] rounded-full bg-gradient-to-r ${APP_CATALOG[w.appId].accent}`}
                       />
                     ))}
-                  {count === 0 && <span className="text-[10px] text-zinc-500">Empty</span>}
+                  {count === 0 && <span className="text-[10px] text-zinc-500">Vide</span>}
                 </div>
               </button>
             );
@@ -255,7 +256,7 @@ export const MissionControlOverlay: React.FC = () => {
                 className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white hover:brightness-110 transition"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Open Agent Studio
+                Ouvrir l’agent
               </button>
               <button
                 type="button"
@@ -263,7 +264,7 @@ export const MissionControlOverlay: React.FC = () => {
                 className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium bg-fuchsia-500/20 hover:bg-fuchsia-500/30 border border-fuchsia-400/35 text-fuchsia-200 transition"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Open Agent Swarm
+                Ouvrir plusieurs agents
               </button>
               <button
                 type="button"
@@ -271,7 +272,7 @@ export const MissionControlOverlay: React.FC = () => {
                 className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium bg-white/10 hover:bg-white/15 border border-white/15 text-white transition"
               >
                 <Plus className="w-3.5 h-3.5" />
-                New Kitty Terminal
+                Nouveau terminal
               </button>
             </div>
           </div>
@@ -316,7 +317,7 @@ export const MissionControlOverlay: React.FC = () => {
                         wmStore.closeWindow(win.id);
                       }}
                       className="p-1 rounded-lg text-zinc-400 hover:text-rose-300 hover:bg-rose-500/20 transition"
-                      title="Close window"
+                      title="Fermer la fenêtre"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -329,20 +330,20 @@ export const MissionControlOverlay: React.FC = () => {
                     <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/8">
                       <span className="text-[10px] font-mono text-zinc-500">
                         {win.pinned
-                          ? "Pinned PiP"
+                          ? "Épinglée"
                           : win.minimized
-                          ? "Minimized"
+                          ? "Réduite"
                           : win.maximized
-                          ? "Maximized"
+                          ? "Agrandie"
                           : win.snap !== "none"
-                          ? `Snap: ${win.snap}`
+                          ? "Ancrée"
                           : `${Math.round(win.width)}×${Math.round(win.height)}`}
                       </span>
                       <div
                         onClick={(e) => e.stopPropagation()}
                         className="flex items-center gap-1"
                       >
-                        <span className="text-[10px] text-zinc-500 mr-0.5">Move:</span>
+                        <span className="text-[10px] text-zinc-500 mr-0.5">Déplacer :</span>
                         {WORKSPACES.map((targetWs) => (
                           <button
                             key={targetWs}
@@ -368,7 +369,7 @@ export const MissionControlOverlay: React.FC = () => {
       </div>
 
       <div className="text-center text-[11px] text-zinc-500 font-mono">
-        Click a window to focus · ESC to close · ⌘E Spatial Mission Control · ⌘⇧V Clipboard · ⌃1–4 Switch Desktop
+        Click a window to focus · ESC to close · ⌘E Toutes les fenêtres · ⌘⇧V Clipboard · ⌃1–4 Switch Desktop
       </div>
     </div>
   );

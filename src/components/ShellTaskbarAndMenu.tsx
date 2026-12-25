@@ -25,12 +25,14 @@ import {
   Terminal,
   Wifi,
   Workflow,
+  Hammer,
 } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { modStore, useMods } from "../core/mod-store.ts";
 import { APP_CATALOG, useWm, wmStore, type AppId, type WorkspaceId } from "../wm/wm-store.ts";
 
 const ICON_MAP: Partial<Record<AppId, React.ComponentType<{ className?: string }>>> = {
+  forge: Hammer,
   "t3-code": Sparkles,
   "agent-studio": Bot,
   "agent-swarm": Network,
@@ -52,6 +54,7 @@ const ICON_MAP: Partial<Record<AppId, React.ComponentType<{ className?: string }
 };
 
 const DESKTOP_ICON_APPS: readonly AppId[] = [
+  "forge",
   "t3-code",
   "agent-studio",
   "explorer",
@@ -64,6 +67,7 @@ const DESKTOP_ICON_APPS: readonly AppId[] = [
 ];
 
 const SPRINGBOARD_APPS: readonly AppId[] = [
+  "forge",
   "agent-studio",
   "agent-swarm",
   "ide",
@@ -83,6 +87,7 @@ const SPRINGBOARD_APPS: readonly AppId[] = [
 ];
 
 const VISION_RAIL_APPS: readonly AppId[] = [
+  "forge",
   "agent-studio",
   "ide",
   "terminal",
@@ -521,7 +526,7 @@ export const ShellTaskbarAndMenu: React.FC<{ embedded3d?: boolean }> = ({ embedd
             {/* Quick Pinned Icons for Win11 / KDE / XFCE */}
             {(isWin11 || isKde || isXfce) && (
               <div className="flex items-center gap-1 mx-1">
-                {(["agent-studio", "terminal", "ide", "explorer", "mod-studio", "rune-settings"] as AppId[]).map((id) => {
+                {(["forge", "agent-studio", "terminal", "ide", "explorer", "mod-studio", "rune-settings"] as AppId[]).map((id) => {
                   const def = APP_CATALOG[id];
                   const Icon = ICON_MAP[id] ?? Sparkles;
                   const open = wsWins.some((w) => w.appId === id);

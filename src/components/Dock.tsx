@@ -15,6 +15,7 @@ import {
   Gem,
   GitBranch,
   Globe,
+  Hammer,
   Grid2x2,
   Layers,
   Monitor,
@@ -43,6 +44,7 @@ import { APP_CATALOG, useWm, wmStore, type AppId } from "../wm/wm-store.ts";
 import { ReactiveSurfaceSlot } from "./ReactiveSurfaceHost.tsx";
 
 const APP_ICONS: Record<AppId, React.ComponentType<{ className?: string; style?: React.CSSProperties }>> = {
+  forge: Hammer,
   "t3-code": Sparkles,
   "agent-studio": Bot,
   "agent-swarm": Network,
@@ -80,6 +82,7 @@ const APP_ICONS: Record<AppId, React.ComponentType<{ className?: string; style?:
 };
 
 const PINNED_DOCK_IDS: readonly AppId[] = [
+  "forge",
   "t3-code",
   "agent-studio",
   "agent-swarm",
@@ -201,7 +204,7 @@ export const Dock: React.FC<{ embedded3d?: boolean }> = ({ embedded3d = false })
     }),
     {
       key: "__mission__",
-      label: "Mission Control",
+      label: "Toutes les fenêtres",
       shortcut: "⌘E",
       icon: Layers,
       isActive: wm.missionControlOpen,

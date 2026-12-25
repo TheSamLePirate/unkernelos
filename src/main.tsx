@@ -2,13 +2,27 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { Desktop } from "./components/Desktop.tsx";
 import { pwaStore } from "./core/pwa-service.ts";
+import { wmStore } from "./wm/wm-store.ts";
+import "./fonts.css";
 import "./index.css";
 import { bootstrapCompanion } from "./core/companion-config.ts";
 import { startCompanionBridge } from "./core/companion-bridge.ts";
 
-// Register unified PWA + COOP/COEP Isolation Service Worker before VM boot
-// so SharedArrayBuffer + Web Worker + multi-vCPU SMP activate on static hosts (GitHub Pages).
-void pwaStore.registerServiceWorker();
+// Shared memory (several processors, the kernel in workers) needs an isolated
+// page. Where the host does not send the headers the worker does, after a reload.
+const registering = pwaStore.registerServiceWorker();
+if (!self.crossOriginIsolated && (await registering)) await new Promise(() => {});
+
+// A tab left open while a new version was deployed: the files of apps it has
+// not opened yet are gone from the server.
+window.addEventListener("vite:preloadError", () => {
+  wmStore.pushToast(
+    "unkernelOS a été mis à jour",
+    "Rechargez la page pour ouvrir cette app. Vos fichiers restent en place.",
+    "info",
+    { label: "Recharger", run: () => window.location.reload() },
+  );
+});
 
 try {
   await bootstrapCompanion();
@@ -21,6 +35,8 @@ try {
 }
 const stopCompanion = startCompanionBridge();
 if (import.meta.hot) import.meta.hot.dispose(stopCompanion);
+
+if (import.meta.env.DEV) void import("./core/dev-hooks.ts");
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

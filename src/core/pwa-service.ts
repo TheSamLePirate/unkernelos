@@ -54,46 +54,41 @@ class PwaStore {
     for (const fn of this.listeners) fn();
   }
 
-  public async registerServiceWorker(): Promise<void> {
-    if (typeof navigator === "undefined" || !("serviceWorker" in navigator) || !window.isSecureContext) {
-      return;
-    }
+  /**
+   * Registers the service worker. On hosts that send no COOP/COEP headers
+   * (GitHub Pages) the worker adds them, from the next load on: the first visit
+   * reloads once. Resolves true when that reload is on its way, so nothing
+   * heavy starts in a page about to go.
+   */
+  public async registerServiceWorker(): Promise<boolean> {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator) || !window.isSecureContext) return false;
     const base = (import.meta.env.BASE_URL || "/").replace(/\/?$/, "/");
     try {
-      const reg = await navigator.serviceWorker.register(`${base}sw.js`, {
-        scope: base,
-        updateViaCache: "none",
-      });
-      this.update({
-        swReady: Boolean(reg.active || navigator.serviceWorker.controller),
-        crossOriginIsolated: Boolean(self.crossOriginIsolated),
-        sharedArrayBuffer: typeof SharedArrayBuffer === "function",
-      });
-
-      // On static hosts (like GitHub Pages) that don't send COOP/COEP headers natively,
-      // reload ONCE after our COOP/COEP Service Worker activates so SharedArrayBuffer + multi-vCPU SMP unlock!
-      const COI_RELOAD_KEY = "unkernelos:coi-reloaded:v1";
-      if (!self.crossOriginIsolated && !sessionStorage.getItem(COI_RELOAD_KEY)) {
-        const triggerReloadOnce = () => {
-          if (!self.crossOriginIsolated && !sessionStorage.getItem(COI_RELOAD_KEY)) {
-            sessionStorage.setItem(COI_RELOAD_KEY, "1");
-            window.location.reload();
-          }
-        };
-
-        if (navigator.serviceWorker.controller) {
-          triggerReloadOnce();
-        } else {
-          navigator.serviceWorker.addEventListener("controllerchange", triggerReloadOnce, {
-            once: true,
-          });
-        }
-      } else if (self.crossOriginIsolated) {
-        sessionStorage.removeItem(COI_RELOAD_KEY);
-      }
+      const reg = await navigator.serviceWorker.register(`${base}sw.js`, { scope: base, updateViaCache: "none" });
+      this.update({ swReady: Boolean(reg.active || navigator.serviceWorker.controller) });
     } catch (err) {
-      console.warn("[unkernelOS] PWA/COI service worker registration failed:", err);
+      console.warn("[unkernelOS] service worker registration failed:", err);
+      return false;
     }
+    const RELOADED = "unkernelos:coi-reloaded:v1";
+    if (self.crossOriginIsolated) {
+      sessionStorage.removeItem(RELOADED);
+      return false;
+    }
+    if (sessionStorage.getItem(RELOADED)) return false;
+    // Ten seconds without a worker: start with one processor rather than not at all.
+    const controlled =
+      navigator.serviceWorker.controller !== null ||
+      // A forced reload goes around a worker that is already there.
+      (await navigator.serviceWorker.getRegistration(base))?.active?.state === "activated" ||
+      (await new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(false), 10_000);
+        navigator.serviceWorker.addEventListener("controllerchange", () => { clearTimeout(timer); resolve(true); }, { once: true });
+      }));
+    if (!controlled) return false;
+    sessionStorage.setItem(RELOADED, "1");
+    window.location.reload();
+    return true;
   }
 
   public async promptInstall(): Promise<boolean> {

@@ -58,7 +58,7 @@ export const MobileNavBar: React.FC = () => {
           }`}
         >
           <Bot className="w-5 h-5" />
-          <span className="text-[10px] font-medium leading-none">Studio</span>
+          <span className="text-[10px] font-medium leading-none">Agent</span>
         </button>
 
         <button
@@ -100,7 +100,7 @@ export const MobileNavBar: React.FC = () => {
               </span>
             )}
           </div>
-          <span className="text-[10px] font-medium leading-none">Windows</span>
+          <span className="text-[10px] font-medium leading-none">Fenêtres</span>
         </button>
 
         <button
@@ -117,7 +117,7 @@ export const MobileNavBar: React.FC = () => {
           }`}
         >
           <SlidersHorizontal className="w-5 h-5" />
-          <span className="text-[10px] font-medium leading-none">Control</span>
+          <span className="text-[10px] font-medium leading-none">Réglages</span>
         </button>
       </nav>
     </div>

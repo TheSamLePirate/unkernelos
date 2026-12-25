@@ -1,20 +1,22 @@
 import { Effect } from "effect";
 import {
+  Ellipsis,
   Eraser,
   Folder,
   Globe,
-  Package,
   Play,
-  PlayCircle,
   Plus,
-  RefreshCw,
   Square,
-  Terminal,
   Trash2,
 } from "lucide-react";
 import React, { useCallback, useEffect, useState } from "react";
 import { appRuntime, GuestFsService, VmService } from "../../core/runtime.ts";
 import { useWm, wmStore } from "../../wm/wm-store.ts";
+import { ActionMenu, below } from "../horizon/ActionMenu.tsx";
+import { askConfirm } from "../horizon/ask.ts";
+import { Tool } from "../horizon/Tool.tsx";
+
+const FIELD = "h-9 pointer-coarse:h-11 min-w-0 w-full rounded-lg bg-white/8 px-3 text-[13px] text-zinc-100";
 
 interface ServiceDef {
   readonly id: string;
@@ -29,14 +31,14 @@ const STORAGE_KEY = "unkernelos:services:v1";
 const DEFAULT_SERVICES: ServiceDef[] = [
   {
     id: "svc-python-http",
-    name: "Python Static Server",
+    name: "Partage de fichiers",
     cwd: "/home/user/workspace",
     command: "python3 -m http.server 8000 --bind 0.0.0.0",
     port: 8000,
   },
   {
     id: "svc-bun-hello",
-    name: "Bun Hello API",
+    name: "Exemple d’API",
     cwd: "/home/user/workspace",
     command: `bun -e 'Bun.serve({ port: 3000, fetch: () => Response.json({ ok: true, os: "unkernelOS", time: new Date().toISOString() }) }); console.log("Listening on :3000");'`,
     port: 3000,
@@ -66,6 +68,7 @@ export const ServiceRunnerApp: React.FC = () => {
   const [newCmd, setNewCmd] = useState("");
   const [newPort, setNewPort] = useState("3000");
   const [creating, setCreating] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [pkgScripts, setPkgScripts] = useState<readonly { name: string; cmd: string; badge?: string }[]>([]);
 
   const selected = services.find((s) => s.id === selectedId) ?? services[0] ?? null;
@@ -136,7 +139,7 @@ export const ServiceRunnerApp: React.FC = () => {
       )
       .join("; ");
     const logCmd = selected
-      ? `echo "===LOGS==="; tail -n 120 /tmp/unkernel-svc-${selected.id}.log 2>/dev/null || echo "(No logs yet — click Start to launch service)"`
+      ? `echo "===LOGS==="; tail -n 120 /tmp/unkernel-svc-${selected.id}.log 2>/dev/null || echo "Rien pour l’instant."`
       : "";
 
     const res = await appRuntime.runPromise(
@@ -178,10 +181,10 @@ echo "Started PID $(cat ${pidFile})"
       Effect.either(Effect.flatMap(VmService, (vm) => vm.execShell(script)))
     );
     if (res._tag === "Right" && res.right.exitCode === 0) {
-      wmStore.pushToast("Service Started", `${svc.name} running in background`, "success");
+      wmStore.pushToast("Serveur lancé", svc.name, "success");
       setTimeout(() => void pollStatus(), 400);
     } else {
-      wmStore.pushToast("Service Error", "Failed to start service", "error");
+      wmStore.pushToast("Lancement impossible", svc.name, "error");
     }
   };
 
@@ -194,7 +197,7 @@ echo "Started PID $(cat ${pidFile})"
         )
       )
     );
-    wmStore.pushToast("Service Stopped", svc.name, "info");
+    wmStore.pushToast("Serveur arrêté", svc.name, "info");
     setTimeout(() => void pollStatus(), 300);
   };
 
@@ -248,212 +251,103 @@ echo "Started PID $(cat ${pidFile})"
     if (!selected) return;
     const dir = wm.activeWorkspaceDir || "/home/user/workspace";
     persist(services.map((s) => (s.id === selected.id ? { ...s, cwd: dir } : s)));
-    wmStore.pushToast("Working Dir Updated", `${selected.name} → ${dir}`, "info");
+    wmStore.pushToast("Dossier changé", dir, "info");
   };
 
+  const remove = async (svc: ServiceDef) => {
+    const ok = await askConfirm({ title: `Retirer ${svc.name} ?`, text: "Le serveur est arrêté et quitte la liste. Vos fichiers restent.", action: "Retirer", danger: true });
+    if (!ok) return;
+    if (runningPids[svc.id]) await stopService(svc);
+    persist(services.filter((x) => x.id !== svc.id));
+  };
+  const pid = selected ? runningPids[selected.id] : null;
+
   return (
-    <div className="flex flex-col md:flex-row w-full h-full bg-[#090b12]/96 overflow-hidden">
-      {/* Left Services List */}
-      <aside className="w-full md:w-64 max-h-52 md:max-h-none shrink-0 bg-black/35 border-b md:border-b-0 md:border-r border-white/10 p-3 flex flex-col gap-2.5 overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-white flex items-center gap-1.5">
-            <PlayCircle className="w-4 h-4 text-emerald-400" />
-            Linux Services
-          </span>
-          <button
-            type="button"
-            onClick={() => setCreating((v) => !v)}
-            className="p-1 rounded-lg bg-violet-500/25 hover:bg-violet-500/40 text-violet-200"
-            title="New Background Service"
-          >
-            <Plus className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {creating && (
-          <div className="p-2.5 rounded-2xl bg-white/[0.04] border border-white/12 space-y-2">
-            <input
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Service name (e.g. Vite Dev)"
-              className="w-full px-2 py-1 rounded-lg bg-black/50 border border-white/10 text-xs text-zinc-100 outline-none"
-            />
-            <input
-              value={newCmd}
-              onChange={(e) => setNewCmd(e.target.value)}
-              placeholder="Command (e.g. bun run dev)"
-              className="w-full px-2 py-1 rounded-lg bg-black/50 border border-white/10 text-xs font-mono text-zinc-100 outline-none"
-            />
-            <div className="flex gap-1.5">
-              <input
-                value={newPort}
-                onChange={(e) => setNewPort(e.target.value)}
-                placeholder="Port"
-                className="w-20 px-2 py-1 rounded-lg bg-black/50 border border-white/10 text-xs font-mono text-zinc-100 outline-none"
-              />
+    <div className="@container h-full w-full hz-app">
+      <div className="flex h-full flex-col @2xl:flex-row">
+        <aside className="flex max-h-[45%] shrink-0 flex-col gap-4 overflow-y-auto border-b border-white/10 p-3 @2xl:max-h-none @2xl:w-64 @2xl:border-r @2xl:border-b-0">
+          <div>
+            {services.map((svc) => (
               <button
+                key={svc.id}
                 type="button"
-                onClick={addService}
-                className="flex-1 py-1 rounded-lg text-xs font-medium bg-violet-600 hover:bg-violet-500 text-white"
+                aria-current={selected?.id === svc.id || undefined}
+                onClick={() => setSelectedId(svc.id)}
+                className="flex min-h-10 w-full items-center gap-3 rounded-lg px-2.5 text-left text-[13px] text-zinc-200 hover:bg-white/6 aria-[current]:bg-white/12 pointer-coarse:min-h-12 pointer-coarse:text-[15px]"
               >
-                Add Service
+                <span className={`h-2 w-2 shrink-0 rounded-full ${runningPids[svc.id] ? "bg-(--hz-ok)" : "border border-zinc-400"}`} />
+                <span className="min-w-0 flex-1 truncate">{svc.name}</span>
+                <span className="text-xs text-zinc-300">{runningPids[svc.id] ? "En marche" : "Arrêté"}</span>
               </button>
-            </div>
+            ))}
           </div>
-        )}
-
-        {pkgScripts.length > 0 && (
-          <div className="p-2 rounded-2xl bg-emerald-500/8 border border-emerald-400/20 space-y-1.5">
-            <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
-              <Package className="w-3 h-3" />
-              package.json ({wm.activeWorkspaceDir.split("/").pop()})
-            </div>
-            <div className="flex flex-wrap gap-1">
+          {pkgScripts.length > 0 && (
+            <section>
+              <h3 className="px-2.5 pb-1 text-xs text-zinc-400">Commandes de {wm.activeWorkspaceDir.split("/").pop()}</h3>
               {pkgScripts.slice(0, 8).map((sc) => (
-                <button
-                  key={sc.name}
-                  type="button"
-                  onClick={() => addAndRunPkgScript(sc.name, sc.cmd)}
-                  title={sc.badge ? `${sc.badge}: ${sc.cmd}` : sc.cmd}
-                  className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/18 hover:bg-emerald-500/30 border border-emerald-400/30 text-[10px] font-mono text-emerald-100 transition"
-                >
-                  <Play className="w-2.5 h-2.5" />
-                  {sc.name}
+                <button key={sc.name} type="button" title={sc.badge ?? sc.cmd} onClick={() => addAndRunPkgScript(sc.name, sc.cmd)} className="flex min-h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left font-mono text-[13px] text-zinc-200 hover:bg-white/8 pointer-coarse:min-h-11">
+                  <Play className="h-3.5 w-3.5 text-(--hz-accent)" />
+                  <span className="truncate">{sc.name}</span>
                 </button>
               ))}
-            </div>
-          </div>
-        )}
-
-        <div className="space-y-1.5 flex-1">
-          {services.map((svc) => {
-            const pid = runningPids[svc.id];
-            const active = selected?.id === svc.id;
-            return (
-              <div
-                key={svc.id}
-                onClick={() => setSelectedId(svc.id)}
-                className={`group p-2.5 rounded-2xl border cursor-pointer transition ${
-                  active
-                    ? "bg-violet-500/18 border-violet-400/40"
-                    : "bg-white/[0.02] border-white/8 hover:bg-white/[0.06]"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className={`w-2 h-2 rounded-full shrink-0 ${
-                        pid ? "bg-emerald-400 animate-pulse" : "bg-zinc-600"
-                      }`}
-                    />
-                    <span className="text-xs font-medium text-white truncate">{svc.name}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      persist(services.filter((x) => x.id !== svc.id));
-                    }}
-                    className="opacity-0 group-hover:opacity-100 text-zinc-500 hover:text-rose-400"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                </div>
-                <div className="mt-1 flex items-center justify-between text-[10px] font-mono text-zinc-500">
-                  <span>{pid ? `PID ${pid}` : "Stopped"}</span>
-                  {svc.port && <span className="text-cyan-400">:{svc.port}</span>}
-                </div>
+            </section>
+          )}
+          {creating ? (
+            <form
+              className="space-y-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                addService();
+              }}
+            >
+              <input autoFocus aria-label="Nom" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Nom" className={FIELD} />
+              <input aria-label="Commande" value={newCmd} onChange={(e) => setNewCmd(e.target.value)} placeholder="Commande, ex. bun run dev" className={FIELD + " font-mono"} />
+              <input aria-label="Port" inputMode="numeric" value={newPort} onChange={(e) => setNewPort(e.target.value)} placeholder="Port" className={FIELD} />
+              <div className="flex gap-2">
+                <button type="submit" disabled={!newName.trim() || !newCmd.trim()} className="hz-btn hz-btn-primary">Ajouter</button>
+                <button type="button" onClick={() => setCreating(false)} className="hz-btn">Annuler</button>
               </div>
-            );
-          })}
-        </div>
-      </aside>
+            </form>
+          ) : (
+            <button type="button" onClick={() => setCreating(true)} className="hz-btn self-start"><Plus size={16} /> Ajouter un serveur</button>
+          )}
+        </aside>
 
-      {/* Right Detail + Live Logs */}
-      <div className="flex-1 min-w-0 flex flex-col min-h-0">
         {selected ? (
-          <>
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-black/40 border-b border-white/10 shrink-0">
-              <div className="min-w-0">
-                <div className="text-sm font-semibold text-white">{selected.name}</div>
-                <div className="text-[11px] font-mono text-zinc-400 truncate max-w-xl">
-                  {selected.cwd} $ {selected.command}
-                </div>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="flex shrink-0 items-center gap-2 border-b border-white/10 p-3">
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate text-[15px] font-semibold">{selected.name}</h2>
+                <p className="truncate font-mono text-xs text-zinc-400" title={`${selected.cwd} $ ${selected.command}`}>{selected.command}</p>
               </div>
-
-              <div className="flex items-center gap-1.5">
-                {runningPids[selected.id] ? (
-                  <button
-                    type="button"
-                    onClick={() => void stopService(selected)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-rose-200 transition"
-                  >
-                    <Square className="w-3.5 h-3.5" />
-                    Stop
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => void startService(selected)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-emerald-500 to-teal-500 text-white hover:brightness-110 transition"
-                  >
-                    <Play className="w-3.5 h-3.5" />
-                    Start Daemon
-                  </button>
-                )}
-
-                {selected.port && (
-                  <button
-                    type="button"
-                    onClick={() => wmStore.openPreview(selected.port!, "/")}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs bg-cyan-500/18 hover:bg-cyan-500/28 border border-cyan-400/35 text-cyan-200 transition"
-                  >
-                    <Globe className="w-3.5 h-3.5" />
-                    Preview :{selected.port}
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={syncServiceCwd}
-                  className="p-1.5 rounded-xl bg-white/8 hover:bg-white/14 text-amber-300"
-                  title={`Use Active Workspace (${wm.activeWorkspaceDir})`}
-                >
-                  <Folder className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void clearSelectedLogs()}
-                  className="p-1.5 rounded-xl bg-white/8 hover:bg-white/14 text-zinc-300"
-                  title="Clear Logs"
-                >
-                  <Eraser className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void pollStatus()}
-                  className="p-1.5 rounded-xl bg-white/8 hover:bg-white/14 text-zinc-300"
-                  title="Refresh"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                </button>
-              </div>
+              {pid ? (
+                <>
+                  {selected.port && (
+                    <button type="button" title={`localhost:${selected.port}`} onClick={() => wmStore.openPreview(selected.port!, "/")} className="hz-btn hz-btn-primary"><Globe size={16} /> Voir</button>
+                  )}
+                  <button type="button" title={`Processus ${pid}`} onClick={() => void stopService(selected)} className="hz-btn"><Square size={15} /> Arrêter</button>
+                </>
+              ) : (
+                <button type="button" onClick={() => void startService(selected)} className="hz-btn hz-btn-primary"><Play size={16} /> Lancer</button>
+              )}
+              <Tool label="Plus d’actions" press={(e) => setMenu(below(e))}><Ellipsis /></Tool>
             </div>
-
-            <div className="flex-1 min-h-0 flex flex-col bg-[#06080e]">
-              <div className="px-3 py-1.5 bg-black/40 border-b border-white/8 flex items-center gap-1.5 text-[10px] font-mono text-zinc-400">
-                <Terminal className="w-3 h-3 text-cyan-400" />
-                LIVE LOG STREAM (/tmp/unkernel-svc-{selected.id}.log)
-              </div>
-              <pre className="flex-1 overflow-auto p-3.5 font-mono text-xs text-zinc-200 whitespace-pre-wrap select-text leading-relaxed">
-                {logs}
-              </pre>
-            </div>
-          </>
-        ) : (
-          <div className="flex-1 flex items-center justify-center text-xs text-zinc-500">
-            Select or create a background Linux service.
+            <pre aria-label="Journal" className="min-h-0 flex-1 overflow-auto bg-(--hz-app-well) p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-zinc-200 select-text">{logs}</pre>
+            {menu && (
+              <ActionMenu
+                label={selected.name}
+                at={menu}
+                close={() => setMenu(null)}
+                actions={[
+                  { icon: Folder, label: "Lancer depuis le projet actif", run: syncServiceCwd },
+                  { icon: Eraser, label: "Vider le journal", run: () => void clearSelectedLogs() },
+                  { icon: Trash2, label: "Retirer de la liste", danger: true, run: () => void remove(selected) },
+                ]}
+              />
+            )}
           </div>
+        ) : (
+          <p className="m-auto p-6 text-sm text-zinc-300">Ajoutez un serveur pour le lancer d’ici.</p>
         )}
       </div>
     </div>

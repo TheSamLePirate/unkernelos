@@ -37,6 +37,7 @@ import {
   type SurfaceSlot,
 } from "./reactive-mod-engine.ts";
 import { swarmStore } from "./swarm-store.ts";
+import { askConfirm, askText } from "../components/horizon/ask.ts";
 import { t3CodeStore } from "./t3code-store.ts";
 import { workflowsStore } from "./workflows-store.ts";
 import {
@@ -1588,9 +1589,11 @@ export async function executeOsAction(
         throw new Error(`Blocked by Agent OS Firewall (Read-Only mode): '${method}' is disabled.`);
       }
       if (mode === "supervised" && SENSITIVE_METHODS.has(method)) {
-        const ok = window.confirm(
-          `unkernelOS Agent Firewall\n\nAllow agent (${meta.source}) to run:\n${method}\n\nParams:\n${JSON.stringify(params, null, 2).slice(0, 400)}`
-        );
+        const ok = await askConfirm({
+          title: "Un agent demande votre accord",
+          text: `Il veut utiliser « ${method} » avec : ${JSON.stringify(params).slice(0, 400)}`,
+          action: "Autoriser",
+        });
         if (!ok) {
           throw new Error(`User denied agent action '${method}'`);
         }
@@ -1830,7 +1833,7 @@ async function dispatchOsAction(method: string, p: Record<string, unknown>): Pro
       const url = String(p.url ?? "").trim();
       if (!/^https?:\/\//i.test(url)) throw new Error("url must start with http:// or https://");
       const win = window.open(url, "_blank", "noopener,noreferrer");
-      wmStore.pushToast("Opened URL", url, "info", { label: "Open Link", url });
+      wmStore.pushToast("Lien ouvert", url, "info", { label: "Ouvrir", url });
       return { opened: Boolean(win), url };
     }
 
@@ -2291,20 +2294,20 @@ async function dispatchOsAction(method: string, p: Record<string, unknown>): Pro
       a.download = filename;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
-      wmStore.pushToast("File Downloaded", filename, "success");
+      wmStore.pushToast("Fichier récupéré", filename, "success");
       return { downloaded: true, filename, bytes: copy.byteLength };
     }
 
     case "browser.prompt": {
-      const question = String(p.question ?? "Agent asks:");
+      const question = String(p.question ?? "Un agent vous pose une question");
       const def = typeof p.defaultValue === "string" ? p.defaultValue : "";
-      const answer = window.prompt(question, def);
+      const answer = await askText({ title: question, action: "Répondre", value: def });
       return { answered: answer !== null, value: answer };
     }
 
     case "browser.confirm": {
-      const question = String(p.question ?? "Confirm agent action?");
-      const confirmed = window.confirm(question);
+      const question = String(p.question ?? "Un agent demande votre accord");
+      const confirmed = await askConfirm({ title: question, action: "Oui" });
       return { confirmed };
     }
 
@@ -2401,7 +2404,7 @@ async function dispatchOsAction(method: string, p: Record<string, unknown>): Pro
         guestPath: typeof p.guestPath === "string" ? p.guestPath : undefined,
         createdBy: "Agent OS API",
       });
-      wmStore.pushToast("New WebOS App Installed", `${installed.emoji} ${installed.title}`, "success");
+      wmStore.pushToast("Mini-app ajoutée", installed.title, "success");
       if (p.open !== false) {
         wmStore.openDynamicApp(installed);
       }
@@ -2520,7 +2523,7 @@ async function dispatchOsAction(method: string, p: Record<string, unknown>): Pro
       if (!id) throw new Error("id is required");
       const applied = modStore.applyVariant(id);
       if (!applied) throw new Error(`Unknown OS variant '${id}'`);
-      wmStore.pushToast("OS Variant Applied", `${applied.emoji} ${applied.name}`, "success");
+      wmStore.pushToast("Apparence changée", applied.name, "success");
       return { applied: { id: applied.id, name: applied.name, desktop3d: applied.desktop3d ?? null } };
     }
 
@@ -2748,8 +2751,8 @@ async function dispatchOsAction(method: string, p: Record<string, unknown>): Pro
       }
       if (typeof p.enabled === "boolean") {
         wmStore.pushToast(
-          next.enabled ? "Bureau Spatial 3D Activé" : "Bureau 2D Restauré",
-          next.enabled ? `Layout 3D : ${next.layout} · Pièce : ${next.scene}` : "Retour au bureau 2D.",
+          next.enabled ? "Bureau 3D" : "Bureau classique",
+          next.enabled ? "Le bureau est maintenant en trois dimensions." : "Le bureau est de nouveau à plat.",
           "info"
         );
       }
@@ -3005,7 +3008,7 @@ async function dispatchOsAction(method: string, p: Record<string, unknown>): Pro
     case "mod.reset": {
       modStore.resetAll();
       reactiveEngine.resetAll();
-      wmStore.pushToast("OS Mods Reset", "All mods & reactive bindings restored to unkernelOS Stock.", "info");
+      wmStore.pushToast("Apparence d’origine", "Toutes les personnalisations ont été retirées.", "info");
       return { reset: true };
     }
 

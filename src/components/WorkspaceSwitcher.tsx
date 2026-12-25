@@ -65,7 +65,7 @@ export const WorkspaceSwitcher: React.FC = () => {
 
   const selectWorkspace = (dir: string) => {
     wmStore.setWorkspaceDir(dir);
-    wmStore.pushToast("Active Workspace", dir, "info");
+    wmStore.pushToast("Dossier de travail", dir, "info");
     setOpen(false);
   };
 
@@ -86,10 +86,10 @@ export const WorkspaceSwitcher: React.FC = () => {
     if (res._tag === "Right") {
       setNewProjectName("");
       wmStore.setWorkspaceDir(full);
-      wmStore.pushToast("Workspace Created", full, "success");
+      wmStore.pushToast("Dossier créé", full, "success");
       setOpen(false);
     } else {
-      wmStore.pushToast("Workspace Error", String(res.left), "error");
+      wmStore.pushToast("Dossier non créé", String(res.left), "error");
     }
   };
 
@@ -124,13 +124,13 @@ export const WorkspaceSwitcher: React.FC = () => {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
                 <Folder className="w-3.5 h-3.5 text-amber-400" />
-                Active Working Directory
+                Dossier de travail
               </div>
               <button
                 type="button"
                 onClick={() => void loadProjects()}
                 className="p-1 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white"
-                title="Refresh workspace projects"
+                title="Actualiser les projets"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
               </button>
@@ -152,7 +152,7 @@ export const WorkspaceSwitcher: React.FC = () => {
                 onClick={() => customPath.trim() && selectWorkspace(customPath)}
                 className="px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-[11px] font-medium text-amber-200 transition"
               >
-                Use
+                Choisir
               </button>
             </div>
 
@@ -162,7 +162,7 @@ export const WorkspaceSwitcher: React.FC = () => {
                 value={newProjectName}
                 onChange={(e) => setNewProjectName(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && void createProject()}
-                placeholder="New project in ~/workspace/..."
+                placeholder="Nouveau dossier dans ~/workspace"
                 className="flex-1 px-2.5 py-1.5 rounded-xl bg-black/40 border border-white/10 text-[11px] font-mono text-zinc-100 outline-none focus:border-violet-400/50"
               />
               <button
@@ -172,7 +172,7 @@ export const WorkspaceSwitcher: React.FC = () => {
                 className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-violet-600/85 hover:bg-violet-500 disabled:opacity-40 text-[11px] font-medium text-white transition"
               >
                 <FolderPlus className="w-3.5 h-3.5" />
-                Create
+                Créer
               </button>
             </div>
 
@@ -187,7 +187,7 @@ export const WorkspaceSwitcher: React.FC = () => {
                 className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500/20 to-cyan-500/20 hover:from-emerald-500/30 hover:to-cyan-500/30 border border-emerald-400/35 text-[11px] font-medium text-emerald-200 transition"
               >
                 <HardDrive className="w-3.5 h-3.5" />
-                Mount Real Local Folder (9P → /mnt/host)
+                Ouvrir un dossier de cet ordinateur
               </button>
               {hostMounts.map((m) => (
                 <div
@@ -206,7 +206,7 @@ export const WorkspaceSwitcher: React.FC = () => {
                     type="button"
                     onClick={() => void hostMountManager.unmount(m.mountPath)}
                     className="p-0.5 text-zinc-400 hover:text-rose-300 shrink-0"
-                    title="Unmount 9P Folder"
+                    title="Retirer ce dossier"
                   >
                     <Unplug className="w-3 h-3" />
                   </button>
@@ -217,7 +217,7 @@ export const WorkspaceSwitcher: React.FC = () => {
             {/* Project List */}
             <div className="max-h-44 overflow-y-auto space-y-1 pr-0.5">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 px-1">
-                Projects &amp; Recent Folders
+                Projets et dossiers récents
               </div>
               {allDirs.map((dir) => {
                 const active = dir === wm.activeWorkspaceDir;
@@ -246,7 +246,7 @@ export const WorkspaceSwitcher: React.FC = () => {
             {/* 1-Click Open Active Workspace In... */}
             <div className="pt-2 border-t border-white/10 space-y-1.5">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 px-0.5">
-                Open Active Workspace In
+                Ouvrir ce dossier dans
               </div>
               <div className="grid grid-cols-3 gap-1.5">
                 <button
@@ -291,7 +291,7 @@ export const WorkspaceSwitcher: React.FC = () => {
                   className="flex items-center justify-center gap-1 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-[11px] text-amber-200 transition"
                 >
                   <FolderOpen className="w-3 h-3" />
-                  Files
+                  Fichiers
                 </button>
                 <button
                   type="button"
@@ -313,7 +313,7 @@ export const WorkspaceSwitcher: React.FC = () => {
                   className="flex items-center justify-center gap-1 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-[11px] text-emerald-200 transition"
                 >
                   <PlayCircle className="w-3 h-3" />
-                  Services
+                  Serveurs
                 </button>
               </div>
             </div>

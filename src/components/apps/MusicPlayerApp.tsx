@@ -1,26 +1,5 @@
 import { Effect } from "effect";
-import {
-  ArrowDownLeft,
-  ArrowDownRight,
-  Disc3,
-  FolderOpen,
-  ListMusic,
-  Music2,
-  Pause,
-  Play,
-  Plus,
-  Radio,
-  Repeat,
-  Repeat1,
-  Search,
-  Shuffle,
-  SkipBack,
-  SkipForward,
-  Trash2,
-  Volume2,
-  VolumeX,
-  X,
-} from "lucide-react";
+import { ChevronDown, FolderOpen, Music2, Pause, Play, Plus, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Trash2, Volume2, VolumeX } from "lucide-react";
 import React, {
   useContext,
   useEffect,
@@ -34,8 +13,10 @@ import {
   useSurfaceRevision,
 } from "../../core/app-surface-registry.tsx";
 import { Mp3Player } from "../../core/mp3-player.ts";
+import { formatBytes } from "./settings/kit.tsx";
 import { appRuntime, GuestFsService } from "../../core/runtime.ts";
-import { wmStore } from "../../wm/wm-store.ts";
+import { askConfirm, askText } from "../horizon/ask.ts";
+import { Empty, errorText, IconButton, Note } from "./shared/tool.tsx";
 import "./music-player.css";
 const time = (value: number) =>
   Number.isFinite(value)
@@ -52,8 +33,7 @@ export function MusicPlayerApp() {
     picker = useRef<HTMLInputElement>(null),
     openedPath = useRef("");
   const [query, setQuery] = useState(""),
-    [importValue, setImportValue] = useState(""),
-    [importOpen, setImportOpen] = useState(false),
+    [pane, setPane] = useState<"list" | "detail">("list"),
     [busy, setBusy] = useState(false),
     [localError, setLocalError] = useState("");
   const current = state.tracks.find((t) => t.id === state.currentId),
@@ -67,7 +47,7 @@ export function MusicPlayerApp() {
     setLocalError("");
     void Promise.resolve()
       .then(fn)
-      .catch((e) => setLocalError(e instanceof Error ? e.message : String(e)));
+      .catch((e) => setLocalError(errorText(e)));
   };
   const importSource = async (args: Record<string, unknown>) => {
     if (typeof args.path === "string" && args.path.startsWith("/")) {
@@ -124,7 +104,7 @@ export function MusicPlayerApp() {
   };
   useAppSurface({
     document: "sonora:library",
-    title: current ? current.title + " · Sonora" : "Sonora · Musique",
+    title: current ? current.title + " · Musique" : "Musique",
     revision,
     status: state.error
       ? "disconnected"
@@ -137,7 +117,7 @@ export function MusicPlayerApp() {
       label: state.playing ? "Mettre la musique en pause" : "Lire la musique",
       glyph: state.playing ? "pause" : "play",
       primaryAction: "toggle",
-      value: current?.title ?? "Sonora",
+      value: current?.title ?? "Musique",
       detail: current
         ? current.artist + " · " + current.title
         : "Ajoutez vos MP3",
@@ -215,7 +195,7 @@ export function MusicPlayerApp() {
     if (!("mediaSession" in navigator) || !state.playing) return;
     mediaOwner = player;
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: current?.title ?? "Sonora",
+      title: current?.title ?? "Musique",
       artist: current?.artist ?? "",
       album: current?.album ?? "",
     });
@@ -255,14 +235,35 @@ export function MusicPlayerApp() {
     try {
       for (const file of Array.from(files)) await player.add(file, file.name);
     } catch (e) {
-      setLocalError(String(e));
+      setLocalError(errorText(e));
     } finally {
       setBusy(false);
     }
   };
+  const importFrom = async () => {
+    const value = await askText({ title: "Ajouter depuis Linux ou le web", text: "Le chemin d’un fichier audio de la machine, comme /home/user/Musique/titre.mp3, ou une adresse https.", action: "Ajouter" });
+    if (value?.trim()) perform(() => importSource(value.trim().startsWith("/") ? { path: value.trim() } : { url: value.trim() }));
+  };
+  const remove = async (id: string, title: string) => {
+    if (await askConfirm({ title: `Retirer « ${title} » ?`, text: "Le titre quitte cette bibliothèque. Le fichier d’origine n’est pas touché.", action: "Retirer", danger: true })) perform(() => player.remove(id));
+  };
+  const add = (
+    <button type="button" className={current ? "hz-btn" : "hz-btn hz-btn-primary"} disabled={busy} aria-label="Ajouter des titres" onClick={() => picker.current?.click()}>
+      <Plus size={15} />{busy ? "Ajout…" : <>Ajouter{!current && " des titres"}</>}
+    </button>
+  );
+  const problem = localError || state.error || state.storageError;
+  const repeatName = { off: "Répéter : non", all: "Répéter : toute la liste", one: "Répéter : ce titre" }[state.repeat];
+  const playButton = (
+    <button type="button" className="mu-play" aria-label={state.playing ? "Mettre en pause" : "Lire la musique"} disabled={!current || state.loading} onClick={() => perform(() => player.toggle())}>
+      {state.playing ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" />}
+    </button>
+  );
+  const next = <IconButton label="Titre suivant" icon={SkipForward} disabled={!current} onClick={() => perform(() => player.advance())} />;
+
   return (
     <div
-      className="sonora"
+      className="tl hz-app"
       data-music-player
       data-playing={state.playing}
       onDragOver={(e) => e.preventDefault()}
@@ -271,345 +272,86 @@ export function MusicPlayerApp() {
         if (e.dataTransfer.files.length) void addFiles(e.dataTransfer.files);
         else {
           const raw = e.dataTransfer.getData("application/x-unkernel-file");
-          if (raw)
-            try {
-              perform(() => importSource({ path: JSON.parse(raw).path }));
-            } catch (error) {
-              setLocalError(String(error));
-            }
+          if (raw) perform(() => importSource({ path: JSON.parse(raw).path }));
         }
       }}
     >
-      <audio ref={audio} data-sonora-audio />
-      <header className="sonora-header">
-        <div className="sonora-brand">
-          <Radio size={21} />
-          <strong>
-            sonora<span>YOUR SOUND, YOUR SPACE</span>
-          </strong>
-        </div>
-        <div>
-          <button
-            title="Docker à gauche"
-            aria-label="Docker Sonora à gauche"
-            onClick={() =>
-              win &&
-              wmStore.placeHorizonWindow(win.id, "left", undefined, {
-                depth: 1,
-                y: 0.5,
-                anchor: 0.5,
-              })
-            }
-          >
-            <ArrowDownLeft size={16} />
-          </button>
-          <button
-            title="Docker à droite"
-            aria-label="Docker Sonora à droite"
-            onClick={() =>
-              win &&
-              wmStore.placeHorizonWindow(win.id, "right", undefined, {
-                depth: 1,
-                y: 0.5,
-                anchor: 0.5,
-              })
-            }
-          >
-            <ArrowDownRight size={16} />
-          </button>
-          <button
-            className="sonora-add"
-            onClick={() => picker.current?.click()}
-            disabled={busy}
-          >
-            <Plus size={15} />
-            {busy ? "Import…" : "Ajouter des titres"}
-          </button>
-        </div>
-      </header>
+      <audio ref={audio} data-sonora-audio hidden />
       <input
-        ref={picker}
-        type="file"
-        accept="audio/*,.mp3"
-        multiple
-        hidden
+        ref={picker} type="file" accept="audio/*,.mp3" multiple hidden
         onChange={(e) => {
           if (e.target.files) void addFiles(e.target.files);
           e.target.value = "";
         }}
       />
-      {(localError || state.error || state.storageError) && (
-        <div className="sonora-error" role="alert">
-          {localError || state.error || state.storageError}
-          <button
-            onClick={() => setLocalError("")}
-            aria-label="Masquer le message"
-          >
-            <X size={13} />
-          </button>
-        </div>
-      )}
-      <main className="sonora-main">
-        <section className="sonora-now">
-          <div className="sonora-eyebrow">
-            <i />
-            {state.playing
-              ? "À L’ÉCOUTE"
-              : state.currentId
-                ? "PRÊT À JOUER"
-                : "VOTRE COLLECTION"}
+      <div className="tl-panes mu-panes" data-pane={pane}>
+        <section className="tl-pane" aria-label="Votre collection">
+          <div className="tl-bar">
+            <input className="tl-field tl-grow" type="search" aria-label="Chercher un titre" placeholder="Un titre, un artiste" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <IconButton label="Ajouter depuis Linux ou le web" icon={FolderOpen} onClick={() => void importFrom()} />
+            {state.tracks.length > 0 && add}
           </div>
-          <div className="sonora-art">
-            <div className="sonora-record">
-              <div className="sonora-record-label">
-                <Music2 size={28} strokeWidth={1.3} />
-                <span>SONORA</span>
-                <small>33⅓ · PERSONAL COLLECTION</small>
-              </div>
-            </div>
-            <div className="sonora-arm" />
-            <span className="sonora-art-caption">
-              A little space for your sound.
-            </span>
-          </div>
-          <div className="sonora-track-info">
-            <h1>{current?.title ?? "Faites entrer la musique."}</h1>
-            <p>
-              {current?.artist ??
-                "Déposez vos MP3 ici et composez votre espace sonore."}
-            </p>
-            <small>
-              {current?.album ?? "Local. Personnel. Toujours à portée de main."}
-            </small>
-          </div>
-        </section>
-        <section className="sonora-queue">
-          <div className="sonora-queue-title">
-            <div>
-              <ListMusic size={16} />
-              <h2>Votre collection</h2>
-              <span>{state.tracks.length}</span>
-            </div>
-            <button
-              aria-label="Importer un chemin Linux ou une URL"
-              title="Fichier Linux ou URL"
-              onClick={() => setImportOpen((v) => !v)}
-            >
-              <FolderOpen size={17} />
-            </button>
-          </div>
-          {importOpen && (
-            <form
-              className="sonora-import"
-              onSubmit={(e) => {
-                e.preventDefault();
-                perform(async () => {
-                  await importSource(
-                    importValue.startsWith("/")
-                      ? { path: importValue }
-                      : { url: importValue },
-                  );
-                  setImportValue("");
-                  setImportOpen(false);
-                });
-              }}
-            >
-              <input
-                aria-label="Chemin Linux ou URL audio"
-                placeholder="/home/user/Musique/titre.mp3 ou https://…"
-                value={importValue}
-                onChange={(e) => setImportValue(e.target.value)}
-              />
-              <button type="submit" disabled={!importValue.trim()}>
-                Importer
-              </button>
-            </form>
-          )}
-          <label className="sonora-search">
-            <Search size={14} />
-            <input
-              aria-label="Rechercher une piste"
-              placeholder="Un titre, un artiste…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </label>
-          <div className="sonora-track-list">
-            {tracks.map((track, index) => (
-              <article
-                key={track.id}
-                className="sonora-track"
-                data-current={track.id === state.currentId}
-              >
-                <button
-                  className="sonora-track-select"
-                  onClick={() => perform(() => player.select(track.id, true))}
-                  aria-label={"Lire " + track.title}
-                >
-                  <span className="sonora-track-index">
-                    {track.id === state.currentId && state.playing ? (
-                      <span className="sonora-eq">
-                        <i />
-                        <i />
-                        <i />
-                      </span>
-                    ) : (
-                      String(index + 1).padStart(2, "0")
-                    )}
-                  </span>
-                  <span>
+          {problem && <div className="p-2.5"><Note tone="bad">{problem}</Note></div>}
+          <div className="tl-scroll">
+            <ul className="tl-list">
+              {tracks.map((track) => (
+                <li key={track.id}>
+                  <button type="button" className="tl-item" aria-current={track.id === state.currentId} title={`Lire ${track.title}`} onClick={() => perform(() => player.select(track.id, true))}>
                     <strong>{track.title}</strong>
-                    <small>{track.artist}</small>
-                  </span>
-                  <time>
-                    {track.duration
-                      ? time(track.duration)
-                      : track.bytes
-                        ? (track.bytes / 1024 / 1024).toFixed(1) + " Mo"
-                        : "URL"}
-                  </time>
-                </button>
-                <button
-                  className="sonora-remove"
-                  aria-label={"Retirer " + track.title}
-                  onClick={() => perform(() => player.remove(track.id))}
-                >
-                  <Trash2 size={13} />
-                </button>
-              </article>
-            ))}
-            {!tracks.length && (
-              <div className="sonora-empty">
-                <Disc3 size={37} strokeWidth={1} />
-                <h3>
-                  {state.tracks.length
-                    ? "Aucun résultat."
-                    : "Vos morceaux ont une place ici."}
-                </h3>
-                <p>
-                  {state.tracks.length
-                    ? "Essayez un autre titre ou artiste."
-                    : "Déposez des fichiers audio ou choisissez-les sur votre appareil."}
-                </p>
-                {!state.tracks.length && (
-                  <button onClick={() => picker.current?.click()}>
-                    <Plus size={14} />
-                    Choisir mes MP3
+                    <small className="tl-num">{track.duration ? time(track.duration) : track.bytes ? formatBytes(track.bytes) : "En ligne"}</small>
+                    <span>{track.artist}</span>
                   </button>
-                )}
-              </div>
+                  <IconButton label={`Retirer ${track.title}`} icon={Trash2} onClick={() => void remove(track.id, track.title)} />
+                </li>
+              ))}
+            </ul>
+            {!tracks.length && (
+              state.tracks.length
+                ? <Empty title="Aucun titre trouvé">Essayez un autre mot.</Empty>
+                : <Empty icon={Music2} title="Votre musique, ici" actions={add}>Déposez des fichiers audio dans cette fenêtre, ou choisissez-les sur votre appareil. Ils restent dans ce navigateur.</Empty>
             )}
           </div>
-          <div className="sonora-queue-footer">
-            <span>
-              <i />
-              Bibliothèque personnelle
-            </span>
-            <span>
-              {state.storageError ? "Session temporaire" : "Stockage local"}
-            </span>
+        </section>
+
+        <section className="tl-pane" aria-label="À l’écoute">
+          <IconButton className="tl-back m-2 self-start" label="Votre collection" icon={ChevronDown} onClick={() => setPane("list")} />
+          <div className="mu-now">
+            <div className="mu-disc" aria-hidden><Music2 size={26} strokeWidth={1.6} /></div>
+            <h2 className="tl-cut">{current?.title ?? "Rien à l’écoute"}</h2>
+            <p className="tl-muted tl-cut">{current ? [current.artist, current.album].filter(Boolean).join(", ") : "Choisissez un titre dans la liste."}</p>
+          </div>
+          <div className="mu-transport">
+            <div className="tl-row tl-small tl-num">
+              <time>{time(state.position)}</time>
+              <input
+                type="range" min="0" max={state.duration || 1} step="0.1" aria-label="Position de lecture" aria-valuetext={time(state.position)}
+                value={Math.min(state.position, state.duration || 1)} disabled={!state.duration}
+                onChange={(e) => perform(() => player.seek(e.target.value))}
+              />
+              <time>{time(state.duration)}</time>
+            </div>
+            <div className="mu-keys">
+              <IconButton label="Lecture aléatoire" icon={Shuffle} on={state.shuffle} onClick={() => player.shuffle(!state.shuffle)} />
+              <IconButton label="Titre précédent" icon={SkipBack} disabled={!current} onClick={() => perform(() => player.advance(false, true))} />
+              {playButton}
+              {next}
+              <IconButton label={repeatName} icon={state.repeat === "one" ? Repeat1 : Repeat} on={state.repeat !== "off"} onClick={() => player.repeat(state.repeat === "off" ? "all" : state.repeat === "all" ? "one" : "off")} />
+            </div>
+            <div className="mu-volume">
+              <IconButton label={state.muted ? "Rétablir le son" : "Couper le son"} icon={state.muted ? VolumeX : Volume2} on={state.muted} onClick={() => player.mute(!state.muted)} />
+              <input aria-label="Volume" type="range" min="0" max="1" step=".01" value={state.volume} onChange={(e) => player.volume(e.target.value)} />
+            </div>
           </div>
         </section>
-      </main>
-      <footer className="sonora-transport">
-        <div className="sonora-timeline">
-          <time>{time(state.position)}</time>
-          <input
-            type="range"
-            min="0"
-            max={state.duration || 1}
-            step="0.1"
-            value={Math.min(state.position, state.duration || 1)}
-            disabled={!state.duration}
-            aria-label="Position de lecture"
-            onChange={(e) => perform(() => player.seek(e.target.value))}
-          />
-          <time>{time(state.duration)}</time>
+      </div>
+
+      {pane === "list" && current && (
+        <div className="mu-mini">
+          <button type="button" className="tl-item" onClick={() => setPane("detail")} aria-label={`Ouvrir la lecture : ${current.title}`}><strong>{current.title}</strong><span>{current.artist}</span></button>
+          {playButton}
+          {next}
         </div>
-        <div className="sonora-controls">
-          <div className="sonora-volume">
-            <button
-              aria-label={state.muted ? "Rétablir le son" : "Couper le son"}
-              aria-pressed={state.muted}
-              onClick={() => player.mute(!state.muted)}
-            >
-              {state.muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-            </button>
-            <input
-              aria-label="Volume"
-              type="range"
-              min="0"
-              max="1"
-              step=".01"
-              value={state.volume}
-              onChange={(e) => player.volume(e.target.value)}
-            />
-          </div>
-          <div className="sonora-playback">
-            <button
-              title="Aléatoire"
-              aria-label="Lecture aléatoire"
-              aria-pressed={state.shuffle}
-              onClick={() => player.shuffle(!state.shuffle)}
-            >
-              <Shuffle size={16} />
-            </button>
-            <button
-              aria-label="Piste précédente"
-              disabled={!current}
-              onClick={() => perform(() => player.advance(false, true))}
-            >
-              <SkipBack size={21} />
-            </button>
-            <button
-              className="sonora-play"
-              aria-label={state.playing ? "Mettre en pause" : "Lire la musique"}
-              disabled={!current || state.loading}
-              onClick={() => perform(() => player.toggle())}
-            >
-              {state.playing ? (
-                <Pause size={22} fill="currentColor" />
-              ) : (
-                <Play size={22} fill="currentColor" />
-              )}
-            </button>
-            <button
-              aria-label="Piste suivante"
-              disabled={!current}
-              onClick={() => perform(() => player.advance())}
-            >
-              <SkipForward size={21} />
-            </button>
-            <button
-              title={"Répétition : " + state.repeat}
-              aria-label={"Répétition : " + state.repeat}
-              aria-pressed={state.repeat !== "off"}
-              onClick={() =>
-                player.repeat(
-                  state.repeat === "off"
-                    ? "all"
-                    : state.repeat === "all"
-                      ? "one"
-                      : "off",
-                )
-              }
-            >
-              {state.repeat === "one" ? (
-                <Repeat1 size={16} />
-              ) : (
-                <Repeat size={16} />
-              )}
-            </button>
-          </div>
-          <div className="sonora-format">
-            {state.playing ? "LECTURE EN COURS" : "SONORA"}
-            <span>
-              {current?.name.split(".").at(-1)?.toUpperCase() ?? "MP3"} · VOTRE
-              MUSIQUE
-            </span>
-          </div>
-        </div>
-      </footer>
+      )}
     </div>
   );
 }

@@ -9,7 +9,6 @@ const BACKUP_KEYS = [
   "unkernelos:workflows:v1",
   "unkernelos:services:v1",
   "unkernelos:desktop-profiles:v1",
-  "unkernelos:clipboard:v1",
 ] as const;
 
 export interface OsProfileBundle {
@@ -45,7 +44,7 @@ export function exportOsProfileBundle(): void {
   a.download = `unkernelos-profile-${new Date().toISOString().slice(0, 10)}.unkernelos.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
-  wmStore.pushToast("OS Profile Exported", "Saved themes, workflows, agent apps & layouts (.unkernelos.json)", "success");
+  wmStore.pushToast("Profil exporté", "Thèmes, automatisations, mini-apps et dispositions.", "success");
 }
 
 export async function importOsProfileBundle(file: File | undefined): Promise<boolean> {
@@ -54,7 +53,7 @@ export async function importOsProfileBundle(file: File | undefined): Promise<boo
     const text = await file.text();
     const parsed = JSON.parse(text) as Partial<OsProfileBundle>;
     if (parsed.format !== "unkernelos-profile-v1" || !parsed.storage || typeof parsed.storage !== "object") {
-      throw new Error("Invalid .unkernelos.json profile file");
+      throw new Error("Ce fichier n’est pas un profil unkernelOS.");
     }
     let count = 0;
     for (const key of BACKUP_KEYS) {
@@ -71,13 +70,13 @@ export async function importOsProfileBundle(file: File | undefined): Promise<boo
       );
     }
     wmStore.pushToast(
-      "OS Profile Restored",
-      `Restored ${count} sections — reload page to hydrate all stores.`,
+      "Profil restauré",
+      `${count} parties restaurées. Rechargez la page pour tout voir.`,
       "success"
     );
     return true;
   } catch (err) {
-    wmStore.pushToast("Import Failed", err instanceof Error ? err.message : String(err), "error");
+    wmStore.pushToast("Import impossible", err instanceof Error ? err.message : String(err), "error");
     return false;
   }
 }

@@ -1,33 +1,22 @@
 import {
-  Music2,
-  Activity,
-  AppWindow,
   ArrowDownLeft,
   ArrowDownRight,
   ArrowUpRight,
-  Bot,
-  ChevronDown,
-  Circle,
-  Code2,
+  Bell,
   Columns2,
-  FileText,
+  Columns3,
   FolderOpen,
-  GitBranch,
-  Globe,
   History,
   Layers,
   LayoutGrid,
   LockKeyhole,
-  Monitor,
-  Moon,
   PanelRight,
   Plus,
   RotateCcw,
   Search,
   Settings2,
-  Sparkles,
-  Sun,
-  Terminal,
+  SlidersHorizontal,
+  Square,
   Trash2,
   X,
 } from "lucide-react";
@@ -37,169 +26,209 @@ import {
   useSurfaces,
 } from "../../core/app-surface-registry.tsx";
 import { contextStore, useContexts } from "../../core/context-store.ts";
+import { useVm } from "../../core/runtime.ts";
+import { useViewport } from "../../core/use-viewport.ts";
+import { phoneFront } from "../../wm/horizon-layout.ts";
 import {
-  APP_CATALOG,
   useWm,
   wmStore,
   type AppId,
   type WorkspaceId,
 } from "../../wm/wm-store.ts";
-import { useViewport } from "../../core/use-viewport.ts";
-import "./horizon.css";
 import { ReactiveSurfaceSlot } from "../ReactiveSurfaceHost.tsx";
-import { modStore } from "../../core/mod-store.ts";
-const apps: readonly {
-  id: AppId;
-  icon: typeof Terminal;
-  label: string;
-  color: string;
-}[] = [
-  { id: "explorer", icon: FolderOpen, label: "Fichiers", color: "blue" },
-  { id: "terminal", icon: Terminal, label: "Terminal", color: "graphite" },
-  { id: "ide", icon: Code2, label: "Éditeur", color: "violet" },
-  { id: "preview", icon: Globe, label: "Navigateur", color: "cyan" },
-  { id: "music", icon: Music2, label: "Musique", color: "mint" },
-  { id: "notes", icon: FileText, label: "Notes", color: "amber" },
-  { id: "git", icon: GitBranch, label: "Git", color: "coral" },
-  { id: "agent-studio", icon: Bot, label: "Agents", color: "mint" },
-  { id: "t3-code", icon: Sparkles, label: "T3 Code", color: "violet" },
+import { AppIcon, appMeta, matchScore, windowTitle } from "./app-meta.tsx";
+import { HorizonHome } from "./HorizonHome.tsx";
+import { HorizonLandscape, useNow } from "./HorizonLandscape.tsx";
+import { PhoneShell } from "./PhoneShell.tsx";
+import { usePanelFocus } from "./use-panel-focus.ts";
+import "./tokens.css";
+import "./horizon.css";
+import "./shell.css";
+
+export const HorizonBackground = HorizonLandscape;
+
+const DOCK_APPS: readonly AppId[] = [
+  "explorer", "terminal", "ide", "preview", "notes", "music", "git", "agent-studio",
 ];
-export const horizonAppIcon = (id: AppId) =>
-  apps.find((x) => x.id === id)?.icon ?? AppWindow;
+const WORKSPACES: readonly WorkspaceId[] = [1, 2, 3, 4];
+const LAYOUTS = [
+  ["focus", Square, "Une fenêtre au centre"],
+  ["split", Columns2, "Deux fenêtres côte à côte"],
+  ["triple", Columns3, "Trois fenêtres côte à côte"],
+] as const;
+const PHASES: Readonly<Record<string, string>> = {
+  idle: "Arrêté",
+  booting: "Démarrage…",
+  suspended: "En veille",
+  error: "Linux ne répond plus",
+};
+
 function Clock() {
-  const [now, setNow] = useState(new Date());
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 15_000);
-    return () => clearInterval(t);
-  }, []);
+  const now = useNow(15_000);
   return (
-    <time dateTime={now.toISOString()}>
-      {now.toLocaleDateString("fr-FR", {
-        weekday: "short",
-        day: "numeric",
-        month: "short",
-      })}
+    <time className="horizon-clock" dateTime={now.toISOString()}>
+      <span>
+        {now.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })}
+      </span>
       <strong>
-        {now.toLocaleTimeString("fr-FR", {
-          hour: "2-digit",
-          minute: "2-digit",
-        })}
+        {now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
       </strong>
     </time>
   );
 }
-export function HorizonBackground() {
+
+/** The machine only speaks up here when it is not simply running. */
+function MachineStatus() {
+  const phase = useVm((s) => s.phase);
+  const label = PHASES[phase];
+  if (!label) return null;
   return (
-    <div className="horizon-background" aria-hidden="true">
-      <div className="horizon-sky" />
-      <svg
-        className="horizon-landscape"
-        viewBox="0 0 1800 1000"
-        preserveAspectRatio="xMidYMid slice"
-      >
-        <defs>
-          <linearGradient id="hz-ridge" x1="0" y1="0" x2="0" y2="1">
-            <stop stopColor="#536c69" stopOpacity=".5" />
-            <stop offset="1" stopColor="#121e24" />
-          </linearGradient>
-          <linearGradient id="hz-near" x1="0" y1="0" x2="1" y2="1">
-            <stop stopColor="#23343c" />
-            <stop offset="1" stopColor="#07121c" />
-          </linearGradient>
-        </defs>
-        <path
-          d="M0 710Q180 700 370 500T650 480Q800 300 1000 530T1320 600Q1540 390 1800 460V1000H0Z"
-          fill="url(#hz-ridge)"
-        />
-        <path
-          d="M0 840Q200 540 400 720T820 720Q1080 490 1340 650T1800 660V1000H0Z"
-          fill="url(#hz-near)"
-        />
-        <path
-          d="M0 940Q220 870 470 900T900 820Q1200 740 1450 890T1800 900V1000H0Z"
-          fill="#08131b"
-        />
-      </svg>
-      <div className="horizon-vignette" />
-      <div className="horizon-grain" />
+    <button className="horizon-status" data-phase={phase} onClick={() => wmStore.toggleControlCenter()}>
+      <i className="horizon-dot waiting" />
+      {label}
+    </button>
+  );
+}
+
+function TopBar() {
+  const wm = useWm();
+  const { privateMode } = useContexts();
+  const dir = wm.activeWorkspaceDir;
+  return (
+    <header className="horizon-topbar">
+      <div className="horizon-top-left">
+        <button className="horizon-brand" aria-label="Toutes les applications" title="Toutes les applications (F4)" onClick={() => wmStore.toggleLauncher()}>
+          <span className="horizon-mark"><i /><i /><i /></span>
+          <span className="horizon-brand-name">unkernelOS</span>
+        </button>
+        <div className="horizon-group horizon-spaces" role="group" aria-label="Espaces de travail">
+          {WORKSPACES.map((id) => {
+            const n = wm.windows.filter((w) => w.workspace === id).length;
+            const label = `Espace ${id}, ${n ? `${n} fenêtre${n > 1 ? "s" : ""}` : "vide"}`;
+            return (
+              <button key={id} aria-label={label} title={`${label} (Ctrl ${id})`} aria-pressed={wm.activeWorkspace === id} data-used={n > 0} onClick={() => wmStore.switchWorkspace(id)}>
+                {id}
+              </button>
+            );
+          })}
+        </div>
+        <button className="horizon-folder" onClick={() => wmStore.openDirInExplorer(dir)} title={`Dossier de travail : ${dir}`}>
+          <FolderOpen size={15} aria-hidden="true" />
+          <span>{dir.split("/").filter(Boolean).at(-1) || "Dossier"}</span>
+        </button>
+      </div>
+      <button className="horizon-search-trigger" onClick={() => wmStore.toggleCommandPalette()}>
+        <Search size={15} aria-hidden="true" />
+        <span>Rechercher ou agir</span>
+        <kbd>⌘K</kbd>
+      </button>
+      <div className="horizon-top-right">
+        <ReactiveSurfaceSlot slot="topbar" />
+        <MachineStatus />
+        <div className="horizon-group horizon-layouts" role="group" aria-label="Disposition">
+          {LAYOUTS.map(([id, Icon, label]) => (
+            <button key={id} aria-label={label} title={label} aria-pressed={wm.horizonLayout === id} onClick={() => wmStore.setHorizonLayout(id)}>
+              <Icon size={15} />
+            </button>
+          ))}
+        </div>
+        <button className="horizon-tool" title="Espaces enregistrés" aria-label="Espaces enregistrés et activité" aria-pressed={wm.horizonHistoryOpen} onClick={() => wmStore.setHorizonHistory(!wm.horizonHistoryOpen)}>
+          <History size={16} />
+        </button>
+        {privateMode && (
+          <button className="horizon-tool" title="Mode privé : rien n’est conservé" aria-label="Mode privé actif" onClick={() => wmStore.toggleControlCenter()}>
+            <LockKeyhole size={15} />
+          </button>
+        )}
+        <button className="horizon-tool" title="Notifications" aria-label={wm.unreadNotifications ? `Notifications, ${wm.unreadNotifications} non lues` : "Notifications"} aria-expanded={wm.notificationCenterOpen} onClick={() => wmStore.toggleNotificationCenter()}>
+          <Bell size={16} />
+          {wm.unreadNotifications > 0 && <i className="hz-unread" />}
+        </button>
+        <button className="horizon-tool" title="Réglages rapides" aria-label="Réglages rapides" aria-expanded={wm.controlCenterOpen} onClick={() => wmStore.toggleControlCenter()}>
+          <SlidersHorizontal size={16} />
+        </button>
+        <Clock />
+      </div>
+    </header>
+  );
+}
+
+function DockButton({ id }: { id: AppId }) {
+  const wm = useWm();
+  const { name } = appMeta(id);
+  const running = wm.windows.filter((w) => w.appId === id).length;
+  const active = wm.windows.some((w) => w.id === wm.activeWindowId && w.appId === id);
+  return (
+    <button
+      className="horizon-dock-app"
+      data-running={running > 0}
+      data-active={active}
+      aria-label={running ? `${name}, ${running} fenêtre${running > 1 ? "s" : ""}` : name}
+      onClick={() => wmStore.openApp(id)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        wmStore.setContextMenu({ x: e.clientX, y: e.clientY, kind: "dock", appId: id });
+      }}
+    >
+      <AppIcon id={id} size={44} />
+      <span className="horizon-app-tooltip">{name}</span>
+    </button>
+  );
+}
+
+function Dock() {
+  const wm = useWm();
+  const pinned: readonly AppId[] = ["forge", ...DOCK_APPS.filter((id) => id !== "forge")];
+  // Open apps that are not pinned show too: what runs is always one click away.
+  const others = [...new Set(wm.windows.map((w) => w.appId))].filter(
+    (id) => !pinned.includes(id) && id !== "wayland-surface" && id !== "custom-app" && id !== "settings",
+  );
+  return (
+    <div className="horizon-bottom">
+      <nav className="horizon-dock" aria-label="Applications">
+        <ReactiveSurfaceSlot slot="dock" />
+        <button className="horizon-dock-launch" onClick={() => wmStore.toggleLauncher()} aria-label="Toutes les applications">
+          <LayoutGrid size={21} />
+          <span className="horizon-app-tooltip">Toutes les applications</span>
+        </button>
+        <i className="horizon-dock-divider" />
+        {pinned.map((id) => <DockButton key={id} id={id} />)}
+        {others.length > 0 && <i className="horizon-dock-divider" />}
+        {others.slice(0, 4).map((id) => <DockButton key={id} id={id} />)}
+        <i className="horizon-dock-divider" />
+        <button className="horizon-dock-launch" aria-label="Toutes les fenêtres" aria-pressed={wm.missionControlOpen} onClick={() => wmStore.toggleMissionControl()}>
+          <Layers size={20} />
+          <span className="horizon-app-tooltip">Toutes les fenêtres</span>
+        </button>
+        <button className="horizon-dock-launch" aria-label="Réglages" onClick={() => wmStore.openApp("settings")}>
+          <Settings2 size={20} />
+          <span className="horizon-app-tooltip">Réglages</span>
+        </button>
+      </nav>
     </div>
   );
 }
-export function HorizonShell({
-  phase,
-  distro,
-  memoryMiB,
-  cpus,
-}: {
-  phase: string;
-  distro: string;
-  memoryMiB: number;
-  cpus: number;
-}) {
-  const wm = useWm(),
-    contexts = useContexts(),
-    vp = useViewport();
-  useSurfaces();
-  const [settings, setSettings] = useState(false),
-    [light, setLight] = useState(() => {
-      try {
-        return (
-          localStorage.getItem("unkernelos:horizon:appearance") === "light"
-        );
-      } catch {
-        return false;
-      }
-    }),
-    [reduced, setReduced] = useState(() => {
-      try {
-        return localStorage.getItem("unkernelos:horizon:motion") === "reduced";
-      } catch {
-        return false;
-      }
-    });
-  const active = wm.windows.find((w) => w.id === wm.activeWindowId),
-    visible = wm.windows.filter(
-      (w) => w.workspace === wm.activeWorkspace && !w.minimized,
-    ),
-    center = visible.filter((w) => (w.placement ?? "center") === "center");
+
+/** The Horizon desktop around the windows. The machine's facts are read where they are shown. */
+export const HorizonShell = React.memo(function HorizonShell() {
+  const wm = useWm();
+  const phone = useViewport().isPhone;
   useEffect(() => {
     void contextStore.initialize();
     const flush = () => {
       void contextStore.flush();
     };
     document.addEventListener("visibilitychange", flush);
+    document.documentElement.dataset.horizon = "true";
     return () => {
       document.removeEventListener("visibilitychange", flush);
+      delete document.documentElement.dataset.horizon;
       flush();
     };
   }, []);
-  useEffect(() => {
-    document.documentElement.dataset.horizon = "true";
-    document.documentElement.dataset.horizonAppearance = light
-      ? "light"
-      : "dark";
-    document.documentElement.dataset.horizonMotion = reduced
-      ? "reduced"
-      : "full";
-    try {
-      localStorage.setItem(
-        "unkernelos:horizon:appearance",
-        light ? "light" : "dark",
-      );
-      localStorage.setItem(
-        "unkernelos:horizon:motion",
-        reduced ? "reduced" : "full",
-      );
-    } catch {}
-    return () => {
-      delete document.documentElement.dataset.horizon;
-      delete document.documentElement.dataset.horizonAppearance;
-      delete document.documentElement.dataset.horizonMotion;
-    };
-  }, [light, reduced]);
   const prior = useRef(new Map<string, string>());
   useEffect(() => {
-    const next = new Map(wm.windows.map((w) => [w.id, w.title]));
+    const next = new Map(wm.windows.map((w) => [w.id, windowTitle(w)]));
     for (const [id, title] of next)
       if (!prior.current.has(id))
         contextStore.record("Fenêtre ouverte", id, title);
@@ -207,416 +236,30 @@ export function HorizonShell({
       if (!next.has(id)) contextStore.record("Fenêtre fermée", id, title);
     prior.current = next;
   }, [wm.windows]);
-  const slots =
-    wm.horizonLayout === "triple" ? 3 : wm.horizonLayout === "split" ? 2 : 1;
-  const open = (id: AppId) => wmStore.openApp(id);
+  const home = phone
+    ? !phoneFront(wm.windows) && !wm.missionControlOpen
+    : !wm.windows.some(
+        (w) =>
+          w.workspace === wm.activeWorkspace &&
+          !w.minimized &&
+          (w.placement ?? "center") === "center",
+      );
   return (
     <>
-      <header className="horizon-topbar glass-bar">
-        <button
-          className="horizon-brand"
-          title="Toutes les applications"
-          onClick={() => wmStore.toggleLauncher()}
-        >
-          <span className="horizon-mark">
-            <i />
-            <i />
-            <i />
-          </span>
-          <span>
-            unkernel<span className="horizon-brand-os">OS</span>
-          </span>
-          <span className="horizon-edition">HORIZON</span>
-        </button>
-        <div className="horizon-top-center">
-          <ReactiveSurfaceSlot slot="topbar" />
-          <button className="horizon-project" onClick={() => open("explorer")}>
-            <FolderOpen size={13} />
-            <span>
-              {wm.activeWorkspaceDir.split("/").filter(Boolean).at(-1) ||
-                "Workspace"}
-            </span>
-            <ChevronDown size={12} />
-          </button>
-          <span className="horizon-bar-divider" />
-          <button
-            className="horizon-search-trigger"
-            onClick={() => wmStore.toggleCommandPalette()}
-          >
-            <Search size={14} />
-            <span>Rechercher ou agir…</span>
-            <kbd>⌘ K</kbd>
-          </button>
-        </div>
-        <div className="horizon-top-right">
-          <button
-            className="horizon-runtime"
-            onClick={() => wmStore.toggleControlCenter()}
-            title={`${distro} · ${memoryMiB} Mo · ${cpus} vCPU · ${phase}`}
-          >
-            <span
-              className={
-                phase === "running" ? "horizon-dot" : "horizon-dot waiting"
-              }
-            />
-            <span>{distro}</span>
-          </button>
-          <button
-            className="horizon-toolbar-button"
-            title="Notifications"
-            aria-label="Notifications"
-            onClick={() => wmStore.toggleNotificationCenter()}
-          >
-            <Activity size={15} />
-            {wm.unreadNotifications > 0 && (
-              <b className="horizon-notification-dot" />
-            )}
-          </button>
-          <Clock />
-          <button
-            className="horizon-avatar"
-            onClick={() => setSettings((v) => !v)}
-            aria-label="Préférences du bureau"
-            aria-expanded={settings}
-          >
-            U
-          </button>
-        </div>
-      </header>
-      <div className="horizon-workspacebar">
-        <div
-          className="horizon-spaces"
-          role="group"
-          aria-label="Espaces de travail"
-        >
-          {([1, 2, 3, 4] as WorkspaceId[]).map((id) => (
-            <button
-              key={id}
-              aria-pressed={wm.activeWorkspace === id}
-              onClick={() => wmStore.switchWorkspace(id)}
-            >
-              <span>{String(id).padStart(2, "0")}</span>
-              {wm.activeWorkspace === id && (
-                <strong>
-                  {["Atelier", "Recherche", "Création", "Personnel"][id - 1]}
-                </strong>
-              )}
-              <i
-                className={
-                  wm.windows.some((w) => w.workspace === id) ? "occupied" : ""
-                }
-              />
-            </button>
-          ))}
-        </div>
-        <div
-          className="horizon-layouts"
-          aria-label="Disposition du centre"
-          role="group"
-        >
-          <button
-            aria-label="Une fenêtre au centre"
-            title="Concentration"
-            aria-pressed={slots === 1}
-            onClick={() => wmStore.setHorizonLayout("focus")}
-          >
-            <Monitor size={15} />
-          </button>
-          <button
-            aria-label="Partager le centre en deux"
-            title="Deux fenêtres"
-            aria-pressed={slots === 2}
-            onClick={() => wmStore.setHorizonLayout("split")}
-          >
-            <Columns2 size={15} />
-          </button>
-          <button
-            aria-label="Partager le centre en trois"
-            title="Trois fenêtres"
-            aria-pressed={slots === 3}
-            onClick={() => wmStore.setHorizonLayout("triple")}
-          >
-            <LayoutGrid size={15} />
-          </button>
-          <span />
-          <button
-            title="Exposé · F3"
-            aria-label="Voir toutes les sessions"
-            onClick={() => wmStore.toggleMissionControl()}
-          >
-            <Layers size={15} />
-          </button>
-          <button
-            title="Reprendre un espace"
-            aria-label="Historique et espaces enregistrés"
-            aria-pressed={wm.horizonHistoryOpen}
-            onClick={() => wmStore.setHorizonHistory(!wm.horizonHistoryOpen)}
-          >
-            <History size={15} />
-          </button>
-        </div>
-      </div>
-      {(["left", "right"] as const).map((side) => (
-        <div
-          key={side}
-          className={"horizon-depth-label " + side}
-          aria-hidden="true"
-        >
-          <span>{side === "left" ? "À portée de main" : "À suivre"}</span>
-          <small>PROFONDEUR CONTINUE</small>
-        </div>
-      ))}
-      {center.length === 0 && (
-        <section className="horizon-empty">
-          <div className="horizon-empty-time">
-            <Clock />
-          </div>
-          <span className="horizon-eyebrow">
-            ESPACE {String(wm.activeWorkspace).padStart(2, "0")}
-          </span>
-          <h1>À vous de créer.</h1>
-          <p>Vos idées, vos outils, votre espace.</p>
-          <div>
-            <button onClick={() => open("agent-studio")}>
-              <Sparkles size={17} /> Commencer avec un agent
-            </button>
-            <button onClick={() => wmStore.toggleLauncher()}>
-              <Plus size={17} /> Ouvrir une application
-            </button>
-          </div>
-        </section>
-      )}
-      <div
-        className="horizon-bottom"
-        style={vp.keyboardInset ? { bottom: vp.keyboardInset + 10 } : undefined}
-      >
-        <div className="horizon-session-line">
-          <span>
-            <i className="horizon-dot" />
-            {active ? active.title : "Espace de travail"}
-            <small>
-              {active
-                ? active.placement === "left"
-                  ? " · aile gauche"
-                  : active.placement === "right"
-                    ? " · aile droite"
-                    : " · au centre"
-                : ""}
-            </small>
-          </span>
-          <button
-            title="Tiroir de la fenêtre active"
-            disabled={!active}
-            onClick={() => active && wmStore.toggleHorizonDrawer(active.id)}
-          >
-            <PanelRight size={12} />
-            <span>Contexte</span>
-            {active && (
-              <b>
-                {
-                  contexts.entries.filter(
-                    (e) => e.contextId === (active.contextId ?? active.id),
-                  ).length
-                }
-              </b>
-            )}
-          </button>
-        </div>
-        <nav className="horizon-dock glass-dock" aria-label="Applications">
-          <ReactiveSurfaceSlot slot="dock" />
-          <button
-            className="horizon-dock-launch"
-            onClick={() => wmStore.toggleLauncher()}
-            title="Applications · F4"
-            aria-label="Toutes les applications"
-          >
-            <LayoutGrid size={22} />
-          </button>
-          <i className="horizon-dock-divider" />
-          {apps.map((app) => {
-            const Icon = app.icon,
-              running = wm.windows.filter((w) => w.appId === app.id),
-              isActive = active?.appId === app.id;
-            return (
-              <button
-                key={app.id}
-                className={"horizon-app-icon " + app.color}
-                data-running={running.length > 0}
-                data-active={isActive}
-                aria-label={app.label}
-                aria-pressed={isActive}
-                title={
-                  app.label +
-                  (running.length ? ` · ${running.length} fenêtre(s)` : "")
-                }
-                onClick={() => open(app.id)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  wmStore.setContextMenu({
-                    x: e.clientX,
-                    y: e.clientY,
-                    kind: "dock",
-                    appId: app.id,
-                  });
-                }}
-              >
-                <Icon size={23} strokeWidth={1.65} />
-                <span className="horizon-app-tooltip">{app.label}</span>
-                {running.length > 0 && <i />}
-              </button>
-            );
-          })}
-          <i className="horizon-dock-divider" />
-          <button
-            className="horizon-dock-launch"
-            title="Exposé · F3"
-            aria-label="Toutes les fenêtres"
-            onClick={() => wmStore.toggleMissionControl()}
-          >
-            <Layers size={21} />
-          </button>
-          <button
-            className="horizon-dock-launch"
-            title="Réglages"
-            aria-label="Réglages"
-            onClick={() => open("settings")}
-          >
-            <Settings2 size={21} />
-          </button>
-        </nav>
-        <div className="horizon-bottom-caption">
-          <span>
-            {visible.length} session{visible.length > 1 ? "s" : ""} ouverte
-            {visible.length > 1 ? "s" : ""}
-          </span>
-          <span>
-            {contexts.privateMode ? (
-              <>
-                <LockKeyhole size={10} /> Mode privé
-              </>
-            ) : (
-              <>
-                LOCAL FIRST <span>·</span>{" "}
-                {phase === "running" ? "Linux actif" : "Linux " + phase}
-              </>
-            )}
-          </span>
-        </div>
-      </div>
-      {vp.width < 760 && visible.length > 1 && (
-        <div className="horizon-mobile-sessions">
-          {visible
-            .filter((w) => w.id !== active?.id)
-            .map((w) => (
-              <button key={w.id} onClick={() => wmStore.focusWindow(w.id)}>
-                {w.title}
-              </button>
-            ))}
-        </div>
-      )}
-      {settings && (
+      <HorizonHome visible={home} />
+      {phone ? (
+        <PhoneShell />
+      ) : (
         <>
-          <button
-            className="horizon-popover-dismiss"
-            aria-label="Fermer les préférences"
-            onClick={() => setSettings(false)}
-          />
-          <aside className="horizon-preferences">
-            <div className="horizon-panel-title">
-              <h2>Votre Horizon</h2>
-              <button onClick={() => setSettings(false)} aria-label="Fermer">
-                <X size={16} />
-              </button>
-            </div>
-            <button onClick={() => setLight((v) => !v)}>
-              {light ? <Moon size={16} /> : <Sun size={16} />}{" "}
-              {light ? "Apparence sombre" : "Apparence claire"}
-            </button>
-            <button
-              aria-pressed={wm.horizonFlat}
-              onClick={() => wmStore.setHorizonFlat(!wm.horizonFlat)}
-            >
-              <Monitor size={16} />{" "}
-              {wm.horizonFlat ? "Activer la profondeur" : "Surfaces à plat"}
-            </button>
-            <button
-              aria-pressed={reduced}
-              onClick={() => setReduced((v) => !v)}
-            >
-              <Circle size={16} />{" "}
-              {reduced ? "Rétablir les transitions" : "Réduire les mouvements"}
-            </button>
-            <button
-              aria-pressed={contexts.privateMode}
-              onClick={() => contextStore.setPrivate(!contexts.privateMode)}
-            >
-              <LockKeyhole size={16} />{" "}
-              {contexts.privateMode
-                ? "Reprendre la conservation"
-                : "Mode privé"}
-            </button>
-            <hr />
-            <button
-              title="Changer de bureau en conservant les applications ouvertes"
-              onClick={() => wmStore.setHorizonEnabled(false)}
-            >
-              <RotateCcw size={16} /> Passer au bureau classique
-            </button>
-            <button onClick={() => {
-              modStore.setWallpaperMode("horizon");
-              setSettings(false);
-            }}>
-              <Sun size={16} /> Paysage Horizon
-            </button>
-          </aside>
+          <TopBar />
+          <Dock />
+          {wm.missionControlOpen && <HorizonOverview />}
         </>
       )}
       <HorizonHistory />
-      {wm.missionControlOpen && <HorizonOverview />}
     </>
   );
-}
-function usePanelFocus(
-  open: boolean,
-  ref: React.RefObject<HTMLElement | null>,
-  close: () => void,
-) {
-  const closeRef = useRef(close);
-  closeRef.current = close;
-  useEffect(() => {
-    if (!open) return;
-    const prior = document.activeElement as HTMLElement | null;
-    ref.current
-      ?.querySelector<HTMLElement>("button")
-      ?.focus({ preventScroll: true });
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        closeRef.current();
-      }
-      if (e.key === "Tab") {
-        const items = [
-            ...ref.current!.querySelectorAll<HTMLElement>(
-              'button:not(:disabled),input,textarea,select,[tabindex="0"]',
-            ),
-          ],
-          i = items.indexOf(document.activeElement as HTMLElement);
-        if (e.shiftKey && i <= 0) {
-          e.preventDefault();
-          items.at(-1)?.focus();
-        } else if (!e.shiftKey && i === items.length - 1) {
-          e.preventDefault();
-          items[0]?.focus();
-        }
-      }
-    };
-    document.addEventListener("keydown", key);
-    return () => {
-      document.removeEventListener("keydown", key);
-      if (prior?.isConnected) prior.focus({ preventScroll: true });
-    };
-  }, [open]);
-}
+});
 function HorizonHistory() {
   const wm = useWm(),
     state = useContexts(),
@@ -638,13 +281,10 @@ function HorizonHistory() {
         className="horizon-panel"
         role="dialog"
         aria-modal="true"
-        aria-label="Reprise et historique"
+        aria-label="Espaces enregistrés et activité"
       >
         <div className="horizon-panel-title">
-          <div>
-            <span className="horizon-eyebrow">MÉMOIRE DE TRAVAIL</span>
-            <h2>Retrouver le fil.</h2>
-          </div>
+          <h2>Espaces enregistrés</h2>
           <button
             onClick={() => wmStore.setHorizonHistory(false)}
             aria-label="Fermer"
@@ -654,11 +294,10 @@ function HorizonHistory() {
         </div>
         <div className="horizon-panel-scroll">
           <section className="horizon-save-space">
-            <h3>Enregistrer cet espace</h3>
+            <h3>Enregistrer l’espace actuel</h3>
             <p>
-              Disposition, applications et tiroirs. Les processus Linux
-              dépendent de la session VM ; les documents restent dans leur
-              application.
+              Garde les fenêtres ouvertes et leur place. Le contenu des
+              documents reste dans vos fichiers.
             </p>
             <input
               aria-label="Nom de l’espace"
@@ -686,8 +325,8 @@ function HorizonHistory() {
               <div>
                 <h3>{s.name}</h3>
                 <p>
-                  {s.windows.length} fenêtres ·{" "}
-                  {new Date(s.savedAt).toLocaleDateString("fr-FR")}
+                  {s.windows.length} fenêtre{s.windows.length > 1 ? "s" : ""},{" "}
+                  le {new Date(s.savedAt).toLocaleDateString("fr-FR")}
                 </p>
               </div>
               <button
@@ -697,7 +336,7 @@ function HorizonHistory() {
                   contextStore.record("Espace restauré", undefined, s.name);
                   wmStore.pushToast(
                     "Disposition restaurée",
-                    "Les applications fermées sont rouvertes. Les processus et documents non restaurables nécessitent une reprise.",
+                    "Les applications fermées ont été rouvertes. Relancez les commandes qui tournaient.",
                     "info",
                   );
                   wmStore.setHorizonHistory(false);
@@ -745,7 +384,7 @@ function HorizonHistory() {
         </div>
         <footer className="horizon-panel-footer">
           <LockKeyhole size={13} />
-          Historique local et effaçable.
+          Conservé seulement sur cet appareil.
         </footer>
       </aside>
     </>
@@ -760,20 +399,20 @@ function HorizonOverview() {
   const wins = wm.windows.filter(
     (w) =>
       w.workspace === wm.activeWorkspace &&
-      [
+      matchScore(
+        query,
+        appMeta(w.appId).name,
+        [
         w.title,
-        APP_CATALOG[w.appId].title,
         surfaceRegistry.peek(w.id)?.document,
-      ]
-        .join(" ")
-        .toLocaleLowerCase()
-        .includes(query.toLocaleLowerCase()),
+      ].join(" "),
+      ) > 0,
   );
   return (
     <>
       <button
         className="horizon-overview-dismiss"
-        aria-label="Fermer Exposé"
+        aria-label="Fermer la vue des fenêtres"
         onClick={() => wmStore.setMissionControl(false)}
       />
       <aside
@@ -781,12 +420,12 @@ function HorizonOverview() {
         className="horizon-overview-list"
         role="dialog"
         aria-modal="true"
-        aria-label="Exposé des sessions"
+        aria-label="Fenêtres ouvertes"
       >
         <div className="horizon-panel-title">
-          <h2>Vos sessions</h2>
+          <h2>Fenêtres ouvertes</h2>
           <button
-            aria-label="Fermer Exposé"
+            aria-label="Fermer la vue des fenêtres"
             onClick={() => wmStore.setMissionControl(false)}
           >
             <X size={18} />
@@ -796,7 +435,8 @@ function HorizonOverview() {
           <Search size={15} />
           <input
             autoFocus
-            placeholder="Fenêtre, app, document…"
+            aria-label="Filtrer les fenêtres"
+            placeholder="Fenêtre ou document"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -840,8 +480,7 @@ function HorizonOverview() {
           }}
         >
           {wins.map((w) => {
-            const Icon = horizonAppIcon(w.appId),
-              a = surfaceRegistry.peek(w.id);
+            const a = surfaceRegistry.peek(w.id);
             return (
               <div className="horizon-session-choice" key={w.id}>
                 <button
@@ -851,39 +490,31 @@ function HorizonOverview() {
                     wmStore.setMissionControl(false);
                   }}
                 >
-                  <Icon size={20} />
+                  <AppIcon id={w.appId} size={34} />
                   <span>
-                    <strong>{a?.title ?? w.title}</strong>
+                    <strong>{windowTitle(w, a?.title)}</strong>
                     <small>
-                      {a?.document ?? APP_CATALOG[w.appId].shortTitle}
+                      {a?.document ??
+                        (w.minimized
+                          ? "Réduite"
+                          : w.placement === "left"
+                            ? "À gauche"
+                            : w.placement === "right"
+                              ? "À droite"
+                              : "Au centre")}
                     </small>
-                    <em>
-                      {w.minimized
-                        ? "Réduite"
-                        : w.placement === "left"
-                          ? "Aile gauche"
-                          : w.placement === "right"
-                            ? "Aile droite"
-                            : "Centre"}{" "}
-                      ·{" "}
-                      {a?.status === "live"
-                        ? "Surface intégrée"
-                        : a?.status === "disconnected"
-                          ? "Déconnectée"
-                          : "Session ouverte"}
-                    </em>
                   </span>
                   <ArrowUpRight size={14} />
                 </button>
                 <div>
                   <button
-                    aria-label={"Mettre " + w.title + " à gauche"}
+                    aria-label={"Mettre " + windowTitle(w) + " à gauche"}
                     onClick={() => wmStore.placeHorizonWindow(w.id, "left")}
                   >
                     <ArrowDownLeft size={13} />
                   </button>
                   <button
-                    aria-label={"Ouvrir le tiroir de " + w.title}
+                    aria-label={"Ouvrir le tiroir de " + windowTitle(w)}
                     onClick={() => {
                       wmStore.setMissionControl(false);
                       wmStore.setHorizonDrawer(w.id);
@@ -892,7 +523,7 @@ function HorizonOverview() {
                     <PanelRight size={13} />
                   </button>
                   <button
-                    aria-label={"Mettre " + w.title + " à droite"}
+                    aria-label={"Mettre " + windowTitle(w) + " à droite"}
                     onClick={() => wmStore.placeHorizonWindow(w.id, "right")}
                   >
                     <ArrowDownRight size={13} />
@@ -903,12 +534,12 @@ function HorizonOverview() {
           })}
           {!wins.length && (
             <p className="horizon-panel-intro">
-              Aucune session trouvée dans cet espace.
+              Aucune fenêtre dans cet espace.
             </p>
           )}
         </div>
         <footer className="horizon-panel-footer">
-          ↑ ↓ pour parcourir · Entrée pour reprendre · Échap pour revenir
+          ↑ ↓ pour choisir, Entrée pour ouvrir, Échap pour fermer
         </footer>
       </aside>
     </>

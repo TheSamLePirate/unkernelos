@@ -1,28 +1,12 @@
 import { Effect } from "effect";
-import {
-  Check,
-  Code2,
-  FolderPlus,
-  Gem,
-  Loader2,
-  Package,
-  RefreshCw,
-  Settings,
-  X,
-} from "lucide-react";
+import { Code2, FolderPlus, Package, RefreshCw, Settings } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import runeCargoToml from "../../../rune-apps/liquid-metal-settings/Cargo.toml?raw";
 import runeToolchainToml from "../../../rune-apps/liquid-metal-settings/rust-toolchain.toml?raw";
 import runeGfxRs from "../../../rune-apps/liquid-metal-settings/src/gfx.rs?raw";
 import runeLibRs from "../../../rune-apps/liquid-metal-settings/src/lib.rs?raw";
 import runeMainRs from "../../../rune-apps/liquid-metal-settings/src/main.rs?raw";
-import {
-  appRuntime,
-  GuestFsService,
-  SettingsService,
-  useSubscriptionRef,
-  VmService,
-} from "../../core/runtime.ts";
+import { appRuntime, GuestFsService, SettingsService, useSubscriptionRef, useVm, VmService } from "../../core/runtime.ts";
 import {
   DEFAULT_UNKERNEL_CONFIG,
   type OsThemeId,
@@ -30,6 +14,8 @@ import {
   type WallpaperShaderId,
 } from "../../core/schema.ts";
 import { wmStore } from "../../wm/wm-store.ts";
+import { askConfirm } from "../horizon/ask.ts";
+import { Empty, errorText, IconButton, Tabs } from "./shared/tool.tsx";
 
 const VALID_THEMES = new Set<OsThemeId>([
   "obsidian-aurora",
@@ -89,44 +75,12 @@ export const RuneLiquidSettingsApp: React.FC = () => {
     Effect.map(SettingsService, (s) => s.configRef),
     DEFAULT_UNKERNEL_CONFIG
   );
-  const vmState = useSubscriptionRef(
-    Effect.map(VmService, (v) => v.stateRef),
-    {
-      phase: "idle" as const,
-      bootStage: "",
-      bootProgress: 0,
-      error: null,
-      support: null,
-      crossOriginIsolated: false,
-      webgpuAvailable: false,
-      distro: "debian",
-      cpus: 2,
-      memoryMiB: 2048,
-      transport: "inline",
-      stats: null,
-      glStatus: null,
-      displayMode: null,
-      inputState: { keyboard: false, mouse: false, tablet: false },
-      detectedPorts: [],
-      kernelLogs: [],
-      hasSnapshot: false,
-      audioMuted: false,
-      wispActiveUrl: "",
-    }
-  );
+  const phase = useVm((s) => s.phase);
+  const webgpu = useVm((s) => s.webgpuAvailable);
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const vmStateRef = useRef(vmState);
-  vmStateRef.current = vmState;
   const cfgRef = useRef(cfg);
   cfgRef.current = cfg;
-
-  const prevSampleRef = useRef({
-    ts: performance.now(),
-    jitMs: 0,
-    ioBytes: 0,
-    gpuCmds: 0,
-  });
 
   const [ready, setReady] = useState(false);
   const [gpuError, setGpuError] = useState<string | null>(null);
@@ -134,19 +88,11 @@ export const RuneLiquidSettingsApp: React.FC = () => {
   const [showCode, setShowCode] = useState(false);
   const [codeTab, setCodeTab] = useState<(typeof SOURCE_TABS)[number]["id"]>("lib.rs");
   const [cloning, setCloning] = useState(false);
-  const [cloned, setCloned] = useState(false);
 
   const statusLine = useMemo(() => {
-    const distro = cfg.distro === "debian" ? "Debian" : cfg.distro === "alpine" ? "Alpine" : "Kernel";
-    const gpu = vmState.webgpuAvailable ? "WebGPU" : "WebGL2";
-    const phase =
-      vmState.phase === "running"
-        ? "En ligne"
-        : vmState.phase === "booting"
-        ? "Démarrage..."
-        : vmState.phase;
-    return `Linux 7.x ${distro} · ${phase} · ${gpu}`;
-  }, [cfg.distro, vmState.phase, vmState.webgpuAvailable]);
+    const state = phase === "running" ? "en marche" : phase === "booting" ? "démarre…" : "arrêté";
+    return `Linux ${state} · ${webgpu ? "WebGPU" : "WebGL2"}`;
+  }, [phase, webgpu]);
 
   const snapshot = useMemo(() => buildConfigSnapshot(cfg, statusLine), [cfg, statusLine]);
   const initialSnapshotRef = useRef(snapshot);
@@ -172,74 +118,58 @@ export const RuneLiquidSettingsApp: React.FC = () => {
     pushSnapshot(snapshot);
   }, [ready, snapshot, pushSnapshot]);
 
-  // Stream real-time CPU / GPU / Memory telemetry into the Rust Rune vector charts every 400ms
+  // The app draws the machine's activity: what Linux itself counts, read every two seconds.
   useEffect(() => {
-    if (!ready) return;
-    const timer = window.setInterval(() => {
-      const vm = vmStateRef.current;
-      const curCfg = cfgRef.current;
-      const now = performance.now();
-      const dtSec = Math.max(0.15, (now - prevSampleRef.current.ts) / 1000);
-      const st = vm.stats;
-
-      const jitMs = st?.jit?.compileMs ?? 0;
-      const jitBlks = st?.jit?.compiled ?? 0;
-      const ioBytes = (st?.block?.bytesRead ?? 0) + (st?.block?.bytesWritten ?? 0);
-      const gpuCmds = (st?.gpu?.commands ?? 0) + (st?.gpu?.flushes ?? 0);
-
-      const dJitMs = Math.max(0, jitMs - prevSampleRef.current.jitMs);
-      const dIoBytes = Math.max(0, ioBytes - prevSampleRef.current.ioBytes);
-      const dGpuCmds = Math.max(0, gpuCmds - prevSampleRef.current.gpuCmds);
-
-      prevSampleRef.current = { ts: now, jitMs, ioBytes, gpuCmds };
-
-      const ioKbps = dIoBytes / 1024 / dtSec;
-      const uptimeSec = Math.round((st?.uptimeMs ?? 0) / 1000);
-      const wave = Math.sin(now * 0.0022) * 3.5 + Math.cos(now * 0.0051) * 2.0;
-
-      // CPU load (%): combines real JIT delta + block I/O rate + running baseline
-      const cpuBase = vm.phase === "running" ? 14 : vm.phase === "booting" ? 68 : 6;
-      const jitLoad = Math.min(58, (dJitMs / (dtSec * 1000)) * 180);
-      const ioLoad = Math.min(24, ioKbps * 0.045);
-      const cpuPct = Math.max(4, Math.min(98, cpuBase + jitLoad + ioLoad + wave));
-
-      // GPU load (%): reflects WebGPU wallpaper, VirGL 3D state, Rune shader load & virtio-gpu commands
-      const gpuBase =
-        (curCfg.webgpuWallpaper ? 22 : 10) +
-        (curCfg.gl && vm.glStatus?.state === "ready" ? 14 : curCfg.gl ? 6 : 0) +
-        (curCfg.wayland ? 5 : 0);
-      const gpuActivity = Math.min(40, (dGpuCmds / dtSec) * 0.65);
-      const gpuPct = Math.max(8, Math.min(96, gpuBase + gpuActivity + Math.cos(now * 0.0019) * 4.5));
-
-      // Memory (MiB & %): blends real browser JS heap (if available) + kernel RAM footprint
-      const memTotalMiB = Math.max(256, vm.memoryMiB || curCfg.memoryMiB || 2048);
-      const perfMem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
-      const hostHeapMiB = perfMem ? perfMem.usedJSHeapSize / (1024 * 1024) : 180;
-      const kernelFootprintMiB =
-        vm.phase === "running"
-          ? Math.min(memTotalMiB * 0.72, 260 + hostHeapMiB * 0.85 + Math.min(340, jitBlks * 0.014))
-          : 120 + hostHeapMiB * 0.4;
-      const memUsedMiB = Math.max(64, Math.min(memTotalMiB * 0.94, kernelFootprintMiB + Math.sin(now * 0.0009) * 14));
-      const memPct = Math.max(5, Math.min(96, (memUsedMiB / memTotalMiB) * 100));
-
-      const gpuBackend = vm.webgpuAvailable ? "WebGPU" : "WebGL2";
-      const telemetryMsg = [
-        `cpuPct=${cpuPct.toFixed(1)}`,
-        `gpuPct=${gpuPct.toFixed(1)}`,
-        `memPct=${memPct.toFixed(1)}`,
-        `memUsedMiB=${memUsedMiB.toFixed(0)}`,
-        `memTotalMiB=${memTotalMiB.toFixed(0)}`,
-        `jitBlks=${jitBlks}`,
-        `ioKbps=${ioKbps.toFixed(1)}`,
-        `uptimeSec=${uptimeSec}`,
-        `gpuBackend=${gpuBackend}`,
-      ].join(";");
-
-      pushSnapshot(telemetryMsg);
-    }, 400);
-
+    if (!ready || phase !== "running") return;
+    let last: { readonly busy: number; readonly total: number; readonly sectors: number; readonly gpu: number; readonly at: number } | null = null;
+    let reading = false;
+    const read = async () => {
+      if (reading || document.hidden) return;
+      reading = true;
+      const res = await appRuntime.runPromise(Effect.either(Effect.flatMap(VmService, (v) => v.execShell("head -1 /proc/stat; grep -E '^(MemTotal|MemAvailable):' /proc/meminfo; cat /proc/uptime /proc/diskstats"))));
+      reading = false;
+      if (res._tag === "Left") return;
+      const lines = res.right.stdout.split("\n");
+      const cpu = lines[0]!.trim().split(/\s+/).slice(1).map(Number);
+      const kib = (name: string) => Number(lines.find((l) => l.startsWith(name))?.match(/\d+/)?.[0] ?? 0);
+      const total = cpu.reduce((a, b) => a + b, 0);
+      const { stats } = await appRuntime.runPromise(Effect.flatMap(VmService, (v) => v.stateRef.get));
+      const now = {
+        busy: total - (cpu[3] ?? 0) - (cpu[4] ?? 0),
+        total,
+        // Whole disks only: partitions would count twice.
+        sectors: lines.reduce((sum, l) => {
+          const f = l.trim().split(/\s+/);
+          return /^(vd[a-z]+|sd[a-z]+|pmem\d+)$/.test(f[2] ?? "") ? sum + Number(f[5]) + Number(f[9]) : sum;
+        }, 0),
+        gpu: (stats?.gpu?.commands ?? 0) + (stats?.gpu?.flushes ?? 0),
+        at: performance.now(),
+      };
+      const memTotal = kib("MemTotal") / 1024;
+      const memUsed = memTotal - kib("MemAvailable") / 1024;
+      if (last && memTotal && now.total > last.total) {
+        const seconds = (now.at - last.at) / 1000;
+        pushSnapshot(
+          [
+            `cpuPct=${((100 * (now.busy - last.busy)) / (now.total - last.total)).toFixed(1)}`,
+            // There is no counter of GPU time: full scale is one command per 60 Hz frame.
+            `gpuPct=${Math.min(100, ((now.gpu - last.gpu) / seconds / 60) * 100).toFixed(1)}`,
+            `memPct=${((100 * memUsed) / memTotal).toFixed(1)}`,
+            `memUsedMiB=${memUsed.toFixed(0)}`,
+            `memTotalMiB=${memTotal.toFixed(0)}`,
+            `jitBlks=${stats?.jit?.compiled ?? 0}`,
+            `ioKbps=${((now.sectors - last.sectors) / 2 / seconds).toFixed(1)}`,
+            `uptimeSec=${Math.round(Number(lines[3]?.split(" ")[0]) || 0)}`,
+            `gpuBackend=${webgpu ? "WebGPU" : "WebGL2"}`,
+          ].join(";"),
+        );
+      }
+      last = now;
+    };
+    void read();
+    const timer = window.setInterval(() => void read(), 2000);
     return () => window.clearInterval(timer);
-  }, [ready, pushSnapshot]);
+  }, [ready, phase, webgpu, pushSnapshot]);
 
   // Listen for live setting mutations & VM commands from Rust Rune
   useEffect(() => {
@@ -256,17 +186,14 @@ export const RuneLiquidSettingsApp: React.FC = () => {
       }
 
       if (msg.kind === "error") {
-        setGpuError(msg.value || "Impossible d'initialiser le rendu GPU Rust Rune.");
+        setGpuError(msg.value || "Le rendu graphique n’a pas démarré.");
         return;
       }
 
       if (msg.kind === "vm" && msg.key === "reboot") {
-        wmStore.pushToast(
-          "Liquid Metal Réglages (Rune)",
-          "Redémarrage du noyau Linux avec les nouveaux paramètres...",
-          "info"
-        );
-        appRuntime.runFork(Effect.flatMap(VmService, (v) => v.boot()).pipe(Effect.ignore));
+        void askConfirm({ title: "Redémarrer Linux ?", text: "Les programmes ouverts dans Linux seront fermés.", action: "Redémarrer", danger: true }).then((ok) => {
+          if (ok) appRuntime.runFork(Effect.flatMap(VmService, (v) => v.boot()).pipe(Effect.ignore));
+        });
         return;
       }
 
@@ -365,181 +292,71 @@ export const RuneLiquidSettingsApp: React.FC = () => {
         yield* fs.writeFileText(`${dest}/src/main.rs`, runeMainRs);
         yield* Effect.sync(() => {
           setCloning(false);
-          setCloned(true);
           wmStore.setWorkspaceDir(dest);
           wmStore.openFileInIde(`${dest}/src/lib.rs`);
-          wmStore.pushToast(
-            "Projet Rust Rune créé",
-            `Code source copié dans ${dest} et ouvert dans Code IDE.`,
-            "success"
-          );
+          wmStore.pushToast("Code copié", "Le projet rune-liquid-settings est ouvert dans l’éditeur.", "success");
         });
       }).pipe(
         Effect.catchAll((err) =>
           Effect.sync(() => {
             setCloning(false);
-            wmStore.pushToast(
-              "Erreur copie workspace",
-              "message" in err ? err.message : String(err),
-              "error"
-            );
+            wmStore.pushToast("Copie impossible", errorText(err), "error");
           })
         )
       )
     );
   };
 
+  const reload = () => {
+    initialSnapshotRef.current = snapshot;
+    setReady(false);
+    setGpuError(null);
+    setReloadNonce((n) => n + 1);
+  };
   const activeSource = SOURCE_TABS.find((t) => t.id === codeTab) ?? SOURCE_TABS[0];
 
   return (
-    <div className="flex flex-col w-full h-full bg-[#070910] text-zinc-100 select-none">
-      {/* Slim Native Toolbar Ribbon */}
-      <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#0a0d16]/95 border-b border-white/10 shrink-0 text-[11px]">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="w-5 h-5 rounded-md bg-gradient-to-br from-slate-200 via-cyan-300 to-violet-400 flex items-center justify-center text-[#070910] shadow">
-            <Gem className="w-3.5 h-3.5" />
-          </div>
-          <span className="font-semibold text-white truncate">Rust Rune GPU</span>
-          <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-[10px] font-mono text-cyan-300">
-            {ready ? (
-              <>
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
-                rune-fx · Live Telemetry
-              </>
-            ) : (
-              <>
-                <Loader2 className="w-2.5 h-2.5 animate-spin text-violet-400" />
-                WASM GPU…
-              </>
-            )}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowCode((v) => !v)}
-            className={`flex items-center gap-1 px-2 py-1 rounded-lg border transition cursor-pointer ${
-              showCode
-                ? "bg-violet-500/25 border-violet-400/45 text-violet-100"
-                : "bg-white/[0.05] hover:bg-white/10 border-white/10 text-zinc-200"
-            }`}
-          >
-            <Code2 className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Code Rust</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={cloning}
-            onClick={cloneToWorkspace}
-            title="Copier la crate Rust Rune dans /home/user/workspace/rune-liquid-settings"
-            className="flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-white/10 border border-white/10 text-zinc-200 disabled:opacity-50 transition cursor-pointer"
-          >
-            {cloning ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : cloned ? (
-              <Check className="w-3.5 h-3.5 text-emerald-400" />
-            ) : (
-              <FolderPlus className="w-3.5 h-3.5 text-cyan-300" />
-            )}
-            <span className="hidden md:inline">~/workspace</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => wmStore.openApp("toolchain")}
-            title="Installer le SDK Rust Rune (anomalyco/rune) dans Linux"
-            className="flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-white/10 border border-white/10 text-zinc-200 transition cursor-pointer"
-          >
-            <Package className="w-3.5 h-3.5 text-amber-300" />
-            <span className="hidden lg:inline">Installer Rune</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => wmStore.openApp("settings")}
-            title="Ouvrir les réglages classiques"
-            className="flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-white/10 border border-white/10 text-zinc-300 transition cursor-pointer"
-          >
-            <Settings className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              initialSnapshotRef.current = snapshot;
-              setReady(false);
-              setGpuError(null);
-              setReloadNonce((n) => n + 1);
-            }}
-            title="Recharger le runtime WASM Rune"
-            className="p-1 rounded-lg bg-white/[0.05] hover:bg-white/10 border border-white/10 text-zinc-300 transition cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
-        </div>
+    <div className="tl hz-app">
+      <div className="tl-bar">
+        <p className="tl-grow tl-cut tl-muted pl-1" title="Rune : une bibliothèque d’interfaces dessinées par la carte graphique, écrite en Rust">
+          {ready ? "Les réglages, dessinés par un programme Rust" : gpuError ? "Arrêté" : "Démarrage…"}
+        </p>
+        <IconButton label="Voir le code Rust" icon={Code2} on={showCode} onClick={() => setShowCode((v) => !v)} />
+        <IconButton label="Copier le projet et l’ouvrir dans l’éditeur" icon={FolderPlus} disabled={cloning || phase !== "running"} onClick={cloneToWorkspace} />
+        <IconButton label="Installer Rust et Rune dans Linux" icon={Package} onClick={() => wmStore.openApp("toolchain")} />
+        <IconButton label="Ouvrir les Réglages habituels" icon={Settings} onClick={() => wmStore.openApp("settings")} />
+        <IconButton label="Recharger" icon={RefreshCw} onClick={reload} />
       </div>
-
-      {/* Main Split: Live Rust Rune GPU Canvas + Optional Source Inspector */}
-      <div className="relative flex-1 min-h-0 flex overflow-hidden">
-        <div className="relative flex-1 min-w-0 h-full bg-[#070910]">
+      <div className="relative flex min-h-0 flex-1">
+        <div className="relative flex min-w-0 flex-1 bg-(--hz-app-well)">
           <iframe
             key={reloadNonce}
             ref={iframeRef}
             src={iframeSrc}
-            title="Liquid Metal unkernelOS Réglages (Rust Rune)"
-            className="w-full h-full border-0 block"
+            title="Réglages Rune"
+            className="block h-full w-full border-0"
+            hidden={!!gpuError}
             allow="cross-origin-isolated"
           />
-
           {gpuError && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 bg-[#070910]/95 text-center">
-              <div className="text-sm font-semibold text-rose-300">
-                Moteur GPU Rust Rune indisponible
-              </div>
-              <p className="text-xs text-zinc-400 max-w-md break-words">{gpuError}</p>
-              <button
-                type="button"
-                onClick={() => wmStore.openApp("settings")}
-                className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 text-xs font-semibold text-white cursor-pointer"
-              >
-                Ouvrir les réglages classiques
-              </button>
-            </div>
+            <Empty
+              title="Cette app a besoin de la carte graphique"
+              actions={
+                <>
+                  <button type="button" className="hz-btn hz-btn-primary" onClick={() => wmStore.openApp("settings")}>Ouvrir les Réglages</button>
+                  <button type="button" className="hz-btn" onClick={reload}>Réessayer</button>
+                </>
+              }
+            >
+              Les mêmes choix sont dans les Réglages habituels.
+              <span className="tl-small mt-2 block wrap-anywhere">{gpuError}</span>
+            </Empty>
           )}
         </div>
-
         {showCode && (
-          <aside className="w-full sm:w-[420px] shrink-0 h-full bg-[#090c14] border-l border-white/10 flex flex-col">
-            <div className="flex items-center justify-between px-3 py-2 border-b border-white/10">
-              <div className="flex items-center gap-1">
-                {SOURCE_TABS.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setCodeTab(t.id)}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-mono transition cursor-pointer ${
-                      codeTab === t.id
-                        ? "bg-violet-500/25 text-white border border-violet-400/40"
-                        : "text-zinc-400 hover:text-white hover:bg-white/5"
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowCode(false)}
-                className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <pre className="flex-1 min-h-0 overflow-auto p-3 text-[11px] leading-relaxed font-mono text-zinc-300 select-text whitespace-pre">
-              {activeSource.code}
-            </pre>
+          <aside className="flex w-[440px] shrink-0 flex-col border-l border-(--hz-line) bg-(--hz-app) @max-[760px]/tl:absolute @max-[760px]/tl:inset-0 @max-[760px]/tl:w-full" aria-label="Code Rust">
+            <div className="tl-bar"><Tabs label="Fichier" value={codeTab} onChange={setCodeTab} tabs={SOURCE_TABS} /></div>
+            <pre className="tl-scroll select-text p-3.5 font-mono text-(length:--hz-text-s) leading-relaxed">{activeSource.code}</pre>
           </aside>
         )}
       </div>

@@ -1,31 +1,16 @@
+import { isWebPort } from "../../core/ports.ts";
 import {
   WindowSessionContext,
   useAppSurface,
   useSurfaceRevision,
 } from "../../core/app-surface-registry.tsx";
 import { Effect } from "effect";
-import {
-  ArrowLeft,
-  ArrowRight,
-  ExternalLink,
-  Globe,
-  Home,
-  LoaderCircle,
-  Monitor,
-  RefreshCw,
-  Search,
-  Smartphone,
-  Tablet,
-  X,
-  Plus,
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, AppWindow, ExternalLink, Globe, Home, LoaderCircle, Monitor, MoreHorizontal, RefreshCw, Server, Smartphone, Tablet, X } from "lucide-react";
 import React, { useContext, useEffect, useRef, useState } from "react";
-import {
-  appRuntime,
-  useSubscriptionRef,
-  VmService,
-} from "../../core/runtime.ts";
-import { useWm, wmStore } from "../../wm/wm-store.ts";
+import { appRuntime, useVm, VmService } from "../../core/runtime.ts";
+import { ActionMenu, below } from "../horizon/ActionMenu.tsx";
+import { Tool } from "../horizon/Tool.tsx";
+import { wmStore } from "../../wm/wm-store.ts";
 import { parseBrowserAddress } from "../../core/browser-address.ts";
 import {
   NativeBrowserClient,
@@ -37,16 +22,13 @@ import "./PreviewBrowserApp.css";
 type Mode = "home" | "web" | "guest";
 type Viewport = "desktop" | "tablet" | "mobile";
 export const PreviewBrowserApp: React.FC = () => {
-  const wm = useWm();
   const session = useContext(WindowSessionContext);
   const requestedAddress =
     typeof session?.props?.browserAddress === "string"
       ? session.props.browserAddress
       : "unkernel:newtab";
-  const vm = useSubscriptionRef(
-    Effect.map(VmService, (v) => v.stateRef),
-    { detectedPorts: [] } as unknown as Awaited<ReturnType<typeof getVmState>>,
-  );
+  const ports = useVm((v) => v.detectedPorts).filter((p) => isWebPort(p.port));
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [address, setAddress] = useState(requestedAddress),
     [mode, setMode] = useState<Mode>("home"),
     [iframe, setIframe] = useState("");
@@ -149,7 +131,7 @@ export const PreviewBrowserApp: React.FC = () => {
           setLoading(false);
           setPage({
             url: target.address,
-            title: "Linux · localhost:" + target.port,
+            title: "localhost:" + target.port,
             canBack: false,
             canForward: false,
           });
@@ -344,248 +326,131 @@ export const PreviewBrowserApp: React.FC = () => {
     }
     void run(action).catch((e) => setError(e.message));
   };
+  const go = (to: string) => void navigate(to).catch(() => {});
+  const companion = getCompanionConfig();
+  /** Where the page can open outside the system: only real addresses, never a typed fragment. */
+  const outside = mode === "guest" ? iframe : /^https?:/.test(page.url || address) ? page.url || address : "";
+  const sizes = [["desktop", "Largeur ordinateur", Monitor], ["tablet", "Largeur tablette", Tablet], ["mobile", "Largeur téléphone", Smartphone]] as const;
+
   return (
-    <div className="os-browser" data-os-browser>
+    <div className="os-browser hz-app" data-os-browser>
       <form
         className="os-browser-toolbar"
         onSubmit={(e) => {
           e.preventDefault();
           inputRef.current?.blur();
-          void navigate(address).catch(() => {});
+          go(address);
         }}
       >
-        <button
-          type="button"
-          title="Page précédente"
-          aria-label="Page précédente"
-          disabled={!page.canBack || mode !== "web"}
-          onClick={() => buttonRun("back")}
-        >
-          <ArrowLeft size={16} />
-        </button>
-        <button
-          type="button"
-          title="Page suivante"
-          aria-label="Page suivante"
-          disabled={!page.canForward || mode !== "web"}
-          onClick={() => buttonRun("forward")}
-        >
-          <ArrowRight size={16} />
-        </button>
-        <button
-          type="button"
-          title={loading ? "Arrêter" : "Recharger"}
-          aria-label={loading ? "Arrêter" : "Recharger"}
-          onClick={() =>
-            mode === "guest"
-              ? void navigate(address).catch(() => {})
-              : mode === "home"
-                ? undefined
-                : buttonRun(loading ? "stop" : "reload")
-          }
-        >
-          {loading ? <X size={15} /> : <RefreshCw size={15} />}
-        </button>
-        <button
-          type="button"
-          title="Accueil"
-          aria-label="Accueil"
-          onClick={() => void navigate("unkernel:newtab")}
-        >
-          <Home size={15} />
-        </button>
-        <button
-          type="button"
-          aria-label="Nouvelle fenêtre web"
-          title="Nouvelle fenêtre web"
-          onClick={() => wmStore.openBrowser("unkernel:newtab", true)}
-        >
-          <Plus size={15} />
-        </button>
+        {mode === "web" && (
+          <>
+            <Tool label="Page précédente" off={!page.canBack} press={() => buttonRun("back")}><ArrowLeft /></Tool>
+            <span className="os-browser-wide"><Tool label="Page suivante" off={!page.canForward} press={() => buttonRun("forward")}><ArrowRight /></Tool></span>
+          </>
+        )}
+        {mode === "guest" && <Tool label="Accueil" press={() => go("unkernel:newtab")}><Home /></Tool>}
+        {mode !== "home" && (
+          <Tool label={loading ? "Arrêter" : "Recharger"} press={() => (mode === "guest" ? go(address) : buttonRun(loading ? "stop" : "reload"))}>
+            {loading ? <X /> : <RefreshCw />}
+          </Tool>
+        )}
         <label className="os-browser-address">
-          {loading ? (
-            <LoaderCircle size={15} className="animate-spin" />
-          ) : (
-            <Globe size={15} />
-          )}
+          {loading ? <LoaderCircle size={16} className="animate-spin" /> : <Globe size={16} />}
           <input
             ref={inputRef}
-            value={address}
+            value={address === "unkernel:newtab" ? "" : address}
             onChange={(e) => setAddress(e.target.value)}
             onFocus={(e) => {
               urlFocused.current = true;
               e.target.select();
             }}
             onBlur={() => (urlFocused.current = false)}
-            aria-label="Adresse web"
-            placeholder="Adresse web ou localhost:3000"
+            aria-label="Adresse"
+            placeholder="Adresse, ex. localhost:3000"
+            inputMode="url"
+            enterKeyHint="go"
             autoCorrect="off"
             autoCapitalize="off"
             spellCheck={false}
           />
-          <button type="submit" aria-label="Ouvrir l’adresse">
-            ↵
-          </button>
         </label>
-        <div className="os-browser-viewport">
-          {(
-            [
-              ["desktop", Monitor],
-              ["tablet", Tablet],
-              ["mobile", Smartphone],
-            ] as const
-          ).map(([v, Icon]) => (
-            <button
-              type="button"
-              key={v}
-              title={v}
-              aria-label={"Vue " + v}
-              className={viewport === v ? "selected" : ""}
-              onClick={() => setViewport(v)}
-            >
-              <Icon size={14} />
-            </button>
-          ))}
-        </div>
-        {mode !== "home" && (
-          <a
-            href={mode === "guest" ? iframe : page.url || address}
-            target="_blank"
-            rel="noreferrer"
-            title="Ouvrir dans le navigateur du Mac"
-            aria-label="Ouvrir dans le navigateur du Mac"
-          >
-            <ExternalLink size={15} />
-          </a>
-        )}
+        <Tool label="Plus d’actions" press={(e) => setMenu(below(e))}><MoreHorizontal /></Tool>
       </form>
-      <div className="os-browser-status">
-        <span
-          className={
-            "os-browser-dot " +
-            (mode === "web" && client && !error ? "connected" : "")
-          }
-        />
-        <span>
-          {mode === "web"
-            ? "Chromium · profil unkernelOS"
-            : mode === "guest"
-              ? "Aperçu du serveur Linux"
-              : "Navigateur unkernelOS"}
-        </span>
-        <span className="os-browser-status-spacer" />
-        {vm.detectedPorts.map((p) => (
-          <button
-            key={p.port}
-            onClick={() =>
-              void navigate("http://guest:" + p.port + "/").catch(() => {})
-            }
-          >
-            Linux :{p.port}
-          </button>
-        ))}
-      </div>
       {popup && (
         <div className="os-browser-notice">
-          La page souhaite ouvrir un autre onglet.{" "}
-          <button onClick={() => void navigate(popup).catch(() => {})}>
-            Ouvrir ici
-          </button>
-          <button onClick={() => setPopup("")} aria-label="Ignorer">
-            ×
-          </button>
+          <span>La page veut ouvrir une autre page.</span>
+          <button type="button" className="hz-btn" onClick={() => go(popup)}>Ouvrir ici</button>
+          <Tool label="Ignorer" press={() => setPopup("")}><X /></Tool>
         </div>
       )}
       {error && (
-        <div className="os-browser-error" role="alert">
-          <Globe size={16} />
-          <span>{error}</span>
-          <button onClick={() => setError("")} aria-label="Fermer l’erreur">
-            ×
-          </button>
+        <div className="os-browser-notice" role="alert">
+          <span>{companion ? error : "Ce site ne peut pas s’afficher dans cette fenêtre. Il s’ouvre dans un onglet de votre navigateur."}</span>
+          {outside && <a className="hz-btn" href={outside} target="_blank" rel="noreferrer">Ouvrir dans un onglet</a>}
+          <Tool label="Fermer" press={() => setError("")}><X /></Tool>
         </div>
       )}
       <div className="os-browser-content">
         {mode === "home" ? (
           <div className="os-browser-home">
-            <div className="os-browser-home-icon">
-              <Globe size={34} />
-            </div>
-            <span>UNKERNEL / WEB</span>
-            <h1>Le Web, dans votre espace.</h1>
-            <p>Sites Internet et applications Linux, à la même adresse.</p>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void navigate(
-                  address === "unkernel:newtab"
-                    ? "https://www.wikipedia.org"
-                    : address,
-                ).catch(() => {});
-              }}
-            >
-              <Search size={18} />
-              <input
-                aria-label="Ouvrir un site"
-                placeholder="Saisissez une adresse : wikipedia.org"
-                onChange={(e) => setAddress(e.target.value)}
-              />
-              <button>Ouvrir ↗</button>
-            </form>
-            <div className="os-browser-shortcuts">
-              {[
-                ["W", "Wikipédia", "https://www.wikipedia.org"],
-                ["G", "GitHub", "https://github.com"],
-                ["M", "MDN", "https://developer.mozilla.org"],
-                ["⌘", "Linux :3000", "http://guest:3000/"],
-              ].map(([icon, label, url]) => (
-                <button
-                  key={url}
-                  onClick={() => void navigate(url).catch(() => {})}
-                >
-                  <b>{icon}</b>
-                  <span>{label}</span>
-                </button>
-              ))}
-            </div>
-            <p className="os-browser-home-note">
-              {getCompanionConfig()
-                ? "Moteur Chromium local · sessions séparées de votre navigateur personnel"
-                : "Ouvrez cette version depuis le companion pour naviguer sur Internet."}
-            </p>
+            <h1>Que voulez-vous ouvrir ?</h1>
+            <section>
+              <h2>Vos apps en marche</h2>
+              {ports.length > 0 ? (
+                ports.map((p) => (
+                  <button key={p.port} type="button" className="os-browser-link" onClick={() => go("http://guest:" + p.port + "/")}>
+                    <Server size={18} />
+                    <span>localhost:{p.port}</span>
+                  </button>
+                ))
+              ) : (
+                <p>Aucune pour l’instant. Une app lancée dans le terminal ou dans Serveurs apparaît ici toute seule.</p>
+              )}
+            </section>
+            <section>
+              <h2>Sur Internet</h2>
+              {[["Wikipédia", "https://fr.wikipedia.org"], ["GitHub", "https://github.com"], ["MDN, la doc du Web", "https://developer.mozilla.org/fr/"]].map(([label, url]) =>
+                companion ? (
+                  <button key={url} type="button" className="os-browser-link" onClick={() => go(url!)}><Globe size={18} /><span>{label}</span></button>
+                ) : (
+                  <a key={url} className="os-browser-link" href={url} target="_blank" rel="noreferrer"><Globe size={18} /><span>{label}</span><ExternalLink size={15} aria-label="s’ouvre dans un onglet" /></a>
+                ),
+              )}
+              {!companion && <p>Les sites s’ouvrent dans un onglet de votre navigateur.</p>}
+            </section>
           </div>
         ) : (
           <div className={"os-browser-page viewport-" + viewport}>
             {mode === "guest" ? (
               iframe && (
-                <iframe
-                  key={guestRevision}
-                  src={iframe}
-                  title="Application Linux"
-                  onLoad={() => setLoading(false)}
-                />
+                <iframe key={guestRevision} src={iframe} title={page.title} onLoad={() => setLoading(false)} />
               )
-            ) : client ? (
-              <NativeBrowserView
-                client={client}
-                onError={setError}
-                dialog={dialog}
-                onDialogClose={() => setDialog(null)}
-              />
+            ) : client && !(error && !companion) ? (
+              <NativeBrowserView client={client} onError={setError} dialog={dialog} onDialogClose={() => setDialog(null)} />
             ) : (
               <div className="os-browser-placeholder">
                 <Globe size={32} />
-                <p>Connexion au moteur web…</p>
+                {!error && <p>Ouverture de la page…</p>}
               </div>
             )}
           </div>
         )}
       </div>
+      {menu && (
+        <ActionMenu
+          label="Navigateur"
+          at={menu}
+          close={() => setMenu(null)}
+          actions={[
+            mode === "web" && page.canForward && { label: "Page suivante", icon: ArrowRight, run: () => buttonRun("forward") },
+            mode !== "home" && { label: "Accueil", icon: Home, run: () => go("unkernel:newtab") },
+            { label: "Nouvelle fenêtre", icon: AppWindow, run: () => wmStore.openBrowser("unkernel:newtab", true) },
+            outside && { label: "Ouvrir dans un onglet", icon: ExternalLink, run: () => window.open(outside, "_blank", "noopener") },
+            ...ports.map((p) => ({ label: `localhost:${p.port}`, icon: Server, run: () => go("http://guest:" + p.port + "/") })),
+            ...(mode !== "home" && innerWidth >= 640 ? sizes.map(([v, label, icon]) => ({ label, icon, on: viewport === v, run: () => setViewport(v) })) : []),
+          ]}
+        />
+      )}
     </div>
   );
 };
-async function getVmState() {
-  return appRuntime.runPromise(
-    Effect.flatMap(VmService, (v) => v.stateRef.get),
-  );
-}

@@ -39,6 +39,14 @@ export const INITIAL_GITHUB_AUTH: GithubAuthState = {
 export const GITHUB_PAT_CREATE_URL =
   "https://github.com/settings/tokens/new?scopes=repo,workflow,read:org&description=unkernelOS";
 
+const SIGNED_OUT = "unkernelos:github-signed-out:v1";
+/** Succeeds once gh has no token left. */
+const GH_SIGN_OUT = `export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"; unset GH_TOKEN GITHUB_TOKEN
+command -v gh >/dev/null 2>&1 || exit 0
+gh auth logout --hostname github.com </dev/null >/dev/null 2>&1
+if gh auth token >/dev/null 2>&1; then rm -f "$HOME/.config/gh/hosts.yml"; fi
+! gh auth token >/dev/null 2>&1`;
+
 const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07/g;
 const stripAnsi = (s: string) => s.replace(ANSI_RE, "");
 
@@ -52,16 +60,17 @@ async function fetchGithubUserFromApi(token: string): Promise<GithubUser | null>
     });
     if (!res.ok) return null;
     const data = (await res.json()) as {
+      id?: number;
       login?: string;
       name?: string;
-      email?: string;
       avatar_url?: string;
     };
     if (!data.login) return null;
     return {
       login: data.login,
       name: data.name || data.login,
-      email: data.email || `${data.login}@users.noreply.github.com`,
+      // Commits are public: GitHub's private address counts them for the account without showing an email.
+      email: `${data.id}+${data.login}@users.noreply.github.com`,
       avatarUrl: data.avatar_url || "",
     };
   } catch {
@@ -119,17 +128,19 @@ export const GithubAuthLive = Layer.effect(
         // Configure gh CLI & git credential helper inside the VM if running
         yield* vm
           .execShell(
-            `export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"; command -v gh >/dev/null 2>&1 && printf '%s\\n' '${token.replace(/'/g, `'\\''`)}' | gh auth login --hostname github.com --with-token 2>/dev/null && gh auth setup-git 2>/dev/null || true`
+            `export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"; T="$SIGN_IN"; unset SIGN_IN; command -v gh >/dev/null 2>&1 && printf '%s\\n' "$T" | gh auth login --hostname github.com --with-token 2>/dev/null && gh auth setup-git 2>/dev/null || true`,
+            { env: { SIGN_IN: token } }
           )
           .pipe(Effect.ignore);
 
+        localStorage.removeItem(SIGNED_OUT);
         yield* SubscriptionRef.set(stateRef, {
           status: "authenticated" as const,
           userCode: null,
           verificationUri: "https://github.com/login/device",
           user,
           error: null,
-          output: `Connected as @${user.login}`,
+          output: `Compte ${user.login}`,
         });
         return user;
       });
@@ -140,6 +151,12 @@ export const GithubAuthLive = Layer.effect(
         if (creds.githubToken) {
           const user = yield* hydrateUserFromToken(creds.githubToken);
           if (user) return user;
+        }
+
+        if (localStorage.getItem(SIGNED_OUT)) {
+          const out = yield* vm.execShell(GH_SIGN_OUT).pipe(Effect.either);
+          if (out._tag === "Right" && out.right.exitCode === 0) localStorage.removeItem(SIGNED_OUT);
+          return null;
         }
 
         // Also check if user already ran `gh auth login` inside persistent /data disk
@@ -167,7 +184,7 @@ export const GithubAuthLive = Layer.effect(
           yield* SubscriptionRef.set(stateRef, {
             ...INITIAL_GITHUB_AUTH,
             status: "error" as const,
-            error: "Network is disabled. Enable Wisp networking in Settings first.",
+            error: "Le réseau est coupé. Activez-le dans Réglages, Réseau.",
           });
           return;
         }
@@ -175,7 +192,7 @@ export const GithubAuthLive = Layer.effect(
         yield* SubscriptionRef.set(stateRef, {
           ...INITIAL_GITHUB_AUTH,
           status: "requesting" as const,
-          output: "Requesting one-time device code from github.com...",
+          output: "Demande d’un code à GitHub",
         });
 
         // Ensure gh is available
@@ -187,7 +204,7 @@ export const GithubAuthLive = Layer.effect(
           yield* SubscriptionRef.set(stateRef, {
             ...INITIAL_GITHUB_AUTH,
             status: "error" as const,
-            error: "GitHub CLI (gh) is not installed yet. Install it from Toolchain Installer or use a Personal Access Token below.",
+            error: "L’outil GitHub (gh) n’est pas dans cette machine. Utilisez un jeton d’accès.",
           });
           return;
         }
@@ -215,7 +232,7 @@ export const GithubAuthLive = Layer.effect(
           yield* SubscriptionRef.set(stateRef, {
             ...INITIAL_GITHUB_AUTH,
             status: "error" as const,
-            error: `Could not start gh auth login: ${ptyEither.left._tag}`,
+            error: "La connexion n’a pas pu démarrer dans Linux. Réessayez, ou utilisez un jeton d’accès.",
           });
           return;
         }
@@ -294,7 +311,7 @@ export const GithubAuthLive = Layer.effect(
                   SubscriptionRef.update(stateRef, (s) => ({
                     ...s,
                     status: "verifying" as const,
-                    output: "Authorized! Syncing token & git config...",
+                    output: "Autorisé",
                   }))
                 );
 
@@ -310,7 +327,7 @@ export const GithubAuthLive = Layer.effect(
                   await Effect.runPromise(vm.syncDisk());
                   if (user) {
                     await Effect.runPromise(
-                      vm.notify("GitHub Connected", `Signed in as @${user.login}`, "success")
+                      vm.notify("GitHub connecté", `Compte ${user.login}`, "success")
                     );
                     return;
                   }
@@ -373,28 +390,31 @@ export const GithubAuthLive = Layer.effect(
           yield* SubscriptionRef.update(stateRef, (s) => ({
             ...s,
             status: "error" as const,
-            error: "Invalid GitHub token or unable to reach api.github.com.",
+            error: "GitHub refuse ce jeton, ou n’a pas répondu. Vérifiez-le et réessayez.",
           }));
           return false;
         }
         yield* vm.syncDisk();
-        yield* vm.notify("GitHub Connected", `Signed in as @${user.login}`, "success");
+        yield* vm.notify("GitHub connecté", `Compte ${user.login}`, "success");
         return true;
       });
 
     const signOut = (): Effect.Effect<void> =>
       Effect.gen(function* () {
         closeActivePty();
+        // Linux may be off: gh is then signed out at the next start, before anything reads its token.
+        localStorage.setItem(SIGNED_OUT, "1");
         yield* settings.updateCredentials({ githubToken: "" });
         yield* vm.syncCredentials();
         yield* vm
-          .execShell(
-            `export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"; gh auth logout --hostname github.com 2>/dev/null <<< y || true; git config --global --unset-all url."https://github.com/".insteadOf 2>/dev/null || true`
-          )
-          .pipe(Effect.ignore);
+          .execShell(GH_SIGN_OUT)
+          .pipe(
+            Effect.tap((r) => Effect.sync(() => { if (r.exitCode === 0) localStorage.removeItem(SIGNED_OUT); })),
+            Effect.ignore,
+          );
         yield* vm.syncDisk();
         yield* SubscriptionRef.set(stateRef, INITIAL_GITHUB_AUTH);
-        yield* vm.notify("GitHub Disconnected", "Removed GitHub credentials from unkernelOS.", "info");
+        yield* vm.notify("GitHub déconnecté", "Le jeton a été effacé de ce navigateur et de Linux.", "info");
       });
 
     return {

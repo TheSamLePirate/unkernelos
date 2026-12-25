@@ -15,6 +15,14 @@ export interface HorizonPose {
 }
 export const HORIZON_DOCK_DEPTH = 0.94;
 export const HORIZON_DRAWER_WIDTH = 340;
+/** Room kept for the top bar and the dock around the central window. */
+export const HORIZON_TOP = 64;
+export const HORIZON_BOTTOM = 96;
+/** Side cards start lower: their name floats above them. */
+export const HORIZON_WING_TOP = 165;
+/** Phone shell: bottom navigation, or a side rail when held sideways. */
+export const PHONE_NAV = 58;
+export const PHONE_RAIL = 68;
 export const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
 /** Continuous travel, not rectangular side snap targets. Only the terminal ends dock. */
@@ -42,11 +50,12 @@ export function fitHorizonDrawer(
 ): HorizonPose {
   if (!win.horizonDrawerOpen || pose.hidden) return pose;
   const mobile = width < 760;
+  const minY = mobile ? 78 : HORIZON_TOP;
   const extent = pose.width + (mobile ? 0 : HORIZON_DRAWER_WIDTH + 28);
   const scale = Math.min(
     1,
     (width - (mobile ? 28 : 60)) / extent,
-    (height - (mobile ? 175 : 240)) / pose.height,
+    (height - (mobile ? 175 : 180)) / pose.height,
   );
   const angle = mobile ? 0 : pose.angle * 0.25;
   // Parent perspective is applied after scale. Reserve the projected right/bottom edge too.
@@ -65,12 +74,58 @@ export function fitHorizonDrawer(
     x: clamp(pose.x, 14, Math.max(14, width - projectedWidth - 14)),
     y: clamp(
       pose.y,
-      mobile ? 78 : 125,
-      Math.max(mobile ? 78 : 125, height - 110 - projectedHeight),
+      minY,
+      Math.max(minY, height - 110 - projectedHeight),
     ),
     z: 200 + win.zIndex,
   };
 }
+export interface PhoneArea {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+/** Where an app lives on a phone: everything but the navigation, or all of it above the keyboard. */
+export function phoneArea(vp: {
+  width: number;
+  height: number;
+  visualHeight: number;
+  offsetTop: number;
+  keyboardInset: number;
+  isLandscape: boolean;
+}): PhoneArea {
+  if (vp.keyboardInset > 0)
+    return { x: 0, y: vp.offsetTop, width: vp.width, height: vp.visualHeight };
+  return vp.isLandscape
+    ? { x: PHONE_RAIL, y: 0, width: vp.width - PHONE_RAIL, height: vp.height }
+    : { x: 0, y: 0, width: vp.width, height: vp.height - PHONE_NAV };
+}
+/** The app in front: the most recently used one that is not put away. */
+export function phoneFront(windows: readonly WindowInstance[]): WindowInstance | null {
+  return windows.reduce<WindowInstance | null>(
+    (top, w) => (!w.minimized && (!top || w.zIndex > top.zIndex) ? w : top),
+    null,
+  );
+}
+/** App switcher: live windows shrunk to cards, the latest one centred, older ones to its right. */
+export function phoneCards(area: PhoneArea) {
+  const landscape = area.width > area.height;
+  const scale = landscape
+    ? clamp((area.height - 112) / area.height, 0.35, 0.62)
+    : clamp((area.height - 190) / area.height, 0.45, 0.7);
+  const width = area.width * scale;
+  const step = width + 20;
+  return {
+    scale,
+    width,
+    height: area.height * scale,
+    step,
+    top: area.y + (landscape ? 62 : (area.height - area.height * scale) / 2 + 18),
+    left: (index: number) => area.x + (area.width - width) / 2 + index * step,
+  };
+}
+export const byRecency = (a: WindowInstance, b: WindowInstance) => b.zIndex - a.zIndex;
 export const centerSlots = (layout: HorizonLayout) =>
   layout === "triple" ? 3 : layout === "split" ? 2 : 1;
 export function settleHorizon(
@@ -142,10 +197,14 @@ export function horizonPose(
       docked: false,
     };
   const mobile = width < 760,
-    top = mobile ? 78 : 100,
-    bottom = mobile ? 90 : 110;
+    top = mobile ? 78 : HORIZON_TOP,
+    bottom = mobile ? 90 : HORIZON_BOTTOM;
   const availH = Math.max(180, height - top - bottom),
-    side =
+    // On a tablet the side margins only exist when there are cards to put in them.
+    wings = windows.some(
+      (w) => w.workspace === workspace && !w.minimized && !!w.placement && w.placement !== "center",
+    ),
+    side = width < 1100 && !wings ? 14 :
       width < 1100 ? Math.max(58, width * 0.09) : Math.min(235, width * 0.155);
   const stageX = mobile ? 10 : side + 24,
     stageW = mobile ? width - 20 : width - stageX * 2;
@@ -233,8 +292,8 @@ export function horizonPose(
     place === "left"
       ? width * 0.32 - depth * (width * 0.32 - 32)
       : width * 0.68 + depth * (width * 0.32 - 32);
-  const wingTop = top + 65,
-    wingH = Math.max(100, height - wingTop - bottom);
+  const wingTop = HORIZON_WING_TOP,
+    wingH = Math.max(100, height - wingTop - 110);
   const dockPeers = wing.filter(isHorizonDocked),
     dockIndex = Math.max(
       0,

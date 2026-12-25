@@ -640,7 +640,7 @@ const LegacyWindowFrame: React.FC<WindowFrameProps> = ({
           <button
             type="button"
             onClick={handleMinimizeWindow}
-            title="Minimize"
+            title="Réduire"
             className={`px-2.5 py-1.5 text-zinc-300 hover:text-white transition cursor-pointer ${
               isCyber
                 ? "border border-cyan-400/35 bg-cyan-500/10 hover:bg-cyan-500/25 text-cyan-200"
@@ -654,7 +654,7 @@ const LegacyWindowFrame: React.FC<WindowFrameProps> = ({
           <button
             type="button"
             onClick={() => wmStore.toggleMaximize(win.id)}
-            title="Maximize"
+            title="Agrandir"
             className={`px-2.5 py-1.5 text-zinc-300 hover:text-white transition cursor-pointer ${
               isCyber
                 ? "border border-cyan-400/35 bg-cyan-500/10 hover:bg-cyan-500/25 text-cyan-200"
@@ -668,7 +668,7 @@ const LegacyWindowFrame: React.FC<WindowFrameProps> = ({
           <button
             type="button"
             onClick={handleCloseWindow}
-            title="Close"
+            title="Fermer"
             className={`px-2.5 py-1.5 transition cursor-pointer ${
               isCyber
                 ? "border border-rose-500/55 bg-rose-500/20 hover:bg-rose-500/40 text-rose-200"
@@ -689,19 +689,19 @@ const LegacyWindowFrame: React.FC<WindowFrameProps> = ({
           <button
             type="button"
             onClick={handleCloseWindow}
-            title="Close"
+            title="Fermer"
             className="w-3 h-3 rounded-full bg-white/30 hover:bg-rose-400 transition cursor-pointer"
           />
           <button
             type="button"
             onClick={handleMinimizeWindow}
-            title="Minimize"
+            title="Réduire"
             className="w-3 h-3 rounded-full bg-white/20 hover:bg-amber-300 transition cursor-pointer"
           />
           <button
             type="button"
             onClick={() => wmStore.toggleMaximize(win.id)}
-            title="Maximize"
+            title="Agrandir"
             className="w-3 h-3 rounded-full bg-white/20 hover:bg-emerald-300 transition cursor-pointer"
           />
         </div>
@@ -716,7 +716,7 @@ const LegacyWindowFrame: React.FC<WindowFrameProps> = ({
         <button
           type="button"
           onClick={handleCloseWindow}
-          title="Close"
+          title="Fermer"
           className={`flex items-center justify-center rounded-full transition cursor-pointer ${
             isTabletTouch ? "w-7 h-7 active:scale-90" : "w-3 h-3"
           }`}
@@ -742,7 +742,7 @@ const LegacyWindowFrame: React.FC<WindowFrameProps> = ({
         <button
           type="button"
           onClick={handleMinimizeWindow}
-          title="Minimize"
+          title="Réduire"
           className={`flex items-center justify-center rounded-full transition cursor-pointer ${
             isTabletTouch ? "w-7 h-7 active:scale-90" : "w-3 h-3"
           }`}
@@ -768,7 +768,7 @@ const LegacyWindowFrame: React.FC<WindowFrameProps> = ({
         <button
           type="button"
           onClick={() => wmStore.toggleMaximize(win.id)}
-          title="Maximize"
+          title="Agrandir"
           className={`flex items-center justify-center rounded-full transition cursor-pointer ${
             isTabletTouch ? "w-7 h-7 active:scale-90" : "w-3 h-3"
           }`}
@@ -939,7 +939,7 @@ const LegacyWindowFrame: React.FC<WindowFrameProps> = ({
                 type="button"
                 onClick={() => wmStore.toggleMissionControl()}
                 className="p-2 rounded-xl bg-white/8 active:bg-white/18 active:scale-95 text-zinc-200 transition"
-                title="Switch App"
+                title="Changer d’app"
               >
                 <Layers className="w-4 h-4" />
               </button>
@@ -947,7 +947,7 @@ const LegacyWindowFrame: React.FC<WindowFrameProps> = ({
                 type="button"
                 onClick={handleMinimizeWindow}
                 className="p-2 rounded-xl bg-white/6 active:bg-white/16 active:scale-95 text-zinc-400 transition"
-                title="Show Desktop"
+                title="Voir le bureau"
               >
                 <Minus className="w-4 h-4" />
               </button>
@@ -962,7 +962,7 @@ const LegacyWindowFrame: React.FC<WindowFrameProps> = ({
               type="button"
               onClick={handleCloseWindow}
               className="p-2 rounded-xl bg-rose-500/20 active:bg-rose-500/35 active:scale-95 text-rose-200 transition"
-              title="Close App"
+              title="Fermer l’app"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1086,7 +1086,7 @@ const LegacyWindowFrame: React.FC<WindowFrameProps> = ({
                         win.snap === "left" ? "none" : "left",
                       )
                     }
-                    title="Snap Left"
+                    title="Placer à gauche"
                     className={`${isTabletTouch ? "p-2" : "p-1"} rounded-lg hover:bg-white/10 active:scale-90 transition ${
                       win.snap === "left"
                         ? "text-violet-300 bg-violet-500/18"
@@ -1105,7 +1105,7 @@ const LegacyWindowFrame: React.FC<WindowFrameProps> = ({
                         win.snap === "right" ? "none" : "right",
                       )
                     }
-                    title="Snap Right"
+                    title="Placer à droite"
                     className={`${isTabletTouch ? "p-2" : "p-1"} rounded-lg hover:bg-white/10 active:scale-90 transition ${
                       win.snap === "right"
                         ? "text-violet-300 bg-violet-500/18"
@@ -1304,7 +1304,7 @@ const LegacyWindowFrame: React.FC<WindowFrameProps> = ({
       {!isMobile && !win.maximized && win.snap === "none" && (
         <div
           onPointerDown={onResizePointerDown}
-          title="Drag to resize"
+          title="Tirer pour redimensionner"
           className={`absolute bottom-0 right-0 z-20 cursor-nwse-resize touch-none flex items-end justify-end p-1 ${
             isTabletTouch ? "w-9 h-9" : "w-5 h-5"
           }`}

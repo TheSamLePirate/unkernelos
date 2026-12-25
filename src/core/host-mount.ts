@@ -291,8 +291,8 @@ class HostMountManager {
   public async mountLocalFolder(): Promise<HostMountInfo | null> {
     if (!this.isSupported()) {
       wmStore.pushToast(
-        "File System Access API Unavailable",
-        "Use Chrome, Edge, Arc or Brave desktop to mount real local folders into /mnt/host via 9P.",
+        "Ce navigateur ne sait pas partager un dossier",
+        "Utilisez Chrome, Edge, Arc ou Brave sur un ordinateur pour ouvrir un dossier de votre machine dans Linux.",
         "warn"
       );
       return null;
@@ -300,7 +300,7 @@ class HostMountManager {
 
     const vm = appRuntime.runSync(Effect.map(VmService, (v) => v.getHandle()));
     if (!vm) {
-      wmStore.pushToast("Linux Not Ready", "Wait for the Linux kernel to finish booting first.", "warn");
+      wmStore.pushToast("Linux démarre encore", "Réessayez dans un instant.", "warn");
       return null;
     }
 
@@ -331,15 +331,15 @@ class HostMountManager {
 
       wmStore.setWorkspaceDir(mountPath);
       wmStore.pushToast(
-        "Local Folder Mounted (9P)",
-        `${dirHandle.name} is now live at ${mountPath} for Claude, Pi, IDE & Terminal!`,
+        "Dossier partagé avec Linux",
+        `${dirHandle.name} est dans ${mountPath}. Ce que Linux y modifie change aussi sur votre ordinateur.`,
         "success"
       );
       return info;
     } catch (err) {
       if ((err as { name?: string })?.name === "AbortError") return null;
       wmStore.pushToast(
-        "Mount Failed",
+        "Dossier non partagé",
         err instanceof Error ? err.message : String(err),
         "error"
       );
@@ -357,7 +357,7 @@ class HostMountManager {
     }
     this.mounts.delete(mountPath);
     this.emit();
-    wmStore.pushToast("Unmounted", `${mountPath} detached cleanly`, "info");
+    wmStore.pushToast("Dossier retiré de Linux", mountPath, "info");
   }
 }
 

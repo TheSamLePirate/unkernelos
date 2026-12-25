@@ -10,6 +10,7 @@ import { uiSounds } from "../core/ui-sounds.ts";
 import { waylandDesktopManager } from "../core/wayland-host.ts";
 
 export type AppId =
+  | "forge"
   | "t3-code"
   | "agent-studio"
   | "agent-swarm"
@@ -74,12 +75,23 @@ export interface AppDefinition {
 }
 
 export const APP_CATALOG: Record<AppId, AppDefinition> = {
+  forge: {
+    id: "forge",
+    title: "Forge",
+    shortTitle: "Forge",
+    description: "Décrivez une app : elle est créée, testée et mise en ligne",
+    defaultWidth: 1240,
+    defaultHeight: 780,
+    minWidth: 360,
+    minHeight: 420,
+    accent: "from-amber-300 to-teal-500",
+    shortcut: "⌘1",
+  },
   "t3-code": {
     id: "t3-code",
-    title: "T3 Code — Multi-Agent Harness",
+    title: "T3 Code",
     shortTitle: "T3 Code",
-    description:
-      "Unified pingdotgg/t3code control plane for Claude, Pi, Codex & Antigravity (threads, subagents, worktrees, usage, cost & limits)",
+    description: "Suivez plusieurs agents de code et leurs coûts",
     defaultWidth: 1220,
     defaultHeight: 740,
     minWidth: 740,
@@ -89,23 +101,20 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   "agent-studio": {
     id: "agent-studio",
-    title: "Agent Studio",
-    shortTitle: "Studio",
-    description:
-      "Prompt an app → Claude Code / Pi builds, tests, previews & deploys to GitHub Pages",
+    title: "Studio d’agents",
+    shortTitle: "Studio d’agents",
+    description: "Travaillez avec Claude Code ou Pi dans un projet",
     defaultWidth: 1120,
     defaultHeight: 700,
     minWidth: 740,
     minHeight: 460,
     accent: "from-violet-500 to-fuchsia-500",
-    shortcut: "⌘1",
   },
   "agent-swarm": {
     id: "agent-swarm",
-    title: "Multi-Agent Swarm Ops",
-    shortTitle: "Swarm",
-    description:
-      "Run parallel Claude Code & Pi agents in a live PTY grid with Kanban & inter-agent bus",
+    title: "Équipe d’agents",
+    shortTitle: "Équipe d’agents",
+    description: "Faites travailler plusieurs agents en parallèle",
     defaultWidth: 1140,
     defaultHeight: 700,
     minWidth: 700,
@@ -114,10 +123,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   "agent-api": {
     id: "agent-api",
-    title: "Agent OS API & Bridge",
-    shortTitle: "OS API",
-    description:
-      "Full Agent-Native OS control bridge (osctl, MCP server, 43+ host APIs & live audit log)",
+    title: "Pont des agents",
+    shortTitle: "Pont des agents",
+    description: "Ce que les agents peuvent faire sur le système",
     defaultWidth: 1020,
     defaultHeight: 650,
     minWidth: 620,
@@ -126,10 +134,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   ide: {
     id: "ide",
-    title: "Code IDE",
-    shortTitle: "Code",
-    description:
-      "Multi-tab code editor (TS, Python, Rust, OCaml) with ripgrep search & integrated terminal",
+    title: "Éditeur",
+    shortTitle: "Éditeur",
+    description: "Modifiez le code de vos projets",
     defaultWidth: 1100,
     defaultHeight: 680,
     minWidth: 680,
@@ -139,10 +146,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   notebook: {
     id: "notebook",
-    title: "Polyglot Science Notebook",
-    shortTitle: "Notebook",
-    description:
-      "Jupyter-style Python (Matplotlib/NumPy), Rust, OCaml, Bun, SQL, Bash & osctl cells + .ipynb",
+    title: "Carnet de calcul",
+    shortTitle: "Carnet de calcul",
+    description: "Mêlez texte, code et graphiques",
     defaultWidth: 1080,
     defaultHeight: 690,
     minWidth: 640,
@@ -151,10 +157,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   microml: {
     id: "microml",
-    title: "microML Compiler Explorer",
+    title: "microML",
     shortTitle: "microML",
-    description:
-      "coucou747's mini-OCaml compiler: every pass, types vs real OCaml, generated C & native run",
+    description: "Suivez la compilation d’un petit OCaml",
     defaultWidth: 1180,
     defaultHeight: 720,
     minWidth: 680,
@@ -163,10 +168,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   "proof-studio": {
     id: "proof-studio",
-    title: "Studio de preuves",
+    title: "Preuves",
     shortTitle: "Preuves",
-    description:
-      "Preuves en déduction naturelle avec Poule : vérification en direct, but, arbre de preuve, guide pas à pas",
+    description: "Démontrez pas à pas avec Poule",
     defaultWidth: 1280,
     defaultHeight: 780,
     minWidth: 720,
@@ -175,10 +179,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   terminal: {
     id: "terminal",
-    title: "Kitty Terminal (WebGPU)",
+    title: "Terminal",
     shortTitle: "Terminal",
-    description:
-      "GPU-accelerated Kitty-style terminal with tabs, splits & truecolor",
+    description: "Tapez des commandes Linux",
     defaultWidth: 920,
     defaultHeight: 580,
     minWidth: 460,
@@ -188,10 +191,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   explorer: {
     id: "explorer",
-    title: "File Explorer",
-    shortTitle: "Files",
-    description:
-      "Browse, edit, upload & download files on the live Linux filesystem",
+    title: "Fichiers",
+    shortTitle: "Fichiers",
+    description: "Parcourez, envoyez et récupérez vos fichiers",
     defaultWidth: 960,
     defaultHeight: 620,
     minWidth: 560,
@@ -201,10 +203,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   "api-client": {
     id: "api-client",
-    title: "HTTP / API Client",
-    shortTitle: "API",
-    description:
-      "Bruno/Insomnia-style REST client for guest VM servers (vsock) & external APIs",
+    title: "Requêtes web",
+    shortTitle: "Requêtes web",
+    description: "Testez une API",
     defaultWidth: 1020,
     defaultHeight: 650,
     minWidth: 620,
@@ -213,10 +214,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   "network-inspector": {
     id: "network-inspector",
-    title: "Live Network & HTTP Inspector",
-    shortTitle: "Network",
-    description:
-      "Capture guest vsock HTTP traffic, waterfall latency, JSON/headers, cURL export & replay",
+    title: "Trafic réseau",
+    shortTitle: "Trafic réseau",
+    description: "Voyez les requêtes reçues par vos serveurs",
     defaultWidth: 1060,
     defaultHeight: 660,
     minWidth: 640,
@@ -225,10 +225,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   database: {
     id: "database",
-    title: "SQL & Database Studio",
-    shortTitle: "SQL",
-    description:
-      "Interactive SQLite3 studio on Linux disk — schema browser, SQL editor & CSV export",
+    title: "Bases de données",
+    shortTitle: "Bases de données",
+    description: "Explorez et interrogez vos bases SQLite",
     defaultWidth: 1000,
     defaultHeight: 640,
     minWidth: 620,
@@ -237,10 +236,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   services: {
     id: "services",
-    title: "Service & Daemon Runner",
-    shortTitle: "Services",
-    description:
-      "Launch, monitor & tail logs for Bun/Python/Rust/OCaml/Vite servers inside Linux",
+    title: "Serveurs",
+    shortTitle: "Serveurs",
+    description: "Lancez vos serveurs et lisez leurs journaux",
     defaultWidth: 940,
     defaultHeight: 600,
     minWidth: 580,
@@ -249,10 +247,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   "app-store": {
     id: "app-store",
-    title: "App Store & Project Starters",
-    shortTitle: "Store",
-    description:
-      "1-click WebOS apps, Rust/OCaml/Python/Bun project starters & Linux science toolchains",
+    title: "Catalogue",
+    shortTitle: "Catalogue",
+    description: "Ajoutez des apps et des modèles de projet",
     defaultWidth: 1060,
     defaultHeight: 680,
     minWidth: 640,
@@ -261,10 +258,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   automations: {
     id: "automations",
-    title: "Automations & App SDK",
-    shortTitle: "Automate",
-    description:
-      "OS workflows, shortcuts & Self-Extending Agent-Built WebOS Apps (osctl app.install)",
+    title: "Automatisations",
+    shortTitle: "Automatisations",
+    description: "Enchaînez des actions à intervalle régulier ou sur un événement",
     defaultWidth: 980,
     defaultHeight: 640,
     minWidth: 580,
@@ -284,10 +280,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   notes: {
     id: "notes",
-    title: "Notes & Markdown Studio",
+    title: "Notes",
     shortTitle: "Notes",
-    description:
-      "Split Markdown studio with live preview & checklists persisted in ~/notes",
+    description: "Écrivez et retrouvez vos notes",
     defaultWidth: 960,
     defaultHeight: 620,
     minWidth: 580,
@@ -296,10 +291,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   whiteboard: {
     id: "whiteboard",
-    title: "Architecture Whiteboard",
-    shortTitle: "Sketch",
-    description:
-      "Dark glass infinite-feel canvas for diagrams, UI sketches & PNG export",
+    title: "Tableau blanc",
+    shortTitle: "Tableau blanc",
+    description: "Dessinez schémas et maquettes",
     defaultWidth: 980,
     defaultHeight: 640,
     minWidth: 580,
@@ -308,10 +302,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   music: {
     id: "music",
-    title: "Sonora — Lecteur MP3",
-    shortTitle: "Sonora",
-    description:
-      "Votre collection musicale, lecture MP3 et dock play/pause pilotables par les agents",
+    title: "Musique",
+    shortTitle: "Musique",
+    description: "Écoutez votre collection",
     defaultWidth: 1000,
     defaultHeight: 680,
     minWidth: 360,
@@ -320,10 +313,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   "media-studio": {
     id: "media-studio",
-    title: "Media, PDF & Capture Studio",
-    shortTitle: "Media",
-    description:
-      "Play Video/Audio/PDF/Images from Linux, record screen/webcam to workspace & Focus Timer",
+    title: "Médias",
+    shortTitle: "Médias",
+    description: "Vidéos, images, PDF et enregistrement d’écran",
     defaultWidth: 960,
     defaultHeight: 640,
     minWidth: 560,
@@ -332,10 +324,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   "dev-utils": {
     id: "dev-utils",
-    title: "Dev Utilities Suite",
-    shortTitle: "Utils",
-    description:
-      "JSON, JWT, Base64/URL, Regex, UUID/SHA-256, Color Glass, Diff & Cron",
+    title: "Boîte à outils",
+    shortTitle: "Boîte à outils",
+    description: "JSON, regex, dates, couleurs, comparaison de textes",
     defaultWidth: 920,
     defaultHeight: 600,
     minWidth: 560,
@@ -344,10 +335,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   processes: {
     id: "processes",
-    title: "Process & Network Manager",
-    shortTitle: "Procs",
-    description:
-      "Live Linux processes (SIGTERM/SIGKILL), open vsock ports, df & env inspector",
+    title: "Processus",
+    shortTitle: "Processus",
+    description: "Voyez ce qui tourne et arrêtez-le",
     defaultWidth: 920,
     defaultHeight: 590,
     minWidth: 560,
@@ -356,10 +346,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   "shader-synth": {
     id: "shader-synth",
-    title: "WebGPU Shader & Synth Studio",
-    shortTitle: "Shader",
-    description:
-      "Live 60fps WGSL shader playground + polyphonic WebAudio synth & oscilloscope",
+    title: "Images et sons",
+    shortTitle: "Images et sons",
+    description: "Créez des effets visuels et des sons en direct",
     defaultWidth: 1000,
     defaultHeight: 640,
     minWidth: 620,
@@ -368,10 +357,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   preview: {
     id: "preview",
-    title: "Navigateur Web",
-    shortTitle: "Web",
-    description:
-      "Sites Internet dans Chromium et aperçus des serveurs Linux",
+    title: "Navigateur",
+    shortTitle: "Navigateur",
+    description: "Allez sur le web et voyez vos apps tourner",
     defaultWidth: 980,
     defaultHeight: 640,
     minWidth: 440,
@@ -381,10 +369,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   screen: {
     id: "screen",
-    title: "Graphical Display (FB0 / GL / Wayland)",
-    shortTitle: "Screen",
-    description:
-      "WebGPU /dev/fb0 framebuffer, VirGL 3D (/dev/dri) & Wayland desktop launcher",
+    title: "Écran Linux",
+    shortTitle: "Écran Linux",
+    description: "L’affichage graphique de la machine",
     defaultWidth: 980,
     defaultHeight: 680,
     minWidth: 540,
@@ -394,10 +381,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   "gl-window": {
     id: "gl-window",
-    title: "Guest 3D GL / KMS Viewport",
-    shortTitle: "3D GL",
-    description:
-      "Floating desktop-integrated VirGL 3D & KMS hardware-accelerated window",
+    title: "Fenêtre 3D",
+    shortTitle: "Fenêtre 3D",
+    description: "La sortie 3D des programmes Linux",
     defaultWidth: 860,
     defaultHeight: 580,
     minWidth: 420,
@@ -418,10 +404,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   git: {
     id: "git",
-    title: "Git & GitHub Pages",
+    title: "Git",
     shortTitle: "Git",
-    description:
-      "Diff, commit, push & 1-click GitHub Pages hosting via git + gh",
+    description: "Enregistrez vos versions et publiez sur GitHub",
     defaultWidth: 940,
     defaultHeight: 620,
     minWidth: 560,
@@ -431,10 +416,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   toolchain: {
     id: "toolchain",
-    title: "Toolchain Installer",
-    shortTitle: "Installer",
-    description:
-      "Install git, gh, python, pip, node, bun, claude code, pi & Mesa GL",
+    title: "Outils à installer",
+    shortTitle: "Outils à installer",
+    description: "Python, Node, Bun, Claude Code…",
     defaultWidth: 880,
     defaultHeight: 620,
     minWidth: 540,
@@ -444,10 +428,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   monitor: {
     id: "monitor",
-    title: "System Monitor",
-    shortTitle: "Monitor",
-    description:
-      "Live vCPUs, RAM, JIT compiler, IndexedDB disk, Wisp net & kernel dmesg",
+    title: "Moniteur",
+    shortTitle: "Moniteur",
+    description: "Processeur, mémoire et journal du système",
     defaultWidth: 860,
     defaultHeight: 580,
     minWidth: 500,
@@ -457,10 +440,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   "mod-studio": {
     id: "mod-studio",
-    title: "OS Mod Studio & Bureau 3D",
-    shortTitle: "Mod Studio",
-    description:
-      "Moddez tout : variantes OS, Bureau 3D WebGPU Three.js, décorateurs, shaders WGSL, widgets, CSS & API agents",
+    title: "Personnalisation",
+    shortTitle: "Personnalisation",
+    description: "Thèmes, bureaux, extensions",
     defaultWidth: 1080,
     defaultHeight: 690,
     minWidth: 640,
@@ -469,10 +451,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   "rune-settings": {
     id: "rune-settings",
-    title: "Liquid Metal Réglages (Rust Rune)",
-    shortTitle: "Rune Metal",
-    description:
-      "App native Rust Rune + rune-fx Liquid Metal GPU contrôlant en direct les réglages d'unkernelOS",
+    title: "Réglages Rune",
+    shortTitle: "Réglages Rune",
+    description: "Les réglages, en application Rust native",
     defaultWidth: 980,
     defaultHeight: 660,
     minWidth: 560,
@@ -481,10 +462,9 @@ export const APP_CATALOG: Record<AppId, AppDefinition> = {
   },
   settings: {
     id: "settings",
-    title: "unkernelOS Settings",
-    shortTitle: "Settings",
-    description:
-      "Themes, WebGPU Shaders, Distro, RAM, vCPUs, Wisp URL, GL/FB0 & API Keys",
+    title: "Réglages",
+    shortTitle: "Réglages",
+    description: "Apparence, mémoire, réseau, clés",
     defaultWidth: 920,
     defaultHeight: 650,
     minWidth: 580,
@@ -528,8 +508,16 @@ export interface WindowInstance {
 
 export interface ToastAction {
   readonly label: string;
-  readonly url: string;
+  /** Opened in a new tab. */
+  readonly url?: string;
   readonly copyText?: string;
+  readonly run?: () => void;
+}
+
+export function runToastAction(action: ToastAction): void {
+  if (action.copyText) navigator.clipboard.writeText(action.copyText).catch(() => {});
+  if (action.url) window.open(action.url, "_blank", "noopener,noreferrer");
+  action.run?.();
 }
 
 export interface ToastItem {
@@ -1368,14 +1356,16 @@ class WindowManagerStore {
     });
   }
 
-  public minimizeAllInWorkspace(): void {
+  public minimizeAllInWorkspace(everywhere = false): void {
     uiSounds.playClick();
     this.setState((s) => ({
       ...s,
       activeWindowId: null,
       contextMenu: null,
       windows: s.windows.map((w) =>
-        w.workspace === s.activeWorkspace ? { ...w, minimized: true } : w,
+        everywhere || w.workspace === s.activeWorkspace
+          ? { ...w, minimized: true }
+          : w,
       ),
     }));
   }

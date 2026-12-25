@@ -1,650 +1,169 @@
 import { Effect } from "effect";
-import {
-  Activity,
-  Copy,
-  Eraser,
-  ExternalLink,
-  Globe,
-  Pause,
-  Play,
-  Radio,
-  RefreshCw,
-  Search,
-  Send,
-  Server,
-} from "lucide-react";
+import { Eraser, Globe, Loader2, Pause, Play, Radar, RefreshCw, Search, Send, Server } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
-import {
-  networkStore,
-  useNetworkTraffic,
-  type NetworkLogEntry,
-} from "../../core/network-store.ts";
-import { appRuntime, useSubscriptionRef, VmService } from "../../core/runtime.ts";
+import { networkStore, useNetworkTraffic, type NetworkLogEntry } from "../../core/network-store.ts";
+import { appRuntime, useVm, VmService } from "../../core/runtime.ts";
 import { wmStore } from "../../wm/wm-store.ts";
+import { Pairs } from "./ApiClientApp.tsx";
+import { formatBytes } from "./settings/kit.tsx";
+import { isLocal, pretty, sendHttp, statusTone } from "./shared/http.ts";
+import { Back, clock, CopyButton, Empty, IconButton, Note, Tabs } from "./shared/tool.tsx";
 
-type FilterBucket = "all" | "2xx" | "3xx" | "err" | "json";
-
-const METHOD_STYLE: Record<string, string> = {
-  GET: "text-emerald-300 bg-emerald-500/15 border-emerald-400/30",
-  POST: "text-amber-300 bg-amber-500/15 border-amber-400/30",
-  PUT: "text-sky-300 bg-sky-500/15 border-sky-400/30",
-  PATCH: "text-violet-300 bg-violet-500/15 border-violet-400/30",
-  DELETE: "text-rose-300 bg-rose-500/15 border-rose-400/30",
-};
-
-function statusBadge(status: number, pending?: boolean): string {
-  if (pending) return "text-cyan-300 bg-cyan-500/15 border-cyan-400/30";
-  if (status >= 200 && status < 300) return "text-emerald-300 bg-emerald-500/15 border-emerald-400/30";
-  if (status >= 300 && status < 400) return "text-sky-300 bg-sky-500/15 border-sky-400/30";
-  if (status >= 400 && status < 500) return "text-amber-300 bg-amber-500/15 border-amber-400/30";
-  return "text-rose-300 bg-rose-500/15 border-rose-400/30";
-}
-
-function fmtSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
+type Filter = "all" | "2xx" | "3xx" | "err" | "json";
+const FILTERS: readonly { value: Filter; label: string }[] = [
+  { value: "all", label: "Toutes" },
+  { value: "2xx", label: "Réussies" },
+  { value: "3xx", label: "Redirections" },
+  { value: "err", label: "En erreur" },
+  { value: "json", label: "JSON" },
+];
+const SOURCES: Readonly<Record<NetworkLogEntry["source"], string>> = { "preview-sw": "navigateur", "api-client": "requêtes web", probe: "test" };
+const failed = (e: NetworkLogEntry) => !e.pending && (e.status >= 400 || e.status === 0 || Boolean(e.error));
 
 export const NetworkInspectorApp: React.FC = () => {
-  const net = useNetworkTraffic();
-  const vm = useSubscriptionRef(
-    Effect.map(VmService, (v) => v.stateRef),
-    {
-      phase: "idle" as const,
-      bootStage: "",
-      bootProgress: 0,
-      error: null,
-      support: null,
-      crossOriginIsolated: false,
-      webgpuAvailable: false,
-      distro: "debian",
-      cpus: 1,
-      memoryMiB: 2048,
-      transport: "inline",
-      stats: null,
-      glStatus: null,
-      displayMode: null,
-      inputState: { keyboard: false, mouse: false, tablet: false },
-      detectedPorts: [],
-      kernelLogs: [],
-      hasSnapshot: false,
-      audioMuted: false,
-      wispActiveUrl: "",
-    }
-  );
-
-  const [viewMode, setViewMode] = useState<"traffic" | "sockets">("traffic");
-  const [filter, setFilter] = useState<FilterBucket>("all");
+  const { entries, recording } = useNetworkTraffic();
+  const ports = useVm((s) => s.detectedPorts);
+  const [view, setView] = useState<"traffic" | "ports">("traffic");
+  const [pane, setPane] = useState<"list" | "detail">("list");
+  const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detailTab, setDetailTab] = useState<"headers" | "response" | "request">("response");
-  const [probeUrl, setProbeUrl] = useState("http://127.0.0.1:3000/");
-  const [probing, setProbing] = useState(false);
-  const [socketsText, setSocketsText] = useState("");
-  const [loadingSockets, setLoadingSockets] = useState(false);
+  const [selectedId, setSelectedId] = useState("");
+  const [address, setAddress] = useState("");
+  const [testing, setTesting] = useState(false);
 
-  const filtered = useMemo(() => {
+  const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return net.entries.filter((e) => {
+    return entries.filter((e) => {
       if (filter === "2xx" && !(e.status >= 200 && e.status < 300)) return false;
       if (filter === "3xx" && !(e.status >= 300 && e.status < 400)) return false;
-      if (filter === "err" && !(e.status >= 400 || e.status === 0 || Boolean(e.error))) return false;
+      if (filter === "err" && !failed(e)) return false;
       if (filter === "json" && !e.contentType.toLowerCase().includes("json")) return false;
-      if (!q) return true;
-      return (
-        e.url.toLowerCase().includes(q) ||
-        e.path.toLowerCase().includes(q) ||
-        e.method.toLowerCase().includes(q) ||
-        String(e.status).includes(q) ||
-        e.contentType.toLowerCase().includes(q)
-      );
+      return !q || `${e.method} ${e.url} ${e.status} ${e.contentType}`.toLowerCase().includes(q);
     });
-  }, [net.entries, filter, query]);
+  }, [entries, filter, query]);
+  const selected = shown.find((e) => e.id === selectedId) ?? shown[0];
+  const slowest = useMemo(() => Math.max(50, ...shown.map((e) => e.durationMs)), [shown]);
 
-  const selected: NetworkLogEntry | null =
-    filtered.find((e) => e.id === selectedId) ?? filtered[0] ?? null;
-
-  const maxDuration = useMemo(
-    () => Math.max(50, ...filtered.map((e) => e.durationMs)),
-    [filtered]
-  );
-
-  const runProbe = async (targetUrl: string, method = "GET", headers?: readonly [string, string][], body?: string) => {
-    const clean = targetUrl.trim();
-    if (!clean) return;
-    setProbing(true);
-    const t0 = performance.now();
-    let parsedPort: number | undefined;
-    let parsedPath = clean;
-    try {
-      const u = new URL(clean);
-      parsedPath = `${u.pathname}${u.search}`;
-      if (u.port) parsedPort = Number(u.port);
-    } catch {
-      // ignore
-    }
-    const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0)(:\d+)?/i.test(clean);
-    const hdrPairs: [string, string][] = headers ? [...headers] : [];
-    const netId = networkStore.startRequest({
-      source: "probe",
-      method,
-      url: clean,
-      port: parsedPort,
-      path: parsedPath,
-      reqHeaders: hdrPairs,
-      reqBody: body ?? "",
+  const fallback = `http://127.0.0.1:${ports[0]?.port ?? 3000}/`;
+  const test = async (url: string, from?: NetworkLogEntry) => {
+    setTesting(true);
+    setView("traffic");
+    // The journal itself shows the result, good or bad.
+    await sendHttp({ method: from?.method ?? "GET", url, target: "browser", headers: Object.fromEntries(from?.reqHeaders ?? []), body: from?.reqBody ?? "" }, "probe").catch((e) => {
+      if (!networkStore.getSnapshot().recording || !/^https?:/.test(url)) wmStore.pushToast("Test impossible", String(e.message ?? e), "error");
     });
-    if (netId) setSelectedId(netId);
-
-    try {
-      const hdrObj: Record<string, string> = {};
-      for (const [k, v] of hdrPairs) {
-        if (k.toLowerCase() !== "host" && k.toLowerCase() !== "content-length") {
-          hdrObj[k] = v;
-        }
-      }
-      const init: RequestInit = {
-        method,
-        headers: hdrObj,
-        body: body && method !== "GET" && method !== "HEAD" ? body : undefined,
-      };
-      let res: Response;
-      if (isLocal) {
-        const handle = appRuntime.runSync(Effect.map(VmService, (v) => v.getHandle()));
-        if (!handle) throw new Error("Linux VM is not running");
-        res = await handle.fetch(clean.replace(/localhost|0\.0\.0\.0/i, "127.0.0.1"), init);
-      } else {
-        res = await fetch(clean, init);
-      }
-      const txt = await res.text();
-      const resHeaders: [string, string][] = [];
-      res.headers.forEach((v, k) => resHeaders.push([k, v]));
-      networkStore.finishRequest(netId, {
-        status: res.status,
-        statusText: res.statusText,
-        durationMs: performance.now() - t0,
-        resHeaders,
-        resBody: txt,
-        resSize: new TextEncoder().encode(txt).byteLength,
-        contentType: res.headers.get("content-type") || "",
-      });
-    } catch (err) {
-      networkStore.finishRequest(netId, {
-        status: 0,
-        statusText: "Failed",
-        durationMs: performance.now() - t0,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setProbing(false);
-    }
-  };
-
-  const refreshSockets = async () => {
-    setLoadingSockets(true);
-    const res = await appRuntime.runPromise(
-      Effect.either(
-        Effect.flatMap(VmService, (v) =>
-          v.execShell(
-            `(command -v ss >/dev/null 2>&1 && ss -tulnp 2>/dev/null) || (command -v netstat >/dev/null 2>&1 && netstat -tulnp 2>/dev/null) || cat /proc/net/tcp`
-          )
-        )
-      )
-    );
-    setLoadingSockets(false);
-    if (res._tag === "Right") {
-      setSocketsText(res.right.stdout || "(no listening sockets)");
-    } else {
-      setSocketsText(String(res.left));
-    }
-  };
-
-  useEffect(() => {
-    if (viewMode === "sockets") void refreshSockets();
-  }, [viewMode]);
-
-  useEffect(() => {
-    if (vm.detectedPorts.length > 0 && probeUrl === "http://127.0.0.1:3000/") {
-      setProbeUrl(`http://127.0.0.1:${vm.detectedPorts[0]!.port}/`);
-    }
-  }, [vm.detectedPorts, probeUrl]);
-
-  const prettyResBody = useMemo(() => {
-    if (!selected?.resBody) return "";
-    try {
-      return JSON.stringify(JSON.parse(selected.resBody), null, 2);
-    } catch {
-      return selected.resBody;
-    }
-  }, [selected]);
-
-  const copyCurl = (entry: NetworkLogEntry) => {
-    navigator.clipboard.writeText(networkStore.toCurl(entry)).catch(() => {});
-    wmStore.pushToast("Copied cURL", `${entry.method} ${entry.path}`, "info");
-  };
-
-  const openInApiClient = (entry: NetworkLogEntry) => {
-    wmStore.openRequestInApiClient({
-      method: entry.method,
-      url: entry.url,
-      target: entry.port ? "vm" : "browser",
-      headers: entry.reqHeaders,
-      body: entry.reqBody,
-    });
+    setTesting(false);
+    setSelectedId("");
   };
 
   return (
-    <div className="flex flex-col w-full h-full bg-[#080a11]/96 overflow-hidden">
-      {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-black/45 border-b border-white/10 shrink-0">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => networkStore.setRecording(!net.recording)}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium border transition ${
-              net.recording
-                ? "bg-rose-500/20 border-rose-400/40 text-rose-200"
-                : "bg-white/8 border-white/15 text-zinc-300"
-            }`}
-            title={net.recording ? "Pause HTTP Capture" : "Resume HTTP Capture"}
-          >
-            {net.recording ? (
-              <>
-                <Radio className="w-3.5 h-3.5 text-rose-400 animate-pulse" />
-                Recording
-              </>
-            ) : (
-              <>
-                <Pause className="w-3.5 h-3.5" />
-                Paused
-              </>
+    <div className="tl hz-app">
+      <div className="tl-bar">
+        <Tabs label="Vue" className="tl-grow" value={view} onChange={setView} tabs={[{ id: "traffic", label: "Requêtes", count: entries.length }, { id: "ports", label: "Serveurs", count: ports.length }]} />
+        <button type="button" className="hz-btn" onClick={() => networkStore.setRecording(!recording)} aria-pressed={!recording} title={recording ? "Ne plus noter les requêtes" : "Noter de nouveau les requêtes"}>
+          {recording ? <Pause size={15} /> : <Play size={15} />}{recording ? "Pause" : "Reprendre"}
+        </button>
+        <IconButton label="Effacer la liste" icon={Eraser} disabled={!entries.length} onClick={() => networkStore.clear()} />
+      </div>
+      <form className="tl-bar" onSubmit={(e) => { e.preventDefault(); void test(address.trim() || fallback); }}>
+        <input className="tl-field tl-mono" aria-label="Adresse à tester" inputMode="url" autoCapitalize="off" spellCheck={false} value={address} onChange={(e) => setAddress(e.target.value)} placeholder={fallback} />
+        <button className="hz-btn hz-btn-primary" disabled={testing}>{testing ? <Loader2 size={15} className="tl-spin" /> : <Radar size={15} />}Tester</button>
+      </form>
+
+      {view === "ports" ? <Ports onTest={(p) => void test(`http://127.0.0.1:${p}/`)} /> : entries.length === 0 ? (
+        <Empty icon={Radar} title={recording ? "En attente de requêtes" : "En pause"}>
+          {recording ? "Ouvrez une de vos apps dans le Navigateur, ou testez une adresse ci-dessus : chaque requête apparaîtra ici avec sa réponse et sa durée." : "Choisissez « Reprendre » pour noter de nouveau les requêtes."}
+        </Empty>
+      ) : (
+        <div className="tl-panes !grid-cols-[minmax(320px,1fr)_minmax(0,1fr)] @max-[760px]/tl:!grid-cols-1" data-pane={pane}>
+          <div className="tl-pane">
+            <div className="tl-row border-b border-(--hz-line) p-2.5">
+              <input type="search" className="tl-field" aria-label="Filtrer" placeholder="Filtrer" value={query} onChange={(e) => setQuery(e.target.value)} />
+              <select className="tl-field" data-auto aria-label="Montrer" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>{FILTERS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}</select>
+            </div>
+            {shown.length === 0 ? <Empty icon={Search} title="Aucune requête de ce type" /> : (
+              <ul className="tl-scroll tl-list">
+                {shown.map((e) => (
+                  <li key={e.id}>
+                    <button type="button" className="tl-item !grid-cols-[34px_minmax(0,1fr)_auto]" aria-current={e.id === selected?.id} title={e.url} onClick={() => { setSelectedId(e.id); setPane("detail"); }}>
+                      <b className={`tl-num font-semibold ${e.pending ? "tl-dim" : statusTone(e.status)}`}>{e.pending ? "…" : e.status || "Non"}</b>
+                      <strong>{e.method} {e.path}</strong>
+                      <small className="tl-num">{e.durationMs} ms</small>
+                      <span className="!col-start-2 !col-end-3">{e.port ? `port ${e.port}` : SOURCES[e.source]}{e.contentType ? `, ${e.contentType.split(";")[0]}` : ""}</span>
+                      <span aria-hidden className="!col-start-3 !col-end-4 h-1 w-14 overflow-hidden rounded-full bg-(--hz-raised)"><i className="block h-full rounded-full" style={{ width: `${Math.max(4, (e.durationMs / slowest) * 100)}%`, background: failed(e) ? "var(--hz-danger)" : "var(--hz-accent)" }} /></span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => networkStore.clear()}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs bg-white/8 hover:bg-white/14 text-zinc-300 transition"
-          >
-            <Eraser className="w-3.5 h-3.5" />
-            Clear
-          </button>
-
-          <div className="flex items-center bg-white/5 p-0.5 rounded-xl border border-white/10 text-[11px]">
-            <button
-              type="button"
-              onClick={() => setViewMode("traffic")}
-              className={`px-2.5 py-1 rounded-lg transition ${
-                viewMode === "traffic" ? "bg-cyan-500/25 text-cyan-200" : "text-zinc-400 hover:text-white"
-              }`}
-            >
-              HTTP Traffic ({net.entries.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("sockets")}
-              className={`px-2.5 py-1 rounded-lg transition ${
-                viewMode === "sockets" ? "bg-cyan-500/25 text-cyan-200" : "text-zinc-400 hover:text-white"
-              }`}
-            >
-              Listening Ports ({vm.detectedPorts.length})
-            </button>
           </div>
+          <div className="tl-pane">{selected && <Exchange key={selected.id} entry={selected} onBack={() => setPane("list")} onReplay={() => void test(selected.url, selected)} />}</div>
         </div>
+      )}
+    </div>
+  );
+};
 
-        {/* Quick Live Probe */}
-        <div className="flex items-center gap-1.5 flex-1 max-w-md">
-          <input
-            value={probeUrl}
-            onChange={(e) => setProbeUrl(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && void runProbe(probeUrl)}
-            placeholder="Quick probe: http://127.0.0.1:3000/api/health"
-            className="flex-1 px-2.5 py-1 rounded-xl bg-black/55 border border-white/12 focus:border-cyan-400/50 text-xs font-mono text-zinc-100 outline-none"
-          />
-          <button
-            type="button"
-            disabled={probing}
-            onClick={() => void runProbe(probeUrl)}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/35 text-cyan-100 disabled:opacity-50 transition"
-          >
-            <Play className="w-3 h-3" />
-            Probe
-          </button>
+const Exchange: React.FC<{ entry: NetworkLogEntry; onBack: () => void; onReplay: () => void }> = ({ entry: e, onBack, onReplay }) => {
+  const [part, setPart] = useState<"response" | "request" | "headers">("response");
+  return (
+    <>
+      <div className="tl-bar">
+        <Back label="Toutes les requêtes" onClick={onBack} />
+        <Tabs label="Détail" className="tl-grow" value={part} onChange={setPart} tabs={[{ id: "response", label: "Réponse" }, { id: "request", label: "Envoi" }, { id: "headers", label: "En-têtes" }]} />
+        <IconButton label="Envoyer de nouveau" icon={RefreshCw} onClick={onReplay} />
+        <CopyButton text={() => networkStore.toCurl(e)} title="Copier en commande curl" />
+        <IconButton label="Modifier dans Requêtes web" icon={Send} onClick={() => wmStore.openRequestInApiClient({ method: e.method, url: e.url, target: e.port || isLocal(e.url) ? "vm" : "browser", headers: e.reqHeaders, body: e.reqBody })} />
+      </div>
+      <div className="tl-scroll">
+        <div className="tl-page !gap-4">
+          <div>
+            <p className="tl-mono break-all select-text">{e.method} {e.url}</p>
+            <p className="tl-small tl-num">{e.pending ? "En attente de la réponse" : <><span className={statusTone(e.status)}>{e.status || "Pas de réponse"} {e.statusText}</span>, {e.durationMs} ms, {formatBytes(e.resSize)}, à {clock(e.timestamp)}</>}</p>
+          </div>
+          {e.error && <Note tone="bad">{e.error}</Note>}
+          {part === "response" && !e.error && <pre className="tl-out">{pretty(e.resBody) || (e.pending ? "…" : "Réponse vide.")}</pre>}
+          {part === "request" && (e.reqBody ? <pre className="tl-out">{pretty(e.reqBody)}</pre> : <p className="tl-muted">Rien n’a été envoyé avec cette requête.</p>)}
+          {part === "headers" && (
+            <>
+              <section className="tl-section"><h3>Reçus</h3><Pairs pairs={e.resHeaders} /></section>
+              <section className="tl-section"><h3>Envoyés</h3><Pairs pairs={e.reqHeaders} /></section>
+            </>
+          )}
         </div>
       </div>
+    </>
+  );
+};
 
-      {viewMode === "sockets" ? (
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="text-xs font-semibold text-white flex items-center gap-2">
-              <Server className="w-4 h-4 text-emerald-400" />
-              Active Guest Listening Ports (vsock forwarded)
-            </div>
-            <button
-              type="button"
-              onClick={() => void refreshSockets()}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs bg-white/8 hover:bg-white/14 text-zinc-200"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loadingSockets ? "animate-spin" : ""}`} />
-              Refresh
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {vm.detectedPorts.length === 0 ? (
-              <div className="col-span-full p-4 rounded-2xl bg-white/[0.02] border border-white/10 text-xs text-zinc-500">
-                No listening guest servers detected yet. Start a server (Bun, Python, Rust, Vite) and it appears here automatically.
-              </div>
-            ) : (
-              vm.detectedPorts.map((p) => (
-                <div
-                  key={p.port}
-                  className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-400/25 flex items-center justify-between gap-2"
-                >
-                  <div>
-                    <div className="text-sm font-mono font-bold text-emerald-300">
-                      127.0.0.1:{p.port}
-                    </div>
-                    <div className="text-[10px] text-zinc-400">vsock live bridge</div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setViewMode("traffic");
-                        void runProbe(`http://127.0.0.1:${p.port}/`);
-                      }}
-                      className="px-2 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-[11px] text-cyan-200"
-                    >
-                      Probe
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => wmStore.openPreview(p.port, "/")}
-                      className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/18 text-[11px] text-white flex items-center gap-1"
-                    >
-                      <Globe className="w-3 h-3" />
-                      Preview
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-
-          <div className="rounded-2xl bg-black/55 border border-white/10 overflow-hidden">
-            <div className="px-3 py-1.5 bg-white/[0.03] border-b border-white/8 text-[10px] font-mono text-zinc-400">
-              LINUX KERNEL SOCKETS (ss -tulnp)
-            </div>
-            <pre className="p-3 text-xs font-mono text-zinc-300 whitespace-pre-wrap overflow-x-auto select-text">
-              {socketsText || "Click Refresh to inspect Linux sockets."}
-            </pre>
-          </div>
-        </div>
-      ) : (
-        <>
-          {/* Filter Bar */}
-          <div className="flex flex-wrap items-center gap-2 px-3.5 py-2 bg-black/25 border-b border-white/8 shrink-0">
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-black/50 border border-white/10 w-60">
-              <Search className="w-3.5 h-3.5 text-zinc-500" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter path, status, method..."
-                className="flex-1 bg-transparent text-xs text-zinc-100 placeholder:text-zinc-500 outline-none"
-              />
-            </div>
-
-            <div className="flex items-center gap-1 text-[11px]">
-              {(
-                [
-                  ["all", "All"],
-                  ["2xx", "2xx OK"],
-                  ["3xx", "3xx"],
-                  ["err", "4xx/5xx"],
-                  ["json", "JSON"],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setFilter(id)}
-                  className={`px-2 py-0.5 rounded-lg border transition ${
-                    filter === id
-                      ? "bg-white/15 border-white/30 text-white"
-                      : "bg-white/[0.03] border-white/8 text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <div className="ml-auto text-[10px] font-mono text-zinc-500">
-              Auto-captures Web Preview (vsock) + API Client + Probes
-            </div>
-          </div>
-
-          {/* Main Split: Request Table + Inspector */}
-          <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
-            {/* Requests Waterfall List */}
-            <div className="flex-1 min-w-0 overflow-auto border-b lg:border-b-0 lg:border-r border-white/10">
-              {filtered.length === 0 ? (
-                <div className="h-full flex flex-col items-center justify-center p-8 text-center gap-2 text-zinc-500">
-                  <Activity className="w-8 h-8 text-cyan-400/50" />
-                  <div className="text-xs text-zinc-300 font-medium">No captured HTTP requests yet</div>
-                  <p className="text-[11px] max-w-sm">
-                    Open a guest server in <strong>Web Preview</strong>, send a request from <strong>API Client</strong>, or hit <strong>Probe</strong> above to inspect live traffic &amp; waterfall latency.
-                  </p>
-                </div>
-              ) : (
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead className="sticky top-0 bg-[#0d101b] border-b border-white/10 text-[10px] uppercase tracking-wider text-zinc-500">
-                    <tr>
-                      <th className="px-2.5 py-2">Status</th>
-                      <th className="px-2 py-2">Method</th>
-                      <th className="px-2 py-2">Path / Target</th>
-                      <th className="px-2 py-2 hidden sm:table-cell">Size</th>
-                      <th className="px-2.5 py-2 w-32">Waterfall</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filtered.map((entry) => {
-                      const active = selected?.id === entry.id;
-                      const pct = Math.max(4, Math.min(100, (entry.durationMs / maxDuration) * 100));
-                      return (
-                        <tr
-                          key={entry.id}
-                          onClick={() => setSelectedId(entry.id)}
-                          className={`border-b border-white/6 cursor-pointer transition ${
-                            active ? "bg-cyan-500/16" : "hover:bg-white/[0.04]"
-                          }`}
-                        >
-                          <td className="px-2.5 py-1.5 font-mono">
-                            <span
-                              className={`px-1.5 py-0.5 rounded border text-[10px] ${statusBadge(
-                                entry.status,
-                                entry.pending
-                              )}`}
-                            >
-                              {entry.pending ? "…" : entry.status || "ERR"}
-                            </span>
-                          </td>
-                          <td className="px-2 py-1.5 font-mono">
-                            <span
-                              className={`px-1.5 py-0.5 rounded border text-[10px] ${
-                                METHOD_STYLE[entry.method] ?? "text-zinc-300 bg-white/10 border-white/15"
-                              }`}
-                            >
-                              {entry.method}
-                            </span>
-                          </td>
-                          <td className="px-2 py-1.5 max-w-[240px]">
-                            <div className="font-mono text-zinc-100 truncate">{entry.path}</div>
-                            <div className="text-[10px] text-zinc-500 truncate">
-                              {entry.port ? `:${entry.port}` : entry.source} · {entry.contentType.split(";")[0] || "—"}
-                            </div>
-                          </td>
-                          <td className="px-2 py-1.5 font-mono text-[11px] text-zinc-400 hidden sm:table-cell">
-                            {fmtSize(entry.resSize)}
-                          </td>
-                          <td className="px-2.5 py-1.5">
-                            <div className="flex items-center gap-1.5">
-                              <div className="flex-1 h-2 rounded-full bg-white/8 overflow-hidden">
-                                <div
-                                  style={{ width: `${pct}%` }}
-                                  className={`h-full rounded-full ${
-                                    entry.status >= 400 || entry.error
-                                      ? "bg-rose-400"
-                                      : entry.durationMs > 250
-                                      ? "bg-amber-400"
-                                      : "bg-gradient-to-r from-cyan-400 to-violet-400"
-                                  }`}
-                                />
-                              </div>
-                              <span className="text-[10px] font-mono text-zinc-400 w-11 text-right">
-                                {entry.durationMs}ms
-                              </span>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
-            </div>
-
-            {/* Right Inspector Drawer */}
-            <div className="w-full lg:w-[44%] h-64 lg:h-auto shrink-0 flex flex-col bg-[#06080f] min-h-0">
-              {selected ? (
-                <>
-                  <div className="flex items-center justify-between gap-2 px-3 py-2 bg-black/45 border-b border-white/10 shrink-0">
-                    <div className="flex items-center gap-1">
-                      {(["response", "headers", "request"] as const).map((t) => (
-                        <button
-                          key={t}
-                          type="button"
-                          onClick={() => setDetailTab(t)}
-                          className={`px-2.5 py-1 rounded-lg capitalize text-[11px] font-medium transition ${
-                            detailTab === t
-                              ? "bg-white/14 text-white"
-                              : "text-zinc-400 hover:text-zinc-200"
-                          }`}
-                        >
-                          {t}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void runProbe(
-                            selected.url,
-                            selected.method,
-                            selected.reqHeaders,
-                            selected.reqBody
-                          )
-                        }
-                        className="flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/18 hover:bg-emerald-500/28 text-[11px] text-emerald-200"
-                        title="Replay Request"
-                      >
-                        <RefreshCw className="w-3 h-3" />
-                        Replay
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => copyCurl(selected)}
-                        className="p-1.5 rounded-lg bg-white/8 hover:bg-white/15 text-zinc-300"
-                        title="Copy as cURL"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openInApiClient(selected)}
-                        className="flex items-center gap-1 px-2 py-1 rounded-lg bg-violet-500/20 hover:bg-violet-500/32 text-[11px] text-violet-200"
-                        title="Edit & Send in API Client"
-                      >
-                        <Send className="w-3 h-3" />
-                        API Client
-                        <ExternalLink className="w-2.5 h-2.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex-1 min-h-0 overflow-auto p-3 text-xs font-mono select-text space-y-3">
-                    {selected.error && (
-                      <div className="p-2.5 rounded-xl bg-rose-500/12 border border-rose-400/30 text-rose-300">
-                        {selected.error}
-                      </div>
-                    )}
-
-                    {detailTab === "response" && (
-                      <pre className="text-emerald-200/90 whitespace-pre-wrap break-words leading-relaxed">
-                        {prettyResBody || "(empty response body)"}
-                      </pre>
-                    )}
-
-                    {detailTab === "headers" && (
-                      <div className="space-y-3">
-                        <div className="space-y-1">
-                          <div className="text-[10px] uppercase tracking-wider text-zinc-500">
-                            General
-                          </div>
-                          <div className="text-zinc-200 break-all">
-                            {selected.method} {selected.url}
-                          </div>
-                          <div className="text-zinc-400">
-                            Status: {selected.status} {selected.statusText} · {selected.durationMs}ms · {fmtSize(selected.resSize)}
-                          </div>
-                        </div>
-
-                        <div className="space-y-1">
-                          <div className="text-[10px] uppercase tracking-wider text-cyan-400">
-                            Response Headers ({selected.resHeaders.length})
-                          </div>
-                          {selected.resHeaders.map(([k, v], i) => (
-                            <div key={i} className="grid grid-cols-3 gap-2 py-0.5 border-b border-white/6">
-                              <span className="text-cyan-300 truncate">{k}</span>
-                              <span className="col-span-2 text-zinc-300 break-all">{v}</span>
-                            </div>
-                          ))}
-                        </div>
-
-                        <div className="space-y-1">
-                          <div className="text-[10px] uppercase tracking-wider text-violet-400">
-                            Request Headers ({selected.reqHeaders.length})
-                          </div>
-                          {selected.reqHeaders.map(([k, v], i) => (
-                            <div key={i} className="grid grid-cols-3 gap-2 py-0.5 border-b border-white/6">
-                              <span className="text-violet-300 truncate">{k}</span>
-                              <span className="col-span-2 text-zinc-300 break-all">{v}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {detailTab === "request" && (
-                      <pre className="text-amber-200/90 whitespace-pre-wrap break-words leading-relaxed">
-                        {selected.reqBody || "(no request payload)"}
-                      </pre>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <div className="h-full flex items-center justify-center text-xs text-zinc-500">
-                  Select a request to inspect headers, payload &amp; JSON response.
-                </div>
-              )}
-            </div>
-          </div>
-        </>
-      )}
+const SOCKETS = `(command -v ss >/dev/null && ss -tulnp 2>/dev/null) || (command -v netstat >/dev/null && netstat -tulnp 2>/dev/null) || cat /proc/net/tcp`;
+const Ports: React.FC<{ onTest: (port: number) => void }> = ({ onTest }) => {
+  const ports = useVm((s) => s.detectedPorts);
+  const [sockets, setSockets] = useState("");
+  const refresh = async () => {
+    const r = await appRuntime.runPromise(Effect.either(Effect.flatMap(VmService, (v) => v.execShell(SOCKETS))));
+    setSockets(r._tag === "Right" ? r.right.stdout.trim() : "La machine Linux ne répond pas.");
+  };
+  useEffect(() => { void refresh(); }, [ports]);
+  return (
+    <div className="tl-scroll">
+      <div className="tl-page">
+        {ports.length === 0 ? <Empty icon={Server} title="Aucun serveur actif">Lancez un serveur depuis Forge, l’éditeur ou un terminal : il apparaîtra ici tout seul.</Empty> : (
+          <ul className="tl-list tl-lines">
+            {ports.map((p) => (
+              <li key={p.port} className="min-h-13 gap-2">
+                <span className="tl-dot" data-on /><strong className="tl-grow tl-num font-medium">Port {p.port}</strong>
+                <button type="button" className="hz-btn" onClick={() => onTest(p.port)}>Tester</button>
+                <button type="button" className="hz-btn" onClick={() => wmStore.openPreview(p.port, "/")}><Globe size={15} />Ouvrir</button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <details>
+          <summary>Détail : toutes les connexions ouvertes par Linux</summary>
+          <div className="tl-section mt-3"><button type="button" className="hz-btn justify-self-start" onClick={() => void refresh()}><RefreshCw size={15} />Actualiser</button><pre className="tl-out !whitespace-pre">{sockets || "Aucune."}</pre></div>
+        </details>
+      </div>
     </div>
   );
 };

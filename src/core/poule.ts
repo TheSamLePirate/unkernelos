@@ -702,7 +702,7 @@ export function suggestSteps(goalAscii: string, hyps: readonly string[]): Sugges
       case "or":
         out.push({
           rule: "∨I",
-          text: "Pour prouver « A ou B », choisis un côté. left p : B si tu sais prouver A ; right A p si tu sais prouver B.",
+          text: "Pour prouver « A ou B », choisissez un côté. left p : B si vous savez prouver A ; right A p si vous savez prouver B.",
           snippet: `left p : ${printFormula(goal.b)}`,
         });
         break;
@@ -794,11 +794,11 @@ export function translateError(message: string): string {
 export function explainError(message: string): string {
   const m = message;
   if (/^this proof proves/.test(m))
-    return "Ta preuve est bien écrite, mais elle démontre une autre formule que celle demandée. Compare les deux : en général, le symbole principal de l'énoncé dit par quelle règle commencer (→ : fun, ∧ : une paire, ∀ : gen, ∃ : pack, ∨ : left / right).";
+    return "Votre preuve est bien écrite, mais elle démontre une autre formule que celle demandée. Comparez les deux : en général, le symbole principal de l'énoncé dit par quelle règle commencer (→ : fun, ∧ : une paire, ∀ : gen, ∃ : pack, ∨ : left / right).";
   if (/^unknown hypothesis/.test(m))
-    return "Ce nom n'est pas connu à cet endroit. Vérifie l'orthographe, qu'il a bien été introduit plus haut (par fun, match ou unpack), ou que l'axiome / le théorème est déclaré AVANT cette ligne (et qu'il a lui-même été accepté).";
+    return "Ce nom n'est pas connu à cet endroit. Vérifiez l'orthographe, qu'il a bien été introduit plus haut (par fun, match ou unpack), ou que l'axiome / le théorème est déclaré AVANT cette ligne (et qu'il a lui-même été accepté).";
   if (/is not fresh/.test(m))
-    return "gen (x : T) veut dire « pour un x quelconque ». Ça ne marche que si rien de ce que tu sais déjà ne parle de x — sinon x n'est pas quelconque. Choisis un nom nouveau.";
+    return "gen (x : T) veut dire « pour un x quelconque ». Ça ne marche que si rien de ce que vous savez déjà ne parle de x, sinon x n'est pas quelconque. Choisissez un nom nouveau.";
   if (/escapes/.test(m)) return "Le témoin obtenu par unpack n'existe qu'à l'intérieur du unpack : la conclusion finale ne doit pas le mentionner.";
   if (/^type mismatch/.test(m))
     return "Un terme n'a pas le bon type ici (par exemple une liste là où un Nat est attendu). Le type des arguments vient des déclarations pred / fundecl.";
@@ -806,16 +806,16 @@ export function explainError(message: string): string {
   if (/^unbound term variable/.test(m))
     return "Cette variable n'est liée nulle part. Quantifie-la dans l'énoncé (forall / exists) ou introduis-la avec gen / unpack. Une constante se déclare : fundecl c : () -> T.";
   if (/^left: the annotation|^right: the annotation/.test(m))
-    return "Dans left p : B, l'annotation B est l'AUTRE côté du « ou » (celui que tu ne prouves pas). Pareil pour right A p, où A est le côté gauche.";
-  if (/^fun: the annotation/.test(m)) return "Dans fun (h : A) => p, A doit être exactement la prémisse (la partie avant →) de ce que tu prouves.";
-  if (/^abort: the annotation/.test(m)) return "abort p : F doit être annoté avec la formule que tu prouves.";
+    return "Dans left p : B, l'annotation B est l'AUTRE côté du « ou » (celui que vous ne prouvez pas). Pareil pour right A p, où A est le côté gauche.";
+  if (/^fun: the annotation/.test(m)) return "Dans fun (h : A) => p, A doit être exactement la prémisse (la partie avant →) de ce que vous prouvez.";
+  if (/^abort: the annotation/.test(m)) return "abort p : F doit être annoté avec la formule que vous prouvez.";
   if (/^(fst|snd) expects/.test(m)) return "fst et snd ne s'appliquent qu'à une preuve d'un « et » (A ∧ B).";
   if (/^match expects/.test(m)) return "match … with | left … | right … demande une preuve d'un « ou » (A ∨ B).";
   if (/^application expects/.test(m)) return "On ne peut appliquer à un argument qu'une preuve d'une implication A → B.";
   if (/^instantiation/.test(m)) return "p [t] instancie un « pour tout » : p doit prouver forall (x : T). …";
   if (/cannot infer what pack proves/.test(m))
     return "pack doit savoir quel « il existe » il prouve : place-le là où le but est connu (directement comme preuve d'un théorème, ou sous fun / gen / unpack), pas comme fonction d'une application.";
-  if (/^unpack expects/.test(m)) return "Le premier argument de unpack doit être le NOM d'une hypothèse qui prouve un « il existe ». Nomme-la d'abord avec fun (h : exists …) => …, ou énonce un lemme.";
+  if (/^unpack expects/.test(m)) return "Le premier argument de unpack doit être le NOM d'une hypothèse qui prouve un « il existe ». Nommez-la d'abord avec fun (h : exists …) => …, ou énoncez un lemme.";
   if (/^gen: variable/.test(m)) return "Le type écrit dans gen (x : T) doit être celui sur lequel porte le « pour tout » du but.";
   if (/^pack: witness type/.test(m)) return "Le type écrit dans pack [T, t, p] doit être celui sur lequel porte le « il existe » du but.";
   if (/parse error/.test(m))
@@ -893,7 +893,7 @@ export const POULE_EXAMPLES: readonly PouleExample[] = [
     id: "first-steps",
     level: "beginner",
     title: "Premiers pas",
-    blurb: "Tes premières preuves : supposer, assembler, séparer",
+    blurb: "Vos premières preuves : supposer, assembler, séparer",
     source: `(* Bienvenue dans Poule !
    Une PREUVE est un petit programme, et la formule qu'elle prouve est son TYPE.
 
