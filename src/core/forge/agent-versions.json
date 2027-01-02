@@ -14,19 +14,19 @@
     "testedOn": "2026-12-25"
   },
   "antigravity": {
-    "version": "1.6.4",
-    "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/linux-arm/cli_linux_arm64.tar.gz",
-    "size": 122308845,
-    "hash": "4ccca64dd7eb8aafcc0513350f4d7f3b46c71c2a71751eca329a0c492b4c59fe627d9e741786dcba0fb02c70143747392eb1380573ce0629690868afee409265",
-    "testedOn": "2026-12-25"
+    "version": "1.6.7",
+    "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.7-6098544143237120/linux-arm/cli_linux_arm64.tar.gz",
+    "size": 123202706,
+    "hash": "07912ba513449f8804faf28dccf258482a104121f1c661f517f61dba1518533abcccef3451ef7b0463648a7260745ef2f088964a1c2de82d9727aacbab57eddd",
+    "testedOn": "2027-01-02"
   },
   "grok": {
-    "version": "2.0.25",
-    "url": "https://storage.googleapis.com/grok-build-public-artifacts/cli/unified/agent-host-2.0.25-linux-aarch64.zst",
-    "size": 159623297,
-    "hash": "4653fe04dc9084c43b5a917c55c0ef8fcf9d911040150d7249022a214e282678",
-    "inner": "c44083e5302bb9eae96ab6d2a8b6509d26e871dec356832dd3e60c4cbf7f4f0e",
-    "testedOn": "2026-12-25"
+    "version": "2.0.31",
+    "url": "https://storage.googleapis.com/grok-build-public-artifacts/cli/unified/agent-host-2.0.31-linux-aarch64.zst",
+    "size": 166009755,
+    "hash": "59645d4a093081a54e28e64c4cd340c2b874ea069f0f471824e423a05be255f6",
+    "inner": "a862c2ddf80a818b03730a5077725f46fbe5cc1d1869e0194ceececde086ffc1",
+    "testedOn": "2027-01-02"
   },
   "pi": {
     "version": "1.12.0",
